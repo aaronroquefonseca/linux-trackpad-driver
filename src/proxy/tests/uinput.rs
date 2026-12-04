@@ -1,0 +1,412 @@
+//! uinput backend regressions: ioctl layout, role split and create plans.
+use super::*;
+
+#[test]
+fn uinput_ioctls_pin_kernel_layout() {
+    assert_eq!(ui_set_evbit(), 0x4004_5564);
+    assert_eq!(ui_set_keybit(), 0x4004_5565);
+    assert_eq!(ui_set_absbit(), 0x4004_5567);
+    assert_eq!(ui_set_propbit(), 0x4004_556e);
+    assert_eq!(ui_dev_create(), 0x5501);
+    assert_eq!(ui_dev_destroy(), 0x5502);
+    // SETUP sizes ride the struct layouts (92 + 28 on 64-bit Linux).
+    assert_eq!(ui_dev_setup() & 0xffff, 0x5503);
+    assert_eq!(ui_abs_setup() & 0xffff, 0x5504);
+}
+
+#[test]
+fn uinput_setup_is_type_b_pointer_no_ff() {
+    // Cursor-motion contract (old-service parity): the classification
+    // bits + touch axes + pointer density libinput needs. `EV_FF`
+    // stays absent (no 2026 consumer) — extended, never weakened.
+    let abs = uinput_abs_setup();
+    let get = |code: u16| abs.iter().find(|(c, _, _, _)| *c == code).unwrap();
+    assert_eq!(get(ABS_MT_SLOT), &(ABS_MT_SLOT, 0, 15, 0));
+    assert_eq!(get(ABS_MT_PRESSURE), &(ABS_MT_PRESSURE, 0, 253, 0));
+    // Single-touch position mirrors the MT ranges/density (owner sysfs:
+    // the physical nodes advertise ABS_X/Y; libinput requires them for
+    // pointer classification).
+    assert_eq!(get(ABS_X), &(ABS_X, -3678, 3934, POSITION_RES_X));
+    assert_eq!(get(ABS_Y), &(ABS_Y, -2478, 2587, POSITION_RES_Y));
+    assert_eq!(get(ABS_MT_TOUCH_MAJOR), &(ABS_MT_TOUCH_MAJOR, 0, 1020, 0));
+    assert_eq!(get(ABS_MT_TOUCH_MINOR), &(ABS_MT_TOUCH_MINOR, 0, 1020, 0));
+    // Physical density: libinput scales slot motion by this.
+    assert_eq!(
+        get(ABS_MT_POSITION_X),
+        &(ABS_MT_POSITION_X, -3678, 3934, POSITION_RES_X)
+    );
+    assert_eq!(
+        get(ABS_MT_POSITION_Y),
+        &(ABS_MT_POSITION_Y, -2478, 2587, POSITION_RES_Y)
+    );
+    assert!(get(ABS_MT_ORIENTATION).2 >= 3);
+    // Pointer node: EXACTLY the 9 classification-safe key bits
+    // (old-service parity). Any keyboard code here reclassifies the
+    // node as KEYBOARD and kills the cursor (owner hardware 2026-10-16).
+    let mut want = vec![
+        BTN_LEFT,
+        BTN_RIGHT,
+        BTN_MIDDLE,
+        BTN_TOUCH,
+        BTN_TOOL_FINGER,
+        BTN_TOOL_DOUBLETAP,
+        BTN_TOOL_TRIPLETAP,
+        BTN_TOOL_QUADTAP,
+        BTN_TOOL_QUINTTAP,
+    ];
+    want.sort_unstable();
+    assert_eq!(pointer_keybits(), want);
+    // Regression pin: no keyboard-range code on the pointer node —
+    // not letters, not digits, not modifiers, not the `back`/`forward`
+    // mouse buttons (those ride extras like the old driver).
+    for code in 0u16..=255 {
+        assert!(
+            !pointer_keybits().contains(&code),
+            "keyboard code {code} on pointer node (KEYBOARD reclassification)"
+        );
+    }
+    for spot in [
+        KEY_A, KEY_Z, KEY_0, KEY_SPACE, KEY_ENTER, BTN_SIDE, BTN_EXTRA,
+    ] {
+        assert!(
+            !pointer_keybits().contains(&spot),
+            "code {spot} must not be on the pointer node"
+        );
+    }
+    assert!(!pointer_evbits().contains(&EV_FF));
+    // Extras node: keyboard outlet — SYN/KEY only, no ABS evbit, and
+    // its key set carries every combo code while excluding the pointer
+    // node's touch classification bits.
+    assert_eq!(extras_evbits(), vec![EV_SYN, EV_KEY]);
+    let extras = extras_keybits();
+    for code in [BTN_TOUCH, BTN_TOOL_FINGER, BTN_TOOL_QUINTTAP] {
+        assert!(
+            !extras.contains(&code),
+            "pointer code {code} must not be on the extras node"
+        );
+    }
+    for code in [BTN_SIDE, BTN_EXTRA, 364, 387] {
+        assert!(extras.contains(&code), "missing extras keybit {code}");
+    }
+}
+
+#[test]
+fn extras_keybits_cover_every_combo_code() {
+    // Every code the shared token table can produce must be advertisable
+    // on exactly one node: pointer-routed buttons on the pointer node,
+    // everything else on extras. Candidate universe is the shared token
+    // universe plus printable singles and f0..=f99 (unknowns must stay
+    // unmapped), so a newly mapped token breaks here until its node
+    // covers it.
+    let mut candidates: Vec<String> = crate::action_tokens::all_known_tokens();
+    for b in 0x20u8..=0x7Eu8 {
+        candidates.push((b as char).to_string());
+    }
+    for n in 0..=99 {
+        candidates.push(format!("f{n}"));
+    }
+    let pointer = pointer_keybits();
+    let extras = extras_keybits();
+    let mut covered = 0;
+    for cand in &candidates {
+        let Some((ty, code)) = key_token_to_code(cand) else {
+            continue;
+        };
+        assert_eq!(ty, EV_KEY, "non-EV_KEY mapping for '{cand}'");
+        assert!(
+            pointer.contains(&code) || extras.contains(&code),
+            "token '{cand}' maps to {code}, advertised on neither node"
+        );
+        covered += 1;
+    }
+    assert!(covered > 100, "sweep too small to mean anything: {covered}");
+}
+
+#[test]
+fn real_uinput_create_fails_gracefully_without_node() {
+    let u = RealUinput::new("/nonexistent-uinput-xyz");
+    assert!(!u.is_created());
+    assert!(!u.is_ready());
+    assert!(u.create().is_err());
+    assert!(!u.is_created());
+}
+
+#[test]
+fn uinput_create_plan_pins_working_sequence() {
+    // Hardware-verified on kernel 7.2.9-arch1-1: UI_SET_*BIT take
+    // the bit as int VALUE (evdev crate `ioctl_write_int!`); a
+    // pointer arg makes the first ioctl fail with EINVAL.
+    assert_eq!(ui_dev_setup(), 0x405c_5503); // _IOW('U',3,uinput_setup=92)
+    assert_eq!(ui_abs_setup(), 0x401c_5504); // _IOW('U',4,uinput_abs_setup=28)
+    let plan = RealUinput::create_plan_for(UinputRole::Pointer);
+    let mut i = 0;
+    for ev in pointer_evbits() {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_evbit(), ev as libc::c_int),
+            "evbit #{i}"
+        );
+        i += 1;
+    }
+    for key in pointer_keybits() {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_keybit(), key as libc::c_int),
+            "keybit #{i}"
+        );
+        i += 1;
+    }
+    for (code, mn, mx, res) in uinput_abs_setup() {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_absbit(), code as libc::c_int),
+            "absbit #{i}"
+        );
+        i += 1;
+        assert_eq!(plan[i], CreateOp::Abs(code, mn, mx, res), "abs-setup #{i}");
+        i += 1;
+    }
+    // Pointer classification rides between the axes and dev-setup
+    // (evdev VirtualDeviceBuilder order).
+    assert_eq!(
+        plan[i],
+        CreateOp::Bit(ui_set_propbit(), INPUT_PROP_POINTER as libc::c_int),
+        "propbit INPUT_PROP_POINTER"
+    );
+    i += 1;
+    assert_eq!(plan[i], CreateOp::DevSetup);
+    assert_eq!(plan[i + 1], CreateOp::DevCreate);
+    assert_eq!(plan.len(), i + 2);
+}
+
+#[test]
+fn extras_create_plan_has_no_abs_no_prop() {
+    // The extras node is a pure keyboard outlet: evbits → keybits →
+    // dev-setup → dev-create. No ABS bit/setup ops (it has no axes)
+    // and no pointer propbit — pinned so a future axis/prop addition
+    // fails here first.
+    let plan = RealUinput::create_plan_for(UinputRole::Extras);
+    let mut i = 0;
+    for ev in extras_evbits() {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_evbit(), ev as libc::c_int),
+            "evbit #{i}"
+        );
+        i += 1;
+    }
+    for key in extras_keybits() {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_keybit(), key as libc::c_int),
+            "keybit #{i}"
+        );
+        i += 1;
+    }
+    assert_eq!(plan[i], CreateOp::DevSetup, "extras must skip ABS setup");
+    assert_eq!(plan[i + 1], CreateOp::DevCreate);
+    assert_eq!(plan.len(), i + 2);
+    assert!(
+        !plan.iter().any(|op| matches!(op, CreateOp::Abs(..)))
+            && !plan.iter().any(|op| matches!(
+                op,
+                CreateOp::Bit(req, _) if *req == ui_set_absbit() || *req == ui_set_propbit()
+            )),
+        "extras plan must contain no ABS/prop ops: {plan:?}"
+    );
+}
+
+#[test]
+fn split_route_pins_node_assignment() {
+    // MT axes + the 9 pointer codes → pointer node; SYN → both;
+    // every other KEY (letters, modifiers, media, back/forward, app
+    // keys) → extras node.
+    assert_eq!(split_route(EV_ABS, ABS_X), SplitRoute::Pointer);
+    assert_eq!(split_route(EV_ABS, ABS_Y), SplitRoute::Pointer);
+    assert_eq!(split_route(EV_ABS, ABS_MT_SLOT), SplitRoute::Pointer);
+    assert_eq!(split_route(EV_ABS, ABS_MT_POSITION_X), SplitRoute::Pointer);
+    assert_eq!(split_route(EV_ABS, ABS_MT_TRACKING_ID), SplitRoute::Pointer);
+    for code in POINTER_KEYBITS {
+        assert_eq!(
+            split_route(EV_KEY, code),
+            SplitRoute::Pointer,
+            "code {code}"
+        );
+    }
+    assert_eq!(split_route(EV_SYN, SYN_REPORT), SplitRoute::Both);
+    for code in [
+        30u16, // KEY_A
+        46,    // KEY_C
+        29,    // KEY_LEFTCTRL
+        125,   // KEY_LEFTMETA
+        158, 159, // browser back/forward
+        163, 173, // media/refresh
+        275, 276, // back/forward mouse buttons (old-driver parity: extras)
+        364, 387, // favorites/player
+    ] {
+        assert_eq!(split_route(EV_KEY, code), SplitRoute::Extras, "code {code}");
+    }
+}
+
+#[test]
+fn dual_sink_fans_out_per_node() {
+    let ptr = Arc::new(FakeUinput::new());
+    let ext = Arc::new(FakeUinput::new());
+    let sink = DualSink::new(
+        SharedUinput(Arc::clone(&ptr)),
+        SharedUinput(Arc::clone(&ext)),
+    );
+    // Touch axis + button → pointer only; combo key → extras only.
+    sink.emit(EV_ABS, ABS_MT_SLOT, 0).unwrap();
+    sink.emit(EV_ABS, ABS_MT_TRACKING_ID, 1).unwrap();
+    sink.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    sink.emit(EV_KEY, 46, 1).unwrap(); // KEY_C
+    sink.emit(EV_KEY, 29, 1).unwrap(); // KEY_LEFTCTRL
+    sink.sync().unwrap(); // trailing SYN lands on BOTH nodes (each framed)
+    let p = ptr.events.lock().unwrap().clone();
+    let e = ext.events.lock().unwrap().clone();
+    assert_eq!(
+        p,
+        vec![
+            (EV_ABS, ABS_MT_SLOT, 0),
+            (EV_ABS, ABS_MT_TRACKING_ID, 1),
+            (EV_KEY, BTN_LEFT, 1),
+            (EV_SYN, SYN_REPORT, 0),
+        ],
+        "pointer stream"
+    );
+    assert_eq!(
+        e,
+        vec![(EV_KEY, 46, 1), (EV_KEY, 29, 1), (EV_SYN, SYN_REPORT, 0),],
+        "extras stream"
+    );
+    // Extras never carries axes or touch classification bits.
+    assert!(!e.iter().any(|&(t, _, _)| t == EV_ABS), "{e:?}");
+    for tool in [
+        BTN_TOUCH,
+        BTN_TOOL_FINGER,
+        BTN_TOOL_DOUBLETAP,
+        BTN_TOOL_TRIPLETAP,
+        BTN_TOOL_QUADTAP,
+        BTN_TOOL_QUINTTAP,
+    ] {
+        assert!(
+            !e.contains(&(EV_KEY, tool, 0)) && !e.contains(&(EV_KEY, tool, 1)),
+            "{e:?}"
+        );
+    }
+}
+
+#[test]
+fn dual_sink_teardown_destroys_both() {
+    // Teardown must destroy BOTH nodes (no leaks): even the sibling
+    // of a failed create is always attempted (destroy is idempotent).
+    let ptr = Arc::new(FakeUinput::new());
+    let ext = Arc::new(FakeUinput::new());
+    let sink = DualSink::new(
+        SharedUinput(Arc::clone(&ptr)),
+        SharedUinput(Arc::clone(&ext)),
+    );
+    sink.destroy();
+    assert!(ptr.was_destroyed(), "pointer node leaked");
+    assert!(ext.was_destroyed(), "extras node leaked");
+}
+
+#[test]
+fn dual_sink_ready_reflects_pointer_only() {
+    // Grab safety depends on the touch emit path: pointer-unready
+    // blocks attach even with extras ready; extras-unready never
+    // blocks a working pointer session (single-node failure isolation).
+    let gated_off = GatedUinput::new(false);
+    let sink = DualSink::new(gated_off, FakeUinput::new());
+    assert!(!sink.is_ready());
+    let sink = DualSink::new(GatedUinput::new(true), GatedUinput::new(false));
+    assert!(sink.is_ready());
+}
+
+#[test]
+fn uinput_einval_error_names_likely_cause() {
+    let hint = RealUinput::einval_hint(Some(libc::EINVAL), "int value, not a pointer");
+    assert!(hint.contains("likely cause"), "hint was: {hint}");
+    assert!(RealUinput::einval_hint(Some(libc::ENOMEM), "x").is_empty());
+    assert!(RealUinput::einval_hint(None, "x").is_empty());
+}
+
+#[test]
+fn real_uinput_create_e2e_on_hardware() {
+    // Live check: skipped (Ok) where /dev/uinput is absent (CI).
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/uinput")
+        .is_err()
+    {
+        return;
+    }
+    let u = RealUinput::new("/dev/uinput");
+    u.create().expect("create on /dev/uinput");
+    assert!(u.is_created());
+    u.destroy();
+    assert!(!u.is_created());
+}
+
+#[test]
+fn encode_event_pins_input_event_layout() {
+    // sec(8) usec(8) type(2) code(2) value(4), native-endian.
+    let b = encode_event(EV_KEY, BTN_LEFT, 1);
+    assert_eq!(b.len(), 24);
+    assert_eq!(&b[..16], &[0u8; 16]);
+    assert_eq!(u16::from_ne_bytes([b[16], b[17]]), EV_KEY);
+    assert_eq!(u16::from_ne_bytes([b[18], b[19]]), BTN_LEFT);
+    assert_eq!(i32::from_ne_bytes([b[20], b[21], b[22], b[23]]), 1);
+}
+
+#[test]
+fn real_uinput_enospc_retires_fd_and_reports_unready() {
+    let sink = fixture_uinput(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .unwrap(),
+    );
+    sink.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    assert_eq!(sink.staged_len(), 24);
+    let error = sink.sync().unwrap_err();
+    assert_eq!(
+        error
+            .downcast_ref::<std::io::Error>()
+            .unwrap()
+            .raw_os_error(),
+        Some(libc::ENOSPC)
+    );
+    assert!(!sink.is_ready());
+    assert!(!sink.fd_open());
+    assert_eq!(sink.staged_len(), 0);
+    assert!(sink.emit(EV_KEY, BTN_LEFT, 0).is_err());
+    assert!(sink.sync().is_err());
+    sink.destroy(); // idempotent after failure
+    assert!(!sink.fd_open());
+}
+
+#[test]
+fn real_uinput_normal_frame_is_batched_and_stays_ready() {
+    use std::io::{Read, Seek};
+    let file = tempfile::tempfile().unwrap();
+    let mut reader = file.try_clone().unwrap();
+    let sink = fixture_uinput(file);
+    sink.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    assert_eq!(reader.metadata().unwrap().len(), 0);
+    sink.sync().unwrap();
+    reader.rewind().unwrap();
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes).unwrap();
+    let expected = [
+        encode_event(EV_KEY, BTN_LEFT, 1),
+        encode_event(EV_SYN, SYN_REPORT, 0),
+    ]
+    .concat();
+    assert_eq!(bytes, expected);
+    assert!(sink.is_ready());
+    assert_eq!(sink.staged_len(), 0);
+    sink.destroy();
+    assert!(!sink.is_ready() && !sink.fd_open());
+}
