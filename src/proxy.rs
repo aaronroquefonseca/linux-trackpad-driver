@@ -2019,7 +2019,10 @@ where
         let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
         let fingers: Cow<'_, [FingerContact]> = match spoof {
             None => Cow::Borrowed(&frame.fingers),
-            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
+            Some(mapped) => {
+                let live: Vec<u8> = self.contact_slots.iter().flatten().map(|c| c.id).collect();
+                Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &live))
+            }
         };
         if spoof != self.last_spoof {
             // A contact carried across a spoof change jumps between its real
@@ -2032,6 +2035,17 @@ where
             }
             self.last_spoof = spoof;
         }
+        // Contacts a spoof adds start beside a carried one (same emitted -
+        // raw offset), not at raw: at speed != 100 the two frames diverge.
+        let seed = spoof
+            .and_then(|_| {
+                fingers.iter().find_map(|f| {
+                    self.last_pos
+                        .get(&f.id)
+                        .map(|a| (a.emitted.0 - a.raw.0, a.emitted.1 - a.raw.1))
+                })
+            })
+            .unwrap_or((0, 0));
         let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
@@ -2092,7 +2106,7 @@ where
                 self.next_tracking_id = self.next_tracking_id.wrapping_add(1);
                 self.max_slot = self.max_slot.max(slot);
             }
-            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed);
+            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed, seed);
             if first_xy.is_none() {
                 first_xy = Some((sx, sy));
             }
@@ -2154,14 +2168,18 @@ where
     /// Speed-scaled position: `emitted + scaled(raw - last_raw)` per finger,
     /// with fractional-remainder carry. `speed` comes from the per-frame
     /// `&Config` (single source), never a frozen snapshot.
-    fn scaled_pos(&mut self, id: u8, x: i32, y: i32, speed: u32) -> (i32, i32) {
+    fn scaled_pos(&mut self, id: u8, x: i32, y: i32, speed: u32, seed: (i32, i32)) -> (i32, i32) {
         match self.last_pos.entry(id) {
             Entry::Vacant(vacant) => {
                 // Clamp the first EMITTED report to the advertised bounds so
                 // a stationary out-of-range contact cannot step on its second
                 // frame; raw stays unclamped as the delta origin.
-                let ex = x.clamp(POSITION_MIN_X, POSITION_MAX_X);
-                let ey = y.clamp(POSITION_MIN_Y, POSITION_MAX_Y);
+                let ex = x
+                    .saturating_add(seed.0)
+                    .clamp(POSITION_MIN_X, POSITION_MAX_X);
+                let ey = y
+                    .saturating_add(seed.1)
+                    .clamp(POSITION_MIN_Y, POSITION_MAX_Y);
                 vacant.insert(PointerAnchor {
                     raw: (x, y),
                     emitted: (ex, ey),
@@ -2208,7 +2226,7 @@ where
 /// (`-3678..=3934`, `-2478..=2587`, see [`uinput_abs_setup`]). Overshoot is
 /// dropped (raw still advances, so reversal responds immediately).
 /// Reanchoring: a fresh id anchors `raw` unclamped (delta origin) and
-/// `emitted = clamp(raw), rem = 0`; lift
+/// `emitted = clamp(raw + seed)` (seed is zero except for contacts a spoof adds), `rem = 0`; lift
 /// (non-touching or absent id), detach, pump loss, or output failure evicts
 /// the anchor so reuse never inherits a stale base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

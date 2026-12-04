@@ -201,13 +201,13 @@ fn spoof_changes_keep_the_real_finger_and_end_only_added_contacts() {
     }
 }
 
-fn slot0_x(events: &[(u16, u16, i32)]) -> Vec<i32> {
+fn slot_x(events: &[(u16, u16, i32)], want: i32) -> Vec<i32> {
     let mut slot = 0;
     let mut xs = Vec::new();
     for &(ty, code, value) in events {
         if ty == EV_ABS && code == ABS_MT_SLOT {
             slot = value;
-        } else if ty == EV_ABS && code == ABS_MT_POSITION_X && slot == 0 {
+        } else if ty == EV_ABS && code == ABS_MT_POSITION_X && slot == want {
             xs.push(value);
         }
     }
@@ -237,6 +237,90 @@ fn spoof_changes_keep_the_real_finger_for(id: u8) {
     cfg.spoof.slide.clear();
     assert_eq!(step(&cfg), vec![(1, -1)]);
     assert_eq!(key_values(&sinks.pointer, BTN_TOOL_FINGER).last(), Some(&1));
-    let xs = slot0_x(&wire_events(&sinks.pointer));
+    let xs = slot_x(&wire_events(&sinks.pointer), 0);
     assert!(xs.iter().all(|&x| x == xs[0]), "slot 0 stepped: {xs:?}");
+}
+
+/// Feed `frames` with one config, returning each frame's tracking changes.
+fn run_spoof(cfg: &Config, frames: Vec<Vec<FingerContact>>) -> Vec<Vec<(i32, i32)>> {
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let n = frames.len();
+    let script = frames.into_iter().map(|f| Ok(Some(frame(f, 0)))).collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
+    let mut changes = Vec::new();
+    for _ in 0..n {
+        let mark = wire_events(&sinks.pointer).len();
+        px.handle_frame(cfg).unwrap();
+        changes.push(tracking_changes(&wire_events(&sinks.pointer)[mark..]));
+    }
+    changes
+}
+
+#[test]
+fn spoof_down_survives_report_reorder() {
+    // `2 = 1` hides one finger. The resting touch keeps carrying the
+    // emitted contact when a lower-id finger lands or the report reorders
+    // (an end+begin while both stay down could read as a tap).
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(2, 1);
+    let (a, b) = (finger(3, 9, 100, 200), finger(5, 9, 400, 200));
+    let changes = run_spoof(&cfg, vec![vec![b], vec![a, b], vec![b, a]]);
+    assert_eq!(changes[0].len(), 1, "one emitted touch: {changes:?}");
+    assert!(
+        changes[1].is_empty() && changes[2].is_empty(),
+        "{changes:?}"
+    );
+}
+
+#[test]
+fn spoof_up_keeps_every_real_finger() {
+    // `2 = 3` adds one contact; both real touches continue.
+    let mut cfg = Config::default();
+    let (a, b) = (finger(3, 9, 100, 200), finger(5, 9, 400, 200));
+    cfg.spoof.slide.insert(2, 3);
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let script = (0..2).map(|_| Ok(Some(frame(vec![a, b], 0)))).collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
+    px.handle_frame(&Config::default()).unwrap();
+    let mark = wire_events(&sinks.pointer).len();
+    px.handle_frame(&cfg).unwrap();
+    let changes = tracking_changes(&wire_events(&sinks.pointer)[mark..]);
+    assert_eq!(
+        changes.len(),
+        1,
+        "only the added contact begins: {changes:?}"
+    );
+    assert!(changes[0].1 >= 0);
+}
+
+#[test]
+fn spoof_added_contact_starts_beside_the_carried_one() {
+    // At 200% speed the carried finger's emitted X drifts from raw; an added
+    // contact must keep the pattern spacing, not start at raw.
+    let mut cfg = Config::default();
+    cfg.pointer.speed = 200;
+    let frames = vec![
+        vec![finger(7, 9, 0, 0)],
+        vec![finger(7, 9, 500, 0)],
+        vec![finger(7, 9, 500, 0)],
+    ];
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let script = frames.into_iter().map(|f| Ok(Some(frame(f, 0)))).collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
+    px.handle_frame(&cfg).unwrap();
+    px.handle_frame(&cfg).unwrap();
+    cfg.spoof.slide.insert(1, 2);
+    px.handle_frame(&cfg).unwrap();
+    let events = wire_events(&sinks.pointer);
+    let (x0, x1) = (slot_x(&events, 0), slot_x(&events, 1));
+    assert_eq!(x0, vec![0, 1000, 1000], "carried finger never steps");
+    assert_eq!(x1.len(), 1);
+    assert_eq!(
+        (x1[0] - x0[2]).abs(),
+        2 * clicks::SPOOF_PAIR_DX,
+        "{x0:?} {x1:?}"
+    );
 }
