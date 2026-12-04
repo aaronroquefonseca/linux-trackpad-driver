@@ -497,6 +497,15 @@ impl HapticTarget {
         }
     }
 
+    /// True when the target holds an open actuator fd.
+    fn has_endpoint(&self) -> bool {
+        self.endpoint
+            .file
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some()
+    }
+
     fn empty() -> Self {
         Self {
             node: String::new(),
@@ -3380,7 +3389,10 @@ where
         if self.shared.generation.load(Ordering::SeqCst) != baseline_generation {
             return false;
         }
-        if state.target.node == prepared.node {
+        // Same route: only replace a degraded target with a working one.
+        if state.target.node == prepared.node
+            && (state.target.has_endpoint() || !prepared.has_endpoint())
+        {
             return false;
         }
         state.target = prepared.clone();
@@ -3404,6 +3416,13 @@ where
     pub fn current_routing(&self) -> (String, bool) {
         let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
         (state.target.node.clone(), state.target.bluetooth)
+    }
+
+    /// True when a routed actuator has no open fd (its open failed), so
+    /// the daemon should retry it. Brief queue lock; no I/O.
+    pub fn endpoint_degraded(&self) -> bool {
+        let state = self.shared.state.lock().unwrap_or_else(|e| e.into_inner());
+        !state.target.node.is_empty() && !state.target.has_endpoint()
     }
 
     #[cfg(test)]
@@ -8975,6 +8994,28 @@ mod tests {
                 ),
             ],
             "prepared route missed: {got:?}"
+        );
+    }
+
+    #[test]
+    fn haptic_route_prepared_retries_failed_open_on_same_node() {
+        let dir = tempfile::tempdir().unwrap();
+        let node = dir.path().join("hidraw-late");
+        let node = node.to_str().unwrap();
+        let ah = AsyncHaptic::new(RealHaptic::new());
+        ah.retarget(node, false);
+        assert!(ah.endpoint_degraded(), "missing node degrades");
+        let gen = ah.generation();
+        assert!(
+            !ah.update_route_prepared(HapticTarget::prepare(node, false), gen),
+            "a still-failing open changes nothing"
+        );
+        std::fs::write(node, []).unwrap();
+        assert!(ah.update_route_prepared(HapticTarget::prepare(node, false), gen));
+        assert!(!ah.endpoint_degraded());
+        assert!(
+            !ah.update_route_prepared(HapticTarget::prepare(node, false), gen),
+            "a working endpoint is never replaced by the same route"
         );
     }
 
