@@ -386,23 +386,80 @@ fn spoof_contacts_do_not_jump_when_a_real_finger_lands() {
 }
 
 #[test]
-fn spoof_added_contact_mirrors_inward_at_the_edge() {
-    // At 200% the carried finger clamps at the right edge; the added
-    // contact must not stack on the same point.
+fn spoof_pattern_shifts_inward_as_a_group_at_the_edge() {
+    // At 200% the carried finger clamps at the right edge; added contacts
+    // must not clamp onto each other (`1 = 2` and the ring of `1 = 4`).
+    for (want, raw) in [
+        (2u16, vec![(-18, 0), (18, 0)]),
+        (4, vec![(0, -24), (24, 0), (0, 24), (-24, 0)]),
+    ] {
+        let mut cfg = Config::default();
+        cfg.pointer.speed = 200;
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FakeHaptic::new());
+        let script = [0, 2500, 2500]
+            .into_iter()
+            .map(|x| Ok(Some(frame(vec![finger(7, 9, x, 0)], 0))))
+            .collect();
+        let mut px = drive_ready_proxy(&sinks, &haptic, script);
+        px.handle_frame(&cfg).unwrap();
+        px.handle_frame(&cfg).unwrap();
+        cfg.spoof.slide.insert(1, want);
+        px.handle_frame(&cfg).unwrap();
+        let pos = slot_positions(&wire_events(&sinks.pointer));
+        let pts: Vec<(i32, i32)> = (0..want as i32).map(|slot| pos[&slot]).collect();
+        let max_x = pts.iter().map(|p| p.0).max().unwrap();
+        assert_eq!(max_x, POSITION_MAX_X, "{pts:?}");
+        for (p, r) in pts.iter().zip(&raw) {
+            assert_eq!(
+                (p.0 - pts[0].0, p.1 - pts[0].1),
+                (r.0 - raw[0].0, r.1 - raw[0].1),
+                "{pts:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn spoof_count_changes_emit_the_compact_pattern() {
+    // Continuing slots move onto the new pattern when the count changes:
+    // two far-apart fingers entering `2 = 3` form the small ring, and a
+    // `1 = 3` to `1 = 2` resize becomes the horizontal pair.
     let mut cfg = Config::default();
-    cfg.pointer.speed = 200;
+    let (a, b) = (finger(1, 9, -1000, 0), finger(2, 9, 1000, 0));
     let sinks = TestSinks::new();
     let haptic = Arc::new(FakeHaptic::new());
-    let script = [0, 2500, 2500]
-        .into_iter()
-        .map(|x| Ok(Some(frame(vec![finger(7, 9, x, 0)], 0))))
-        .collect();
+    let script = (0..2).map(|_| Ok(Some(frame(vec![a, b], 0)))).collect();
     let mut px = drive_ready_proxy(&sinks, &haptic, script);
     px.handle_frame(&cfg).unwrap();
+    cfg.spoof.slide.insert(2, 3);
+    px.handle_frame(&cfg).unwrap();
+    let pos = slot_positions(&wire_events(&sinks.pointer));
+    let pts: Vec<(i32, i32)> = (0..3).map(|slot| pos[&slot]).collect();
+    for p in &pts {
+        for q in &pts {
+            assert!(
+                (p.0 - q.0).abs() <= 2 * clicks::SPOOF_RING_RADIUS,
+                "{pts:?}"
+            );
+            assert!(
+                (p.1 - q.1).abs() <= 2 * clicks::SPOOF_RING_RADIUS,
+                "{pts:?}"
+            );
+        }
+    }
+
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(1, 3);
+    let sinks = TestSinks::new();
+    let script = (0..2)
+        .map(|_| Ok(Some(frame(vec![finger(1, 9, 0, 0)], 0))))
+        .collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
     px.handle_frame(&cfg).unwrap();
     cfg.spoof.slide.insert(1, 2);
     px.handle_frame(&cfg).unwrap();
     let pos = slot_positions(&wire_events(&sinks.pointer));
-    assert_eq!(pos[&0].0, POSITION_MAX_X, "carried finger never steps");
-    assert_eq!(pos[&0].0 - pos[&1].0, 2 * clicks::SPOOF_PAIR_DX, "{pos:?}");
+    assert_eq!(pos[&1].0 - pos[&0].0, 2 * clicks::SPOOF_PAIR_DX, "{pos:?}");
+    assert_eq!(pos[&1].1, pos[&0].1, "{pos:?}");
 }
