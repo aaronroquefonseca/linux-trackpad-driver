@@ -536,3 +536,31 @@ fn spoof_exit_anchors_newly_exposed_fingers_at_raw() {
     ]);
     assert_eq!(pts, vec![(-3000, 0), (3000, 0)]);
 }
+
+#[test]
+fn spoof_exit_applies_motion_made_while_hidden() {
+    // A spoof held by a click (`2 = 3` while pressed, same path as a config
+    // switch): a pinch made under it shows once it ends. `1 = 2`: 7 moves
+    // while hidden, then 8 lands again.
+    let (a, b) = (finger(7, 9, -1000, 0), finger(8, 9, 1000, 0));
+    let (a2, b2) = (finger(7, 9, -50, 0), finger(8, 9, 50, 0));
+    let mut held = Config::default();
+    held.spoof.slide.insert(2, 3);
+    let pts = last_frame_positions(vec![
+        (Config::default(), vec![a, b]),
+        (held.clone(), vec![a, b]),
+        (held, vec![a2, b2]),
+        (Config::default(), vec![a2, b2]),
+    ]);
+    assert_eq!(pts, vec![(-50, 0), (50, 0)]);
+
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(1, 2);
+    let pts = last_frame_positions(vec![
+        (cfg.clone(), vec![a, b]),
+        (cfg.clone(), vec![a]),
+        (cfg.clone(), vec![finger(7, 9, 0, 0)]),
+        (cfg, vec![finger(7, 9, 0, 0), b]),
+    ]);
+    assert_eq!(pts, vec![(0, 0), (1000, 0)]);
+}

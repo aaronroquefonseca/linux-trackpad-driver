@@ -1673,7 +1673,9 @@ where
         if key != self.spoof_key {
             // A real finger landing or lifting under a spoof moves the
             // pattern centroid; rebase so the continuing contacts do not jump.
-            for f in fingers.iter() {
+            // Real anchors never rebase: leaving a spoof applies the motion
+            // made while hidden.
+            for f in fingers.iter().filter(|_| spoof.is_some()) {
                 if let Some(anchor) = self.last_pos.get_mut(&f.id) {
                     anchor.raw = (f.x, f.y);
                 }
