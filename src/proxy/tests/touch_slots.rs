@@ -259,7 +259,7 @@ fn run_spoof(cfg: &Config, frames: Vec<Vec<FingerContact>>) -> Vec<Vec<(i32, i32
 
 #[test]
 fn spoof_down_survives_report_reorder() {
-    // `2 = 1` hides one finger. The resting touch keeps carrying the
+    // `2 = 1` hides one finger. The resting touch's slot passes to the
     // emitted contact when a lower-id finger lands or the report reorders
     // (an end+begin while both stay down could read as a tap).
     let mut cfg = Config::default();
@@ -275,7 +275,7 @@ fn spoof_down_survives_report_reorder() {
 
 #[test]
 fn spoof_up_keeps_every_real_finger() {
-    // `2 = 3` adds one contact; both real touches continue.
+    // `2 = 3` adds one contact; both real touches' slots continue.
     let mut cfg = Config::default();
     let (a, b) = (finger(3, 9, 100, 200), finger(5, 9, 400, 200));
     cfg.spoof.slide.insert(2, 3);
@@ -323,4 +323,86 @@ fn spoof_added_contact_starts_beside_the_carried_one() {
         2 * clicks::SPOOF_PAIR_DX,
         "{x0:?} {x1:?}"
     );
+}
+
+/// Last emitted MT position per slot.
+fn slot_positions(events: &[(u16, u16, i32)]) -> HashMap<i32, (i32, i32)> {
+    let mut slot = 0;
+    let mut pos: HashMap<i32, (i32, i32)> = HashMap::new();
+    for &(ty, code, value) in events {
+        match (ty, code) {
+            (EV_ABS, ABS_MT_SLOT) => slot = value,
+            (EV_ABS, ABS_MT_POSITION_X) => pos.entry(slot).or_default().0 = value,
+            (EV_ABS, ABS_MT_POSITION_Y) => pos.entry(slot).or_default().1 = value,
+            _ => {}
+        }
+    }
+    pos
+}
+
+/// Feed `frames` with one config, returning each frame's slot positions.
+fn spoof_positions(cfg: &Config, frames: Vec<Vec<FingerContact>>) -> Vec<HashMap<i32, (i32, i32)>> {
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let n = frames.len();
+    let script = frames.into_iter().map(|f| Ok(Some(frame(f, 0)))).collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
+    (0..n)
+        .map(|_| {
+            px.handle_frame(cfg).unwrap();
+            slot_positions(&wire_events(&sinks.pointer))
+        })
+        .collect()
+}
+
+#[test]
+fn spoof_pattern_points_keep_their_slots_after_slot_reuse() {
+    // `2 = 3`: B keeps slot 1 while C and D lift, then A lands and fills
+    // the freed slots. Identical later reports must not swap pattern points.
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(2, 3);
+    let (a, b, c, d) = (
+        finger(1, 9, 100, 200),
+        finger(2, 9, 400, 200),
+        finger(3, 9, 700, 200),
+        finger(4, 9, 1000, 200),
+    );
+    let pos = spoof_positions(&cfg, vec![vec![c, b, d], vec![b], vec![b, a], vec![b, a]]);
+    assert_eq!(pos[2], pos[3]);
+}
+
+#[test]
+fn spoof_contacts_do_not_jump_when_a_real_finger_lands() {
+    // `1 = 3`, `2 = 3` at 200%: B landing moves the real centroid but the
+    // spoofed count stays 3; the emitted pattern must not step.
+    let mut cfg = Config::default();
+    cfg.pointer.speed = 200;
+    cfg.spoof.slide.insert(1, 3);
+    cfg.spoof.slide.insert(2, 3);
+    let a = finger(1, 9, 0, 0);
+    let b = finger(2, 9, 1000, 0);
+    let pos = spoof_positions(&cfg, vec![vec![a], vec![a, b]]);
+    assert_eq!(pos[0], pos[1]);
+}
+
+#[test]
+fn spoof_added_contact_mirrors_inward_at_the_edge() {
+    // At 200% the carried finger clamps at the right edge; the added
+    // contact must not stack on the same point.
+    let mut cfg = Config::default();
+    cfg.pointer.speed = 200;
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let script = [0, 2500, 2500]
+        .into_iter()
+        .map(|x| Ok(Some(frame(vec![finger(7, 9, x, 0)], 0))))
+        .collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, script);
+    px.handle_frame(&cfg).unwrap();
+    px.handle_frame(&cfg).unwrap();
+    cfg.spoof.slide.insert(1, 2);
+    px.handle_frame(&cfg).unwrap();
+    let pos = slot_positions(&wire_events(&sinks.pointer));
+    assert_eq!(pos[&0].0, POSITION_MAX_X, "carried finger never steps");
+    assert_eq!(pos[&0].0 - pos[&1].0, 2 * clicks::SPOOF_PAIR_DX, "{pos:?}");
 }
