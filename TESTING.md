@@ -15,9 +15,11 @@ sudo pacman -S --needed usbutils bluez bluez-utils libinput evtest hid-tools
 
 Debug logs come from `log_level = "debug"` in the *selected* config —
 `RUST_LOG` is ignored (`config::init_logging` in `src/config.rs`).
-Selection is `-c <file>` first, then nonempty `LTD_CONFIG`, then the installed
-`/etc/linux-trackpad-driver/config.toml`, then built-in defaults when that
-file is missing. A bare `sudo ltd run` therefore uses the installed config.
+Exactly one path is selected: `-c <file>`, else nonempty `LTD_CONFIG`, else the
+installed `/etc/linux-trackpad-driver/config.toml`. A missing `-c` file is an
+error; a missing `LTD_CONFIG` or installed file falls back to built-in
+defaults (it never falls through to the next selector). A bare `sudo ltd run`
+therefore uses the installed config.
 
 Service path (uses the installed file; export after reproducing so the
 log covers startup through the failure):
@@ -249,7 +251,7 @@ BT /dev/hidrawN: single-node path — device ready
 ```
 
 (no USB `02 01` / `21 01` / `99 F2` reports on BT, ever; a failed BT init
-report warns and still reaches Ready with passthrough live).
+report warns and still reaches Ready).
 
 - [ ] With `enhanced_clicks=false`: pointer works via kernel
       passthrough. Log shows `proxy: gate off, passthrough` at debug level;
