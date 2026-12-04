@@ -86,6 +86,9 @@ Then enable and verify as above
 
 ### From source (other distros)
 
+Needs Rust 1.88 or newer (`rustc --version`); older distro toolchains are
+rejected at build time, so install a current one with `rustup` if needed.
+
 ```sh
 git clone https://github.com/aaronroquefonseca/linux-trackpad-driver
 cd linux-trackpad-driver
