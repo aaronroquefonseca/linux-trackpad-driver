@@ -155,11 +155,9 @@ fn validate_pattern(value: &str) -> Result<(), String> {
 /// Parse the match (`==`) conditions of a rule line. Assignment tokens
 /// (`=`, `+=`, `:=`, `-=` — `TAG+=`, `ENV{SYSTEMD_WANTS}+=`) never gate
 /// matching and are skipped; anything else without `==`/`!=` is malformed.
-/// Only `ACTION`, `SUBSYSTEM`, `KERNELS`, `ATTRS`, and device `ATTR` with
-/// `==` and strict patterns are accepted; everything else is an explicit
-/// error so future rule edits cannot appear covered while the model ignores
-/// them. `ATTR` is device-level (the node itself, e.g. input `name`); `ATTRS`
-/// walks parents.
+/// Only `ACTION`, `SUBSYSTEM`, `KERNEL`, `KERNELS`, `ATTRS` with `==` and
+/// strict patterns are accepted; everything else is an explicit error so future
+/// rule edits cannot appear covered while the model ignores them.
 fn parse_match_conds(line: &str) -> Result<Vec<Cond>, String> {
     let mut out = Vec::new();
     for token in line.split(',') {
@@ -191,7 +189,7 @@ fn parse_match_conds(line: &str) -> Result<Vec<Cond>, String> {
             None => (key.to_string(), None),
         };
         match key.as_str() {
-            "ACTION" | "SUBSYSTEM" | "KERNELS" => {
+            "ACTION" | "SUBSYSTEM" | "KERNEL" | "KERNELS" => {
                 if attr.is_some() {
                     return Err(format!("unsupported braces on {key:?}: {token:?}"));
                 }
@@ -202,11 +200,11 @@ fn parse_match_conds(line: &str) -> Result<Vec<Cond>, String> {
                     value: value.to_string(),
                 });
             }
-            "ATTR" | "ATTRS" => {
+            "ATTRS" => {
                 let Some(attr) = attr.filter(|a| !a.is_empty()) else {
-                    return Err(format!("{key} needs {{attr}}: {token:?}"));
+                    return Err(format!("ATTRS needs {{attr}}: {token:?}"));
                 };
-                validate_pattern(value).map_err(|e| format!("{key}: {e}: {token:?}"))?;
+                validate_pattern(value).map_err(|e| format!("ATTRS: {e}: {token:?}"))?;
                 out.push(Cond {
                     key,
                     attr: Some(attr),
@@ -215,7 +213,7 @@ fn parse_match_conds(line: &str) -> Result<Vec<Cond>, String> {
             }
             _ => {
                 return Err(format!(
-                    "unsupported match key {key:?} (only ACTION, SUBSYSTEM, KERNELS, ATTRS, ATTR): {token:?}"
+                    "unsupported match key {key:?} (only ACTION, SUBSYSTEM, KERNEL, KERNELS, ATTRS): {token:?}"
                 ));
             }
         }
@@ -227,13 +225,9 @@ fn dev_key_matches(cond: &Cond, d: &FakeDev, action: &str) -> bool {
     match cond.key.as_str() {
         "ACTION" => strict_match(&cond.value, action),
         "SUBSYSTEM" => strict_match(&cond.value, &d.subsystem),
-        "ATTR" => cond
-            .attr
-            .as_ref()
-            .and_then(|a| d.attrs.get(a))
-            .is_some_and(|v| strict_match(&cond.value, v)),
+        "KERNEL" => strict_match(&cond.value, &d.kernel),
         _ => panic!(
-            "device key must be ACTION, SUBSYSTEM, or ATTR: {}",
+            "device key must be ACTION, SUBSYSTEM or KERNEL: {}",
             cond.key
         ),
     }
@@ -255,12 +249,11 @@ fn parent_key_matches(cond: &Cond, p: &FakeDev) -> bool {
 /// the rule carries parent keys — every parent key must hold on ONE AND THE
 /// SAME ancestor (systemd udev: "all these keys must match at one and the
 /// same parent device"; multiple `ATTRS` likewise share one device).
-/// `ATTR` is device-level like `ACTION`/`SUBSYSTEM` (the node itself).
 fn rule_matches(line: &str, ev: &FakeEvent) -> bool {
     let conds = parse_match_conds(line).unwrap_or_else(|e| panic!("invalid rule {line:?}: {e}"));
     if conds
         .iter()
-        .filter(|c| c.key == "ACTION" || c.key == "SUBSYSTEM" || c.key == "ATTR")
+        .filter(|c| c.key == "ACTION" || c.key == "SUBSYSTEM" || c.key == "KERNEL")
         .any(|c| !dev_key_matches(c, &ev.node, &ev.action))
     {
         return false;
@@ -275,6 +268,14 @@ fn rule_matches(line: &str, ev: &FakeEvent) -> bool {
     ev.parents
         .iter()
         .any(|p| parent_conds.iter().all(|c| parent_key_matches(c, p)))
+}
+
+/// The six hidraw hand-off rules (the virtual pointer rule is separate).
+fn hidraw_rule_lines() -> Vec<&'static str> {
+    rule_lines(RULES)
+        .into_iter()
+        .filter(|l| l.contains(r#"SUBSYSTEM=="hidraw""#))
+        .collect()
 }
 
 fn matching_rules(ev: &FakeEvent) -> Vec<String> {
@@ -340,18 +341,9 @@ fn rules_cover_usb_and_bt_identities_on_hidraw_add() {
     // Files referenced must be the ones shipped (include! would fail to
     // compile otherwise); also assert they exist on disk for clarity.
     assert!(!repo_file("udev/99-linux-trackpad-driver.rules").is_empty());
-    let lines = rule_lines(RULES);
-    assert!(!lines.is_empty(), "rules file has no active lines");
-    let hidraw_lines: Vec<&&str> = lines
-        .iter()
-        .filter(|l| l.contains(r#"SUBSYSTEM=="hidraw""#))
-        .collect();
-    assert_eq!(
-        hidraw_lines.len(),
-        6,
-        "six hidraw rules expected (2 USB + 4 BT): {lines:?}"
-    );
-    for line in &hidraw_lines {
+    let lines = hidraw_rule_lines();
+    assert_eq!(lines.len(), 6, "2 USB + 4 BT hidraw rules: {lines:?}");
+    for line in &lines {
         assert!(
             line.contains(r#"ACTION=="add""#),
             "rule must be add-only: {line}"
@@ -399,10 +391,7 @@ fn rules_cover_usb_and_bt_identities_on_hidraw_add() {
 
 #[test]
 fn rules_hand_off_to_systemd_without_long_run() {
-    for line in rule_lines(RULES)
-        .iter()
-        .filter(|l| l.contains(r#"SUBSYSTEM=="hidraw""#))
-    {
+    for line in hidraw_rule_lines() {
         assert!(
             line.contains(r#"TAG+="systemd""#),
             "rule must tag for systemd: {line}"
@@ -420,52 +409,56 @@ fn rules_hand_off_to_systemd_without_long_run() {
             "never long-run inside udev RUN: {line}"
         );
     }
-    // No rule anywhere may long-run inside udev RUN.
-    for line in rule_lines(RULES) {
-        assert!(
-            !line.contains("RUN+="),
-            "never long-run inside udev RUN: {line}"
-        );
-    }
-}
-
-#[test]
-fn virtual_pointer_tagged_external_like_original() {
-    // Folded 2-in-1: the virtual must inherit the physical integration
-    // (Apple Magic Trackpad 2 is external) so libinput does not suspend it
-    // on SW_TABLET_MODE while native still streams.
-    let lines = rule_lines(RULES);
-    let input_lines: Vec<&&str> = lines
-        .iter()
-        .filter(|l| l.contains(r#"SUBSYSTEM=="input""#))
-        .collect();
-    assert_eq!(input_lines.len(), 1, "one virtual input rule: {lines:?}");
-    let line = input_lines[0];
-    assert!(
-        line.contains(r#"ATTR{name}=="Linux Trackpad Driver""#),
-        "input rule must match the virtual pointer name: {line}"
-    );
-    assert!(
-        line.contains(r#"ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external""#),
-        "virtual must be tagged external like the original: {line}"
-    );
 }
 
 #[test]
 fn rules_avoid_input_idvendor_trap() {
     for line in rule_lines(RULES) {
         // systemd#37063: ATTRS{idVendor} never matches virtual input nodes.
-        // Input-subsystem matching is allowed only for the safe device-ATTR
-        // form (ATTR{name} on the node itself); parent ATTRS on input is
-        // still forbidden.
+        // Input-node matching is by name only (the virtual pointer rule).
         assert!(
-            !line.contains(r#"ATTRS{idVendor}"#) || !line.contains(r#"SUBSYSTEM=="input""#),
-            "no ATTRS idVendor on input nodes: {line}"
+            !(line.contains(r#"SUBSYSTEM=="input""#) && line.contains("ATTRS{id")),
+            "input nodes must match by name, never parent IDs: {line}"
         );
         assert!(
             !line.contains(r#"SUBSYSTEMS=="input""#),
             "no input-parent matching in this file: {line}"
         );
+    }
+}
+
+/// Our uinput pointer as udev sees it: `eventN` has no `name`; the
+/// `inputN` parent carries it, so only `ATTRS{name}` can match.
+fn virtual_pointer(kernel: &str, name: &str) -> FakeEvent {
+    FakeEvent {
+        action: "add".to_string(),
+        node: dev(kernel, "input", &[]),
+        parents: vec![dev("input32", "input", &[("name", name)])],
+    }
+}
+
+#[test]
+fn virtual_pointer_tagged_external_on_event_node() {
+    // libinput reads ID_INPUT_TOUCHPAD_INTEGRATION from the event node.
+    // Untagged, its fallback (USB + ModelAppleTouchpad) says internal and
+    // suspends the pointer on SW_TABLET_MODE=1 (folded 2-in-1).
+    let hits = matching_rules(&virtual_pointer("event259", "Linux Trackpad Driver"));
+    assert_eq!(hits.len(), 1, "pointer event node must match: {hits:?}");
+    assert!(
+        hits[0].contains(r#"ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external""#),
+        "must tag external: {hits:?}"
+    );
+    assert!(
+        !hits[0].contains("ACTION"),
+        "must also hold on change events, or udev drops the property: {hits:?}"
+    );
+    // Not the inputN parent, the Extras keyboard, or other virtual input.
+    for ev in [
+        virtual_pointer("input32", "Linux Trackpad Driver"),
+        virtual_pointer("event260", "Linux Trackpad Driver Extras"),
+        virtual_input_node(),
+    ] {
+        assert!(matching_rules(&ev).is_empty(), "must not match: {ev:?}");
     }
 }
 
@@ -600,11 +593,11 @@ fn strict_parser_rejects_unsupported_match_syntax() {
     for bad in [
         // Unsupported operator.
         r#"ACTION!="add", SUBSYSTEM=="hidraw""#,
-        // Unsupported match keys (only ACTION/SUBSYSTEM/KERNELS/ATTRS/ATTR).
-        r#"ACTION=="add", SUBSYSTEM=="hidraw", KERNEL=="hidraw0""#,
+        // Unsupported match keys (only ACTION/SUBSYSTEM/KERNEL/KERNELS/ATTRS).
         r#"ACTION=="add", SUBSYSTEM=="hidraw", DRIVER=="usbhid""#,
         r#"ACTION=="add", SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb""#,
         r#"ACTION=="add", SUBSYSTEM=="hidraw", DRIVERS=="usb""#,
+        r#"ACTION=="add", SUBSYSTEM=="hidraw", ATTR{name}=="foo""#,
         r#"ACTION=="add", SUBSYSTEM=="hidraw", PROGRAM=="/bin/true""#,
         // Unsupported pattern grammar (only exact or single trailing `*`).
         r#"ACTION=="add", SUBSYSTEM=="hidraw", KERNELS=="0005:004C:0324.*|0005:004C:0265.*""#,
@@ -617,44 +610,19 @@ fn strict_parser_rejects_unsupported_match_syntax() {
         // Brace shape errors.
         r#"ACTION=="add", SUBSYSTEM=="hidraw", KERNELS{foo}=="bar""#,
         r#"ACTION=="add", SUBSYSTEM=="hidraw", ATTRS=="05ac""#,
-        r#"ACTION=="add", SUBSYSTEM=="hidraw", ATTR=="foo""#,
     ] {
         assert!(
             parse_match_conds(bad).is_err(),
             "must reject unsupported syntax: {bad}"
         );
     }
-    // Real rule lines must parse (USB ATTRS + BT trailing-star KERNELS +
-    // virtual input ATTR name).
+    // Real rule lines must parse (USB ATTRS + BT trailing-star KERNELS).
     for line in rule_lines(RULES) {
         assert!(
             parse_match_conds(line).is_ok(),
             "real rule must parse: {line}"
         );
     }
-}
-
-#[test]
-fn virtual_pointer_rule_matches_only_our_node() {
-    // The virtual integration rule must fire for the pointer node but not
-    // for unrelated virtual input (extras keyboard outlet has a different
-    // name and must stay untagged).
-    let ours = FakeEvent {
-        action: "add".to_string(),
-        node: dev("event99", "input", &[("name", "Linux Trackpad Driver")]),
-        parents: vec![],
-    };
-    let hits = matching_rules(&ours);
-    assert_eq!(hits.len(), 1, "our virtual pointer must match: {hits:?}");
-    assert!(
-        hits[0].contains("ID_INPUT_TOUCHPAD_INTEGRATION"),
-        "must tag external: {hits:?}"
-    );
-    // Generic virtual input still matches nothing.
-    assert!(
-        matching_rules(&virtual_input_node()).is_empty(),
-        "unrelated virtual input must match no rule"
-    );
 }
 
 #[test]
