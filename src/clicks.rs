@@ -162,26 +162,23 @@ pub const SPOOF_X_MAX: i32 = 3934;
 pub const SPOOF_Y_MIN: i32 = -2478;
 pub const SPOOF_Y_MAX: i32 = 2587;
 
-/// First added synthetic contact id. Physical ids are 4-bit (`0..=15`), so
-/// added contacts never share a slot or motion history with a real one.
+/// First synthetic contact id. Physical ids are 4-bit (`0..=15`), so
+/// synthetic contacts never share a slot or motion history with a real one.
 pub const SPOOF_ID_BASE: u8 = 0x10;
 
 /// Build the virtual contact list for a spoofed count: keeps the real
 /// centroid (mean of touching x/y), projects the requested number of
 /// contacts on the fixed small pattern around it ([`SPOOF_PAIR_DX`] /
 /// [`SPOOF_RING_RADIUS`]), copying size/orientation/pressure from the
-/// first touching contact and `contact = true`. Up to `virtual_n` real
-/// fingers carry their ids into the pattern so their touches continue
-/// across the spoof (no end+begin a consumer could read as a tap); fingers
-/// already in `live` (virtual slot owners, slot order) carry first, so a
-/// report reorder never swaps the carrier. Added contacts get ids from
-/// [`SPOOF_ID_BASE`].
+/// first touching contact, `contact = true` and fixed ids
+/// `SPOOF_ID_BASE + i` (pattern point `i` keeps its id, so assignments
+/// never swap). Touch continuity across a spoof change is the proxy's job.
 ///
 /// Identity fast path: when the requested count equals the real touching
 /// count the input slice is returned unchanged (ids and positions
 /// preserved — no synthetic jitter). Empty input (or `virtual_n == 0`)
 /// yields no contacts.
-pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8, live: &[u8]) -> Vec<FingerContact> {
+pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8) -> Vec<FingerContact> {
     let touching: Vec<&FingerContact> = real.iter().filter(|f| touch_present(f)).collect();
     let want = virtual_n.clamp(1, 5) as usize;
     if touching.is_empty() || virtual_n == 0 {
@@ -190,8 +187,6 @@ pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8, live: &[u8]) -> Vec
     if touching.len() == want {
         return real.to_vec();
     }
-    let mut carriers: Vec<u8> = touching.iter().map(|f| f.id).collect();
-    carriers.sort_by_key(|id| (live.iter().position(|l| l == id).unwrap_or(usize::MAX), *id));
     let cx = touching.iter().map(|f| i64::from(f.x)).sum::<i64>() / touching.len() as i64;
     let cy = touching.iter().map(|f| i64::from(f.y)).sum::<i64>() / touching.len() as i64;
     let template = *touching[0];
@@ -213,7 +208,7 @@ pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8, live: &[u8]) -> Vec
     pts.into_iter()
         .enumerate()
         .map(|(i, (x, y))| FingerContact {
-            id: carriers.get(i).copied().unwrap_or(SPOOF_ID_BASE + i as u8),
+            id: SPOOF_ID_BASE + i as u8,
             x: x.clamp(i64::from(SPOOF_X_MIN), i64::from(SPOOF_X_MAX)) as i32,
             y: y.clamp(i64::from(SPOOF_Y_MIN), i64::from(SPOOF_Y_MAX)) as i32,
             contact: true,
@@ -2319,14 +2314,14 @@ mod tests {
     #[test]
     fn spoof_contacts_identity_on_equal_count() {
         let real = vec![finger(7, 200), finger(3, 200)];
-        let out = spoof_contacts(&real, 2, &[]);
+        let out = spoof_contacts(&real, 2);
         assert_eq!(out, real, "equal counts preserve ids/positions");
     }
 
     #[test]
     fn spoof_contacts_empty_and_zero() {
-        assert!(spoof_contacts(&[], 3, &[]).is_empty());
-        assert!(spoof_contacts(&[finger(1, 200)], 0, &[]).is_empty());
+        assert!(spoof_contacts(&[], 3).is_empty());
+        assert!(spoof_contacts(&[finger(1, 200)], 0).is_empty());
     }
 
     #[test]
@@ -2334,7 +2329,7 @@ mod tests {
         let mut a = finger(1, 200);
         a.x = 1000;
         a.y = 500;
-        let out = spoof_contacts(&[a], 2, &[]);
+        let out = spoof_contacts(&[a], 2);
         assert_eq!(out.len(), 2);
         let cx = (out[0].x as i64 + out[1].x as i64) / 2;
         let cy = (out[0].y as i64 + out[1].y as i64) / 2;
@@ -2342,7 +2337,7 @@ mod tests {
         assert_eq!(out[1].x - out[0].x, 2 * SPOOF_PAIR_DX);
         assert_eq!(out[0].y, out[1].y);
         assert!(out.iter().all(|f| f.contact));
-        assert_eq!(out[0].id, 1, "the real finger carries into the spoof");
+        assert_eq!(out[0].id, SPOOF_ID_BASE);
         assert_eq!(out[1].id, SPOOF_ID_BASE + 1);
     }
 
@@ -2352,7 +2347,7 @@ mod tests {
         a.x = 0;
         a.y = 0;
         for want in [3u8, 4, 5] {
-            let out = spoof_contacts(&[a], want, &[]);
+            let out = spoof_contacts(&[a], want);
             assert_eq!(out.len(), want as usize);
             let cx = out.iter().map(|f| i64::from(f.x)).sum::<i64>() / want as i64;
             let cy = out.iter().map(|f| i64::from(f.y)).sum::<i64>() / want as i64;
@@ -2369,7 +2364,7 @@ mod tests {
             }
         }
         // Single: exactly the centroid.
-        let out = spoof_contacts(&[a], 1, &[]);
+        let out = spoof_contacts(&[a], 1);
         assert_eq!((out[0].x, out[0].y), (0, 0));
     }
 
@@ -2378,7 +2373,7 @@ mod tests {
         let mut a = finger(1, 200);
         a.x = SPOOF_X_MAX;
         a.y = SPOOF_Y_MAX;
-        let out = spoof_contacts(&[a], 3, &[]);
+        let out = spoof_contacts(&[a], 3);
         for f in &out {
             assert!((SPOOF_X_MIN..=SPOOF_X_MAX).contains(&f.x));
             assert!((SPOOF_Y_MIN..=SPOOF_Y_MAX).contains(&f.y));

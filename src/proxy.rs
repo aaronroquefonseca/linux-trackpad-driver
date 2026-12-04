@@ -669,8 +669,9 @@ pub struct ClickProxy<G, U, H, S> {
     held_force: Vec<(u16, u16)>,
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
-    /// Spoofed count emitted last frame (`None` = real contacts).
-    last_spoof: Option<u8>,
+    /// Last frame's spoofed count and touching real-id mask (`None` = real
+    /// contacts emitted).
+    spoof_key: Option<(u8, u16)>,
     /// Hardware/synthetic contact id owning each live virtual slot. Report
     /// ordering and hovering contacts must never move a touching contact.
     contact_slots: [Option<VirtualContact>; 16],
@@ -770,7 +771,7 @@ where
             held_force: Vec::new(),
             held_slide: Vec::new(),
             last_pos: HashMap::new(),
-            last_spoof: None,
+            spoof_key: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
             max_slot: 0,
@@ -2019,44 +2020,43 @@ where
         let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
         let fingers: Cow<'_, [FingerContact]> = match spoof {
             None => Cow::Borrowed(&frame.fingers),
-            Some(mapped) => {
-                let live: Vec<u8> = self.contact_slots.iter().flatten().map(|c| c.id).collect();
-                Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &live))
-            }
+            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
         };
-        if spoof != self.last_spoof {
-            // A contact carried across a spoof change jumps between its real
-            // and pattern position; rebase its raw origin so the emitted
-            // position continues instead.
+        let real_mask = frame
+            .fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f))
+            .fold(0u16, |mask, f| mask | 1 << (f.id & 15));
+        let key = spoof.map(|n| (n, real_mask));
+        // Entering, leaving or resizing a spoof hands departing slots to
+        // arriving contacts: an end+begin under a quick press reads as a tap.
+        let handoff = spoof != self.spoof_key.map(|(n, _)| n);
+        if key != self.spoof_key {
+            // A real finger landing or lifting under a spoof moves the
+            // pattern centroid; rebase so the continuing contacts do not jump.
             for f in fingers.iter() {
                 if let Some(anchor) = self.last_pos.get_mut(&f.id) {
                     anchor.raw = (f.x, f.y);
                 }
             }
-            self.last_spoof = spoof;
+            self.spoof_key = key;
         }
-        // Contacts a spoof adds start beside a carried one (same emitted -
-        // raw offset), not at raw: at speed != 100 the two frames diverge.
-        let seed = spoof
-            .and_then(|_| {
-                fingers.iter().find_map(|f| {
-                    self.last_pos
-                        .get(&f.id)
-                        .map(|a| (a.emitted.0 - a.raw.0, a.emitted.1 - a.raw.1))
-                })
-            })
-            .unwrap_or((0, 0));
         let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
+        let mut departing = Vec::new();
         for slot in 0..self.contact_slots.len() {
             if let Some(VirtualContact { id, .. }) = self.contact_slots[slot] {
                 if !fingers
                     .iter()
                     .any(|f| f.id == id && clicks::touch_present(f))
                 {
+                    if handoff {
+                        departing.push(slot);
+                        continue;
+                    }
                     self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
                     self.uinput.emit(EV_ABS, ABS_MT_TRACKING_ID, -1)?;
                     self.contact_slots[slot] = None;
@@ -2067,6 +2067,10 @@ where
         // Single-touch axes follow the first touching report contact; MT
         // identity is independent of this pointer-emulation choice.
         let mut first_xy: Option<(i32, i32)> = None;
+        let mut departing = departing.into_iter();
+        // Contacts a spoof adds start beside the first continuing one, not
+        // at raw: at speed != 100 raw and emitted frames diverge.
+        let mut beside: Option<PointerAnchor> = None;
         for f in fingers.iter().filter(|f| clicks::touch_present(f)) {
             let existing = self
                 .contact_slots
@@ -2081,12 +2085,29 @@ where
                     .position(|(slot, contact)| contact.is_none() && previously_free[slot])
                     .or_else(|| self.contact_slots.iter().position(Option::is_none))
             };
-            let slot = match existing.or_else(free) {
+            let handed = existing.is_none().then(|| departing.next()).flatten();
+            let slot = match existing.or(handed).or_else(free) {
                 Some(slot) => slot,
                 None => break, // The virtual device advertises 16 slots.
             };
             self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
-            if existing.is_none() {
+            if let Some(contact) = self.contact_slots[slot]
+                .as_mut()
+                .filter(|_| handed.is_some())
+            {
+                // Same tracking id and emitted position; only raw rebases.
+                if let Some(anchor) = self.last_pos.remove(&contact.id) {
+                    self.last_pos.insert(
+                        f.id,
+                        PointerAnchor {
+                            raw: (f.x, f.y),
+                            rem: (0, 0),
+                            ..anchor
+                        },
+                    );
+                }
+                contact.id = f.id;
+            } else if existing.is_none() {
                 // Wrapping the advertised 16-bit range must not reuse an id
                 // that is still held by a long-lived contact.
                 while self
@@ -2106,7 +2127,11 @@ where
                 self.next_tracking_id = self.next_tracking_id.wrapping_add(1);
                 self.max_slot = self.max_slot.max(slot);
             }
-            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed, seed);
+            let continuing = self.last_pos.contains_key(&f.id);
+            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed, spoof.and(beside));
+            if continuing && beside.is_none() {
+                beside = self.last_pos.get(&f.id).copied();
+            }
             if first_xy.is_none() {
                 first_xy = Some((sx, sy));
             }
@@ -2123,6 +2148,13 @@ where
                 ABS_MT_ORIENTATION,
                 i32::from(clicks::negate_orientation(f.orientation)),
             )?;
+        }
+        for slot in departing {
+            self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
+            self.uinput.emit(EV_ABS, ABS_MT_TRACKING_ID, -1)?;
+            if let Some(contact) = self.contact_slots[slot].take() {
+                self.last_pos.remove(&contact.id);
+            }
         }
         if let Some((sx, sy)) = first_xy {
             self.uinput.emit(EV_ABS, ABS_X, sx)?;
@@ -2168,18 +2200,48 @@ where
     /// Speed-scaled position: `emitted + scaled(raw - last_raw)` per finger,
     /// with fractional-remainder carry. `speed` comes from the per-frame
     /// `&Config` (single source), never a frozen snapshot.
-    fn scaled_pos(&mut self, id: u8, x: i32, y: i32, speed: u32, seed: (i32, i32)) -> (i32, i32) {
+    ///
+    /// A fresh id anchors at `clamp(raw)`, or with `beside` keeps its raw
+    /// offset from that contact's emitted position, mirrored past an edge
+    /// so a clamp cannot stack two contacts on one point.
+    fn scaled_pos(
+        &mut self,
+        id: u8,
+        x: i32,
+        y: i32,
+        speed: u32,
+        beside: Option<PointerAnchor>,
+    ) -> (i32, i32) {
         match self.last_pos.entry(id) {
             Entry::Vacant(vacant) => {
                 // Clamp the first EMITTED report to the advertised bounds so
                 // a stationary out-of-range contact cannot step on its second
                 // frame; raw stays unclamped as the delta origin.
-                let ex = x
-                    .saturating_add(seed.0)
-                    .clamp(POSITION_MIN_X, POSITION_MAX_X);
-                let ey = y
-                    .saturating_add(seed.1)
-                    .clamp(POSITION_MIN_Y, POSITION_MAX_Y);
+                let place = |raw: i32, axis: Option<(i32, i32)>, min: i32, max: i32| {
+                    let Some((ref_raw, ref_emitted)) = axis else {
+                        return raw.clamp(min, max);
+                    };
+                    let d = i64::from(raw) - i64::from(ref_raw);
+                    let e = i64::from(ref_emitted);
+                    let v = if (i64::from(min)..=i64::from(max)).contains(&(e + d)) {
+                        e + d
+                    } else {
+                        e - d
+                    };
+                    v.clamp(i64::from(min), i64::from(max)) as i32
+                };
+                let ex = place(
+                    x,
+                    beside.map(|a| (a.raw.0, a.emitted.0)),
+                    POSITION_MIN_X,
+                    POSITION_MAX_X,
+                );
+                let ey = place(
+                    y,
+                    beside.map(|a| (a.raw.1, a.emitted.1)),
+                    POSITION_MIN_Y,
+                    POSITION_MAX_Y,
+                );
                 vacant.insert(PointerAnchor {
                     raw: (x, y),
                     emitted: (ex, ey),
@@ -2226,7 +2288,8 @@ where
 /// (`-3678..=3934`, `-2478..=2587`, see [`uinput_abs_setup`]). Overshoot is
 /// dropped (raw still advances, so reversal responds immediately).
 /// Reanchoring: a fresh id anchors `raw` unclamped (delta origin) and
-/// `emitted = clamp(raw + seed)` (seed is zero except for contacts a spoof adds), `rem = 0`; lift
+/// `emitted = clamp(raw)` (or beside a continuing contact for contacts a
+/// spoof adds), `rem = 0`; a spoof handoff keeps `emitted`; lift
 /// (non-touching or absent id), detach, pump loss, or output failure evicts
 /// the anchor so reuse never inherits a stale base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
