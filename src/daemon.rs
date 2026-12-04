@@ -74,7 +74,6 @@ where
     proxy: std::sync::Arc<std::sync::Mutex<ClickProxy<G, U, H, S>>>,
     cfg: Config,
     active: std::sync::Mutex<Option<ActiveSession>>,
-    haptic_node: std::sync::Mutex<Option<String>>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     idle: fn() -> S,
     control: Option<std::sync::Arc<crate::pump::PumpControl>>,
@@ -99,7 +98,6 @@ where
             proxy,
             cfg,
             active: std::sync::Mutex::new(None),
-            haptic_node: std::sync::Mutex::new(None),
             stop,
             idle,
             control: None,
@@ -679,7 +677,6 @@ impl DaemonManager {
             // node and pin the prepared actuator target before the pump
             // enqueues.
             px.haptic_mut().retarget_prepared(haptic_target);
-            *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(hnode.clone());
             log::info!(
                 "pump: haptic node {hnode} (interface {hiface:?}) for {}",
                 event.devnode
@@ -720,7 +717,7 @@ impl DaemonManager {
     /// same generation. Bounded like [`Self::needs_attach`].
     fn reconcile_haptic_route(&self) {
         // Snapshot owner/routing/generation under brief bounded locks; no I/O.
-        let (devnode, cur_bt, baseline_gen, degraded) = {
+        let (devnode, cur_node, cur_bt, baseline_gen, degraded) = {
             let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
                 return;
             };
@@ -730,9 +727,10 @@ impl DaemonManager {
             let Some(session) = active.as_ref().filter(|_| proxy.is_attached()) else {
                 return;
             };
-            let (_, cur_bt) = proxy.haptic_mut().current_routing();
+            let (cur_node, cur_bt) = proxy.haptic_mut().current_routing();
             (
                 session.devnode.clone(),
+                cur_node,
                 cur_bt,
                 proxy.haptic_mut().generation(),
                 proxy.haptic_mut().endpoint_degraded(),
@@ -740,12 +738,8 @@ impl DaemonManager {
         };
         // Resolution may touch sysfs; keep it outside all live locks.
         let (node, _) = crate::evdev::haptic_node_for_quiet(&devnode);
-        let needs = {
-            let tracked = self.haptic_node.lock().unwrap_or_else(|e| e.into_inner());
-            // A failed open keeps its route; retry it on every pass.
-            degraded || tracked.as_deref() != Some(node.as_str())
-        };
-        if !needs {
+        // A failed open keeps its route; retry it on every pass.
+        if !degraded && node == cur_node {
             return;
         }
         // Open outside the proxy mutex; a blocked open leaves the pump responsive.
@@ -763,8 +757,13 @@ impl DaemonManager {
                 .haptic_mut()
                 .update_route_prepared(prepared, baseline_gen)
         {
-            *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(node.clone());
-            log::info!("pump: haptic node {node} ready for {devnode}");
+            if proxy.haptic_mut().endpoint_degraded() {
+                log::info!(
+                    "pump: haptic route {node} for {devnode}; endpoint unavailable, retrying"
+                );
+            } else {
+                log::info!("pump: haptic node {node} ready for {devnode}");
+            }
         }
     }
 
