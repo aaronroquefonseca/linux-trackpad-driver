@@ -746,7 +746,11 @@ impl DaemonManager {
                 {
                     *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) =
                         Some(node.clone());
-                    log::info!("pump: haptic node {node} ready for {devnode}");
+                    if proxy.haptic_mut().endpoint_degraded() {
+                        log::info!("pump: haptic route {node} for {devnode}; endpoint unavailable, retrying");
+                    } else {
+                        log::info!("pump: haptic node {node} ready for {devnode}");
+                    }
                 }
                 let live = proxy.is_attached();
                 return session_needs_attach(
