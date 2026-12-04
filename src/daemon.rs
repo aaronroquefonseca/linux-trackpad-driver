@@ -1559,10 +1559,11 @@ pub fn run_resume(
     // instead of recording a silent empty no-op. Anything slower is the
     // daemon tick's job (≤ RESUME_REVERIFY_INTERVAL_SECS).
     let devs = resume::scan_with_rescan(
-        &|| discovery::scan_trackpads().unwrap_or_default(),
+        &discovery::scan_trackpads,
         resume::RESUME_RESCAN_TIMEOUT_MS,
         resume::RESUME_RESCAN_INTERVAL_MS,
-    );
+    )
+    .context("resume: trackpad scan failed")?;
     if devs.is_empty() {
         log::warn!(
             "resume: no supported trackpads found after rescan; nothing to re-init; {}",

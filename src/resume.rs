@@ -245,18 +245,19 @@ pub fn diff_scan(
 }
 
 /// Bounded rescan for the resume entry: the first scan may run before the
-/// node re-enumerates. Returns the first non-empty scan, or the last (empty)
-/// one once `timeout_ms` runs out. The scanner is a parameter so unit tests
-/// cover the late-node path without hardware.
+/// node re-enumerates. Returns the first non-empty scan, or the last one
+/// (empty or a scan error) once `timeout_ms` runs out, so a failed scan is
+/// never reported as "no trackpads". The scanner is a parameter so unit
+/// tests cover the late-node path without hardware.
 pub fn scan_with_rescan(
-    scanner: &dyn Fn() -> Vec<DiscoveredDevice>,
+    scanner: &dyn Fn() -> anyhow::Result<Vec<DiscoveredDevice>>,
     timeout_ms: u64,
     interval_ms: u64,
-) -> Vec<DiscoveredDevice> {
+) -> anyhow::Result<Vec<DiscoveredDevice>> {
     let waited = std::time::Instant::now();
     let budget = std::time::Duration::from_millis(timeout_ms);
     let mut devs = scanner();
-    while devs.is_empty() && waited.elapsed() < budget {
+    while devs.as_ref().map_or(true, Vec::is_empty) && waited.elapsed() < budget {
         std::thread::sleep(std::time::Duration::from_millis(interval_ms));
         devs = scanner();
     }
@@ -542,22 +543,28 @@ mod tests {
         let scanned = scan_with_rescan(
             &|| {
                 calls.set(calls.get() + 1);
-                if calls.get() < 3 {
-                    Vec::new()
-                } else {
-                    vec![usb_node("/dev/hidraw2")]
+                match calls.get() {
+                    1 => anyhow::bail!("sysfs not ready"),
+                    2 => Ok(Vec::new()),
+                    _ => Ok(vec![usb_node("/dev/hidraw2")]),
                 }
             },
             5000,
             10,
         );
-        assert_eq!(scanned, vec![usb_node("/dev/hidraw2")]);
+        assert_eq!(scanned.unwrap(), vec![usb_node("/dev/hidraw2")]);
     }
 
     #[test]
     fn rescan_gives_up_bounded_on_still_empty() {
-        let scanned = scan_with_rescan(&Vec::new, 40, 10);
-        assert!(scanned.is_empty());
+        let scanned = scan_with_rescan(&|| Ok(Vec::new()), 40, 10);
+        assert!(scanned.unwrap().is_empty());
+    }
+
+    #[test]
+    fn rescan_reports_a_persistent_scan_error() {
+        let scanned = scan_with_rescan(&|| anyhow::bail!("Not a directory"), 40, 10);
+        assert!(scanned.unwrap_err().to_string().contains("Not a directory"));
     }
 
     #[test]
