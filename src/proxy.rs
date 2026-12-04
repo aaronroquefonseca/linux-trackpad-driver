@@ -307,6 +307,9 @@ pub struct ClickProxy<G, U, H, S> {
     held_force: Vec<(u16, u16)>,
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
+    /// Last frame's spoofed count and touching real-id mask (`None` = real
+    /// contacts emitted).
+    spoof_key: Option<(u8, u16)>,
     /// Hardware/synthetic contact id owning each live virtual slot. Report
     /// ordering and hovering contacts must never move a touching contact.
     contact_slots: [Option<VirtualContact>; 16],
@@ -406,6 +409,7 @@ where
             held_force: Vec::new(),
             held_slide: Vec::new(),
             last_pos: HashMap::new(),
+            spoof_key: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
             max_slot: 0,
@@ -683,6 +687,7 @@ where
         self.pending_buttons = None;
         self.last_pos.clear();
         self.contact_slots.fill(None);
+        self.spoof_key = None;
         self.max_slot = 0;
         self.pump_ready = false;
         self.attached = false;
@@ -1651,16 +1656,58 @@ where
         // Passthrough (or an unindexed real count > 5) borrows the real
         // fingers untouched: no per-frame clone, no synthetic jitter, no
         // dropped slots. Only a live spoof allocates.
-        let fingers: Cow<'_, [FingerContact]> = if mapped == real_touching.min(255) as u8 {
-            Cow::Borrowed(&frame.fingers)
-        } else {
-            Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped))
+        let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
+        let fingers: Cow<'_, [FingerContact]> = match spoof {
+            None => Cow::Borrowed(&frame.fingers),
+            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
         };
+        let real_mask = frame
+            .fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f))
+            .fold(0u16, |mask, f| mask | 1 << (f.id & 15));
+        let key = spoof.map(|n| (n, real_mask));
+        // Entering, leaving or resizing a spoof hands departing slots to
+        // arriving contacts: an end+begin under a quick press reads as a tap.
+        let handoff = spoof != self.spoof_key.map(|(n, _)| n);
+        if key != self.spoof_key {
+            // A real finger landing or lifting under a spoof moves the
+            // pattern centroid; rebase so the continuing contacts do not jump.
+            // Real anchors never rebase: leaving a spoof applies the motion
+            // made while hidden.
+            for f in fingers.iter().filter(|_| spoof.is_some()) {
+                if let Some(anchor) = self.last_pos.get_mut(&f.id) {
+                    anchor.raw = (f.x, f.y);
+                }
+            }
+            self.spoof_key = key;
+        }
         let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
+        let live_before = self.contact_slots.iter().flatten().count();
+        // An unchanged count of two or more only follows a physical landing
+        // or liftoff, so main's end+begin stays (a handoff would step the
+        // continued touches without a consumer motion reset).
+        let resized = present_count != live_before;
+        if handoff && (resized || present_count == 1) {
+            // Leaving a spoof on a count change exposes the real fingers at
+            // their own anchors; otherwise the touch keeps its position.
+            self.hand_off_slots(&fingers, spoof.is_some() || !resized);
+            if spoof.is_some() && resized {
+                self.regroup(&fingers);
+            }
+        }
+        // A finger hidden by a spoof keeps its anchor, so leaving the spoof
+        // restores its scaled position and spacing.
+        let real_touching = |id: u8| {
+            frame
+                .fingers
+                .iter()
+                .any(|f| f.id == id && clicks::touch_present(f))
+        };
         for slot in 0..self.contact_slots.len() {
             if let Some(VirtualContact { id, .. }) = self.contact_slots[slot] {
                 if !fingers
@@ -1670,7 +1717,9 @@ where
                     self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
                     self.uinput.emit(EV_ABS, ABS_MT_TRACKING_ID, -1)?;
                     self.contact_slots[slot] = None;
-                    self.last_pos.remove(&id);
+                    if !real_touching(id) {
+                        self.last_pos.remove(&id);
+                    }
                 }
             }
         }
@@ -1741,8 +1790,19 @@ where
         // Drop stale motion anchors: ids absent from this frame must not
         // anchor a future delta (stale-anchor jump on id reuse). Evict on
         // every frame, not only the empty one. Anchors key on the EMITTED
-        // (possibly spoofed) ids so virtual contacts track smoothly.
-        let present: HashSet<u8> = fingers.iter().map(|f| f.id).collect();
+        // (possibly spoofed) ids so virtual contacts track smoothly, plus
+        // the real fingers a spoof hides.
+        let present: HashSet<u8> = fingers
+            .iter()
+            .map(|f| f.id)
+            .chain(
+                frame
+                    .fingers
+                    .iter()
+                    .filter(|f| clicks::touch_present(f))
+                    .map(|f| f.id),
+            )
+            .collect();
         if fingers.is_empty() {
             self.last_pos.clear();
         } else {
@@ -1773,6 +1833,107 @@ where
         self.uinput
             .emit(EV_KEY, BTN_TOOL_QUINTTAP, i32::from(present_count >= 5))?;
         Ok(())
+    }
+
+    /// Spoof change: hand each departing slot (slot order) to an arriving
+    /// contact (frame order) with its tracking id and emitted position, so
+    /// the touch continues instead of an end+begin a consumer could read as
+    /// a tap. `keep_anchor` moves the emitted position along too; without
+    /// it the arriving contact uses its own anchor (or a fresh one).
+    /// Unmatched departing slots are released by the caller.
+    fn hand_off_slots(&mut self, fingers: &[FingerContact], keep_anchor: bool) {
+        let owned = |slots: &[Option<VirtualContact>; 16], id: u8| {
+            slots.iter().flatten().any(|contact| contact.id == id)
+        };
+        let mut arriving = fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f) && !owned(&self.contact_slots, f.id))
+            .copied()
+            .collect::<Vec<_>>()
+            .into_iter();
+        for slot in 0..self.contact_slots.len() {
+            let Some(contact) = self.contact_slots[slot] else {
+                continue;
+            };
+            if fingers
+                .iter()
+                .any(|f| f.id == contact.id && clicks::touch_present(f))
+            {
+                continue;
+            }
+            let Some(f) = arriving.next() else { break };
+            if let Some(anchor) = self
+                .last_pos
+                .get(&contact.id)
+                .copied()
+                .filter(|_| keep_anchor)
+            {
+                self.last_pos.insert(
+                    f.id,
+                    PointerAnchor {
+                        raw: (f.x, f.y),
+                        rem: (0, 0),
+                        ..anchor
+                    },
+                );
+            }
+            self.contact_slots[slot] = Some(VirtualContact {
+                id: f.id,
+                ..contact
+            });
+        }
+    }
+
+    /// Lay every touching contact out around the first continuing one: its
+    /// emitted position plus the raw offsets, shifted inward as a group at
+    /// an edge. Only on a touch-count change, where consumers reset motion
+    /// history, so the step to the new pattern is not read as motion.
+    fn regroup(&mut self, fingers: &[FingerContact]) {
+        let touching: Vec<&FingerContact> = fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f))
+            .collect();
+        let Some(base) = touching.iter().find_map(|f| self.last_pos.get(&f.id)) else {
+            return;
+        };
+        let offset = (
+            i64::from(base.emitted.0) - i64::from(base.raw.0),
+            i64::from(base.emitted.1) - i64::from(base.raw.1),
+        );
+        let inward = |values: &mut dyn Iterator<Item = i64>, min: i32, max: i32| {
+            let (lo, hi) = values.fold((i64::MAX, i64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)));
+            if hi > i64::from(max) {
+                i64::from(max) - hi
+            } else if lo < i64::from(min) {
+                i64::from(min) - lo
+            } else {
+                0
+            }
+        };
+        let shift_x = inward(
+            &mut touching.iter().map(|f| i64::from(f.x) + offset.0),
+            POSITION_MIN_X,
+            POSITION_MAX_X,
+        );
+        let shift_y = inward(
+            &mut touching.iter().map(|f| i64::from(f.y) + offset.1),
+            POSITION_MIN_Y,
+            POSITION_MAX_Y,
+        );
+        for f in touching {
+            let ex = (i64::from(f.x) + offset.0 + shift_x)
+                .clamp(i64::from(POSITION_MIN_X), i64::from(POSITION_MAX_X));
+            let ey = (i64::from(f.y) + offset.1 + shift_y)
+                .clamp(i64::from(POSITION_MIN_Y), i64::from(POSITION_MAX_Y));
+            self.last_pos.insert(
+                f.id,
+                PointerAnchor {
+                    raw: (f.x, f.y),
+                    emitted: (ex as i32, ey as i32),
+                    rem: (0, 0),
+                },
+            );
+        }
     }
 
     /// Speed-scaled position: `emitted + scaled(raw - last_raw)` per finger,
@@ -1832,7 +1993,8 @@ where
 /// (`-3678..=3934`, `-2478..=2587`, see [`uinput_abs_setup`]). Overshoot is
 /// dropped (raw still advances, so reversal responds immediately).
 /// Reanchoring: a fresh id anchors `raw` unclamped (delta origin) and
-/// `emitted = clamp(raw), rem = 0`; lift
+/// `emitted = clamp(raw)`, `rem = 0` (a spoof change hands anchors over or
+/// regroups them, see [`ClickProxy::regroup`]); lift
 /// (non-touching or absent id), detach, pump loss, or output failure evicts
 /// the anchor so reuse never inherits a stale base.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
