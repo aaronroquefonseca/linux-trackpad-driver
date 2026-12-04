@@ -463,3 +463,76 @@ fn spoof_count_changes_emit_the_compact_pattern() {
     assert_eq!(pos[&1].0 - pos[&0].0, 2 * clicks::SPOOF_PAIR_DX, "{pos:?}");
     assert_eq!(pos[&1].1, pos[&0].1, "{pos:?}");
 }
+
+/// Feed `frames` with one config each, returning the slot positions the
+/// last frame emitted.
+fn last_frame_positions(script: Vec<(Config, Vec<FingerContact>)>) -> Vec<(i32, i32)> {
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let frames = script
+        .iter()
+        .map(|(_, f)| Ok(Some(frame(f.clone(), 0))))
+        .collect();
+    let mut px = drive_ready_proxy(&sinks, &haptic, frames);
+    let mut mark = 0;
+    for (cfg, _) in &script {
+        mark = wire_events(&sinks.pointer).len();
+        px.handle_frame(cfg).unwrap();
+    }
+    let mut pts: Vec<(i32, i32)> = slot_positions(&wire_events(&sinks.pointer)[mark..])
+        .into_values()
+        .collect();
+    pts.sort();
+    pts
+}
+
+#[test]
+fn spoof_same_count_changes_use_main_geometry() {
+    // `1 = 2`: lifting one of two far-apart fingers emits the compact pair,
+    // and landing a second finger exposes both real positions.
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(1, 2);
+    let (a, b) = (finger(7, 9, -1000, 0), finger(8, 9, 1000, 0));
+    let pts = last_frame_positions(vec![(cfg.clone(), vec![a, b]), (cfg.clone(), vec![a])]);
+    assert_eq!(pts, vec![(-1018, 0), (-982, 0)]);
+    let pts = last_frame_positions(vec![(cfg.clone(), vec![a]), (cfg, vec![a, b])]);
+    assert_eq!(pts, vec![(-1000, 0), (1000, 0)]);
+}
+
+#[test]
+fn spoof_exit_restores_the_hidden_fingers_scaled_spacing() {
+    // 200% pinch: real X -350/+350 emit -200/+200. A third finger briefly
+    // entering `3 = 4` (or `3 = 1`, which releases a hidden finger's slot)
+    // must not change that spacing once it lifts.
+    for spoofed in [4, 1] {
+        let mut cfg = Config::default();
+        cfg.pointer.speed = 200;
+        cfg.spoof.slide.insert(3, spoofed);
+        let (a, b) = (finger(1, 9, -350, 0), finger(2, 9, 350, 0));
+        let pts = last_frame_positions(vec![
+            (
+                cfg.clone(),
+                vec![finger(1, 9, -500, 0), finger(2, 9, 500, 0)],
+            ),
+            (cfg.clone(), vec![a, b]),
+            (cfg.clone(), vec![a, b, finger(3, 9, 0, 0)]),
+            (cfg, vec![a, b]),
+        ]);
+        assert_eq!(pts, vec![(-200, 0), (200, 0)], "3 = {spoofed}");
+    }
+}
+
+#[test]
+fn spoof_exit_anchors_newly_exposed_fingers_at_raw() {
+    // `2 = 1`: ID 7 lands under the spoof; disabling it exposes 7 at its
+    // real position next to 8, not pinned beside the carried point.
+    let mut cfg = Config::default();
+    cfg.spoof.slide.insert(2, 1);
+    let (a, b) = (finger(7, 9, -3000, 0), finger(8, 9, 3000, 0));
+    let pts = last_frame_positions(vec![
+        (cfg.clone(), vec![b]),
+        (cfg, vec![a, b]),
+        (Config::default(), vec![a, b]),
+    ]);
+    assert_eq!(pts, vec![(-3000, 0), (3000, 0)]);
+}

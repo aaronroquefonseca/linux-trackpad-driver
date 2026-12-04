@@ -1686,12 +1686,26 @@ where
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
         let live_before = self.contact_slots.iter().flatten().count();
-        if handoff {
-            self.hand_off_slots(&fingers);
-            if present_count != live_before {
+        // An unchanged count of two or more only follows a physical landing
+        // or liftoff, so main's end+begin stays (a handoff would step the
+        // continued touches without a consumer motion reset).
+        let resized = present_count != live_before;
+        if handoff && (resized || present_count == 1) {
+            // Leaving a spoof on a count change exposes the real fingers at
+            // their own anchors; otherwise the touch keeps its position.
+            self.hand_off_slots(&fingers, spoof.is_some() || !resized);
+            if spoof.is_some() && resized {
                 self.regroup(&fingers);
             }
         }
+        // A finger hidden by a spoof keeps its anchor, so leaving the spoof
+        // restores its scaled position and spacing.
+        let real_touching = |id: u8| {
+            frame
+                .fingers
+                .iter()
+                .any(|f| f.id == id && clicks::touch_present(f))
+        };
         for slot in 0..self.contact_slots.len() {
             if let Some(VirtualContact { id, .. }) = self.contact_slots[slot] {
                 if !fingers
@@ -1701,7 +1715,9 @@ where
                     self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
                     self.uinput.emit(EV_ABS, ABS_MT_TRACKING_ID, -1)?;
                     self.contact_slots[slot] = None;
-                    self.last_pos.remove(&id);
+                    if !real_touching(id) {
+                        self.last_pos.remove(&id);
+                    }
                 }
             }
         }
@@ -1772,8 +1788,19 @@ where
         // Drop stale motion anchors: ids absent from this frame must not
         // anchor a future delta (stale-anchor jump on id reuse). Evict on
         // every frame, not only the empty one. Anchors key on the EMITTED
-        // (possibly spoofed) ids so virtual contacts track smoothly.
-        let present: HashSet<u8> = fingers.iter().map(|f| f.id).collect();
+        // (possibly spoofed) ids so virtual contacts track smoothly, plus
+        // the real fingers a spoof hides.
+        let present: HashSet<u8> = fingers
+            .iter()
+            .map(|f| f.id)
+            .chain(
+                frame
+                    .fingers
+                    .iter()
+                    .filter(|f| clicks::touch_present(f))
+                    .map(|f| f.id),
+            )
+            .collect();
         if fingers.is_empty() {
             self.last_pos.clear();
         } else {
@@ -1809,8 +1836,10 @@ where
     /// Spoof change: hand each departing slot (slot order) to an arriving
     /// contact (frame order) with its tracking id and emitted position, so
     /// the touch continues instead of an end+begin a consumer could read as
-    /// a tap. Unmatched departing slots are released by the caller.
-    fn hand_off_slots(&mut self, fingers: &[FingerContact]) {
+    /// a tap. `keep_anchor` moves the emitted position along too; without
+    /// it the arriving contact uses its own anchor (or a fresh one).
+    /// Unmatched departing slots are released by the caller.
+    fn hand_off_slots(&mut self, fingers: &[FingerContact], keep_anchor: bool) {
         let owned = |slots: &[Option<VirtualContact>; 16], id: u8| {
             slots.iter().flatten().any(|contact| contact.id == id)
         };
@@ -1831,7 +1860,12 @@ where
                 continue;
             }
             let Some(f) = arriving.next() else { break };
-            if let Some(anchor) = self.last_pos.remove(&contact.id) {
+            if let Some(anchor) = self
+                .last_pos
+                .get(&contact.id)
+                .copied()
+                .filter(|_| keep_anchor)
+            {
                 self.last_pos.insert(
                     f.id,
                     PointerAnchor {

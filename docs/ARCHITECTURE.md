@@ -35,11 +35,15 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   relocate a resting contact. Each new lifetime gets a fresh tracking ID;
   continuing touches update axes without restarting the contact. This also
   applies to the emitted contacts after finger-count spoofing: pattern
-  point `i` always has synthetic id `0x10 + i`, and when the spoofed count
-  changes, departing contacts hand their slots, tracking IDs and emitted
-  positions to arriving ones, so only the count difference starts or ends.
-  A real finger landing or lifting under an unchanged spoof does not move
-  the emitted pattern.
+  point `i` always has synthetic id `0x10 + i`. When a spoof change also
+  changes the emitted count, departing contacts hand their slots and
+  tracking IDs to arriving ones, so only the count difference starts or
+  ends; entering or resizing a spoof lays the pattern out compactly around
+  the first continuing contact, and leaving one restores the real fingers'
+  own positions (hidden fingers keep their motion anchors). A single
+  contact is handed over in place; an unchanged count of two or more
+  starts and ends contacts as before. A real finger landing or lifting
+  under an unchanged spoof does not move the emitted pattern.
 - `EvdevGeneric` (`src/evdev_generic.rs`) is an L0/L1a stub; full decode is future work.
 
 ## Click state machine (spec)
