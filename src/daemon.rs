@@ -74,7 +74,6 @@ where
     proxy: std::sync::Arc<std::sync::Mutex<ClickProxy<G, U, H, S>>>,
     cfg: Config,
     active: std::sync::Mutex<Option<ActiveSession>>,
-    haptic_node: std::sync::Mutex<Option<String>>,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     idle: fn() -> S,
     control: Option<std::sync::Arc<crate::pump::PumpControl>>,
@@ -99,7 +98,6 @@ where
             proxy,
             cfg,
             active: std::sync::Mutex::new(None),
-            haptic_node: std::sync::Mutex::new(None),
             stop,
             idle,
             control: None,
@@ -679,7 +677,6 @@ impl DaemonManager {
             // node and pin the prepared actuator target before the pump
             // enqueues.
             px.haptic_mut().retarget_prepared(haptic_target);
-            *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(hnode.clone());
             log::info!(
                 "pump: haptic node {hnode} (interface {hiface:?}) for {}",
                 event.devnode
@@ -688,72 +685,15 @@ impl DaemonManager {
     }
 
     /// Health query for the reconciliation loop: true when `devnode`
-    /// still needs an attachment attempt. Bounded: a wedged worker owns
-    /// the proxy; on timeout return `false` (no attach now, retry on the
-    /// next pass) instead of stalling the loop that also watches the
-    /// shutdown flag. Late-sibling haptic routes commit generation-fenced
-    /// (#85): resolve + open outside the proxy mutex, commit only when
-    /// the session is still owned by the same generation.
+    /// still needs an attachment attempt. Read-only and bounded: a wedged
+    /// worker owns the proxy; on timeout return `false` (no attach now,
+    /// retry on the next pass) instead of stalling the loop that also
+    /// watches the shutdown flag.
     fn needs_attach(&self, devnode: &str) -> bool {
         if !self.cfg.enhanced_clicks
             || !touch_interface_eligible(discovery::interface_number_for_node(devnode))
         {
             return false;
-        }
-        // Snapshot live/owner/routing/generation under brief bounded
-        // locks; no I/O. Route resolution and endpoint open happen below
-        // outside the proxy mutex so a blocked open never stalls frames.
-        let (live, owned, cur_bt, baseline_gen) = {
-            let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
-                return false;
-            };
-            let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
-                return false;
-            };
-            let live = proxy.is_attached();
-            let owned = active.as_ref().is_some_and(|s| s.devnode == devnode);
-            let (_, cur_bt) = proxy.haptic_mut().current_routing();
-            let baseline_gen = proxy.haptic_mut().generation();
-            (live, owned, cur_bt, baseline_gen)
-        };
-        if live && owned {
-            // A later actuator sibling must not require a re-grab of the
-            // healthy touch session. Resolve quietly; log only a route change.
-            // Resolution may touch sysfs; keep it outside all live locks.
-            let (node, _) = crate::evdev::haptic_node_for_quiet(devnode);
-            let needs = {
-                let tracked = self.haptic_node.lock().unwrap_or_else(|e| e.into_inner());
-                tracked.as_deref() != Some(node.as_str())
-            };
-            if needs {
-                // Open outside the proxy mutex; commit generation-fenced
-                // below. A blocked open leaves the pump responsive.
-                let prepared = crate::proxy::HapticTarget::prepare(&node, cur_bt);
-                let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
-                    return false;
-                };
-                let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
-                    return false;
-                };
-                let still_owned =
-                    proxy.is_attached() && active.as_ref().is_some_and(|s| s.devnode == devnode);
-                if still_owned
-                    && proxy
-                        .haptic_mut()
-                        .update_route_prepared(prepared, baseline_gen)
-                {
-                    *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(node.clone());
-                    log::info!("pump: late sibling updated haptic node to {node} for {devnode}");
-                }
-                let live = proxy.is_attached();
-                return session_needs_attach(
-                    self.cfg.enhanced_clicks,
-                    active.as_ref().map(|s| s.devnode.as_str()),
-                    devnode,
-                    live,
-                );
-            }
         }
         let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
             return false;
@@ -768,6 +708,76 @@ impl DaemonManager {
             devnode,
             live,
         )
+    }
+
+    /// Repair the live session's actuator route without a re-grab: adopt
+    /// a late interface-2 sibling, or retry an endpoint whose open failed.
+    /// Routes commit generation-fenced (#85): resolve + open outside the
+    /// proxy mutex, commit only when the session is still owned by the
+    /// same generation. Bounded like [`Self::needs_attach`].
+    fn reconcile_haptic_route(&self) {
+        // Snapshot owner/routing/generation under brief bounded locks; no I/O.
+        let (devnode, cur_node, cur_bt, baseline_gen, degraded) = {
+            let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
+                return;
+            };
+            let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
+                return;
+            };
+            let Some(session) = active.as_ref().filter(|_| proxy.is_attached()) else {
+                return;
+            };
+            let (cur_node, cur_bt) = proxy.haptic_mut().current_routing();
+            (
+                session.devnode.clone(),
+                cur_node,
+                cur_bt,
+                proxy.haptic_mut().generation(),
+                proxy.haptic_mut().endpoint_degraded(),
+            )
+        };
+        // Resolution may touch sysfs; keep it outside all live locks.
+        let (node, _) = crate::evdev::haptic_node_for_quiet(&devnode);
+        // A failed open keeps its route; retry it on every pass.
+        if !degraded && node == cur_node {
+            return;
+        }
+        // Open outside the proxy mutex; a blocked open leaves the pump responsive.
+        let prepared = crate::proxy::HapticTarget::prepare(&node, cur_bt);
+        let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
+            return;
+        };
+        let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
+            return;
+        };
+        let still_owned =
+            proxy.is_attached() && active.as_ref().is_some_and(|s| s.devnode == devnode);
+        if still_owned
+            && proxy
+                .haptic_mut()
+                .update_route_prepared(prepared, baseline_gen)
+        {
+            if proxy.haptic_mut().endpoint_degraded() {
+                log::info!(
+                    "pump: haptic route {node} for {devnode}; endpoint unavailable, retrying"
+                );
+            } else {
+                log::info!("pump: haptic node {node} ready for {devnode}");
+            }
+        }
+    }
+
+    /// True when the pump thread ended before shutdown asked it to stop.
+    /// The loop only exits on `stop`, so this means a panic left the grab
+    /// held with nothing forwarding input.
+    fn worker_died(&self) -> bool {
+        !self.stop.load(Ordering::SeqCst)
+            && self
+                .thread
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|handle| handle.is_finished())
     }
 
     fn shutdown_inner(&self) -> ShutdownOutcome {
@@ -902,6 +912,16 @@ impl DaemonSession {
     /// still needs an attachment attempt.
     pub fn needs_attach(&self, devnode: &str) -> bool {
         self.manager.needs_attach(devnode)
+    }
+
+    /// Repair the live session's haptic route (late sibling or failed open).
+    pub fn reconcile_haptic_route(&self) {
+        self.manager.reconcile_haptic_route();
+    }
+
+    /// True when the pump worker died while the daemon was still running.
+    pub fn worker_died(&self) -> bool {
+        self.manager.worker_died()
     }
 
     /// Currently owned session, if any.
@@ -1254,6 +1274,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     // Start empty so failed hardware init remains pending on later passes.
     let mut watch = ResumeWatch::new(&[]);
     watch.tick_with_scan(cfg, &ready_hub, initial, &needs_attach);
+    session.reconcile_haptic_route();
     let mut schedule = crate::hotplug::Schedule::new(std::time::Instant::now());
     if watch.has_pending(cfg, &needs_attach) {
         schedule.wake(std::time::Instant::now());
@@ -1261,6 +1282,11 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     let mut overflow_reported = false;
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);
+        if session.worker_died() {
+            // Teardown releases the grab; the error exit lets systemd restart us.
+            log::error!("pump worker exited unexpectedly; shutting down");
+            break;
+        }
         let now = std::time::Instant::now();
         if let Some(source) = &monitor {
             match source.drain() {
@@ -1291,6 +1317,8 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
                     watch.tick(cfg, &ready_hub, &needs_attach);
                 }
             }
+            // Attach health stays read-only; route repair is its own step.
+            session.reconcile_haptic_route();
             if schedule.completed(
                 std::time::Instant::now(),
                 watch.has_pending(cfg, &needs_attach),
@@ -1559,10 +1587,11 @@ pub fn run_resume(
     // instead of recording a silent empty no-op. Anything slower is the
     // daemon tick's job (≤ RESUME_REVERIFY_INTERVAL_SECS).
     let devs = resume::scan_with_rescan(
-        &|| discovery::scan_trackpads().unwrap_or_default(),
+        &discovery::scan_trackpads,
         resume::RESUME_RESCAN_TIMEOUT_MS,
         resume::RESUME_RESCAN_INTERVAL_MS,
-    );
+    )
+    .context("resume: trackpad scan failed")?;
     if devs.is_empty() {
         log::warn!(
             "resume: no supported trackpads found after rescan; nothing to re-init; {}",
@@ -3770,6 +3799,30 @@ mod tests {
         assert!(outcome.worker_panicked);
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
+        assert!(outcome.failed());
+    }
+
+    #[test]
+    fn daemon_session_reports_worker_death_before_shutdown() {
+        let hub = hub();
+        let cfg = Config {
+            enhanced_clicks: false,
+            ..Config::default()
+        };
+        let session = subscribe_click_proxy(&cfg, &hub);
+        assert!(!session.worker_died(), "healthy pump is running");
+        let old = session.manager.thread.lock().unwrap().take();
+        let dead = std::thread::spawn(|| panic!("pump died"));
+        while !dead.is_finished() {
+            std::thread::yield_now();
+        }
+        session.manager.thread.lock().unwrap().replace(dead);
+        assert!(session.worker_died());
+        session.manager.stop.store(true, Ordering::SeqCst);
+        assert!(!session.worker_died(), "a requested stop is not a death");
+        drop(old);
+        let outcome = session.shutdown(&hub);
+        assert!(outcome.worker_panicked);
         assert!(outcome.failed());
     }
 
