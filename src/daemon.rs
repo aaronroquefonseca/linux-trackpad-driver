@@ -703,7 +703,7 @@ impl DaemonManager {
         // Snapshot live/owner/routing/generation under brief bounded
         // locks; no I/O. Route resolution and endpoint open happen below
         // outside the proxy mutex so a blocked open never stalls frames.
-        let (live, owned, cur_bt, baseline_gen) = {
+        let (live, owned, cur_bt, baseline_gen, degraded) = {
             let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
                 return false;
             };
@@ -714,7 +714,8 @@ impl DaemonManager {
             let owned = active.as_ref().is_some_and(|s| s.devnode == devnode);
             let (_, cur_bt) = proxy.haptic_mut().current_routing();
             let baseline_gen = proxy.haptic_mut().generation();
-            (live, owned, cur_bt, baseline_gen)
+            let degraded = proxy.haptic_mut().endpoint_degraded();
+            (live, owned, cur_bt, baseline_gen, degraded)
         };
         if live && owned {
             // A later actuator sibling must not require a re-grab of the
@@ -723,7 +724,8 @@ impl DaemonManager {
             let (node, _) = crate::evdev::haptic_node_for_quiet(devnode);
             let needs = {
                 let tracked = self.haptic_node.lock().unwrap_or_else(|e| e.into_inner());
-                tracked.as_deref() != Some(node.as_str())
+                // A failed open keeps its route; retry it on every pass.
+                degraded || tracked.as_deref() != Some(node.as_str())
             };
             if needs {
                 // Open outside the proxy mutex; commit generation-fenced
@@ -744,7 +746,7 @@ impl DaemonManager {
                 {
                     *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) =
                         Some(node.clone());
-                    log::info!("pump: late sibling updated haptic node to {node} for {devnode}");
+                    log::info!("pump: haptic node {node} ready for {devnode}");
                 }
                 let live = proxy.is_attached();
                 return session_needs_attach(
