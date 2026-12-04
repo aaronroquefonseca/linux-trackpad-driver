@@ -688,74 +688,15 @@ impl DaemonManager {
     }
 
     /// Health query for the reconciliation loop: true when `devnode`
-    /// still needs an attachment attempt. Bounded: a wedged worker owns
-    /// the proxy; on timeout return `false` (no attach now, retry on the
-    /// next pass) instead of stalling the loop that also watches the
-    /// shutdown flag. Late-sibling haptic routes commit generation-fenced
-    /// (#85): resolve + open outside the proxy mutex, commit only when
-    /// the session is still owned by the same generation.
+    /// still needs an attachment attempt. Read-only and bounded: a wedged
+    /// worker owns the proxy; on timeout return `false` (no attach now,
+    /// retry on the next pass) instead of stalling the loop that also
+    /// watches the shutdown flag.
     fn needs_attach(&self, devnode: &str) -> bool {
         if !self.cfg.enhanced_clicks
             || !touch_interface_eligible(discovery::interface_number_for_node(devnode))
         {
             return false;
-        }
-        // Snapshot live/owner/routing/generation under brief bounded
-        // locks; no I/O. Route resolution and endpoint open happen below
-        // outside the proxy mutex so a blocked open never stalls frames.
-        let (live, owned, cur_bt, baseline_gen, degraded) = {
-            let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
-                return false;
-            };
-            let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
-                return false;
-            };
-            let live = proxy.is_attached();
-            let owned = active.as_ref().is_some_and(|s| s.devnode == devnode);
-            let (_, cur_bt) = proxy.haptic_mut().current_routing();
-            let baseline_gen = proxy.haptic_mut().generation();
-            let degraded = proxy.haptic_mut().endpoint_degraded();
-            (live, owned, cur_bt, baseline_gen, degraded)
-        };
-        if live && owned {
-            // A later actuator sibling must not require a re-grab of the
-            // healthy touch session. Resolve quietly; log only a route change.
-            // Resolution may touch sysfs; keep it outside all live locks.
-            let (node, _) = crate::evdev::haptic_node_for_quiet(devnode);
-            let needs = {
-                let tracked = self.haptic_node.lock().unwrap_or_else(|e| e.into_inner());
-                // A failed open keeps its route; retry it on every pass.
-                degraded || tracked.as_deref() != Some(node.as_str())
-            };
-            if needs {
-                // Open outside the proxy mutex; commit generation-fenced
-                // below. A blocked open leaves the pump responsive.
-                let prepared = crate::proxy::HapticTarget::prepare(&node, cur_bt);
-                let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
-                    return false;
-                };
-                let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
-                    return false;
-                };
-                let still_owned =
-                    proxy.is_attached() && active.as_ref().is_some_and(|s| s.devnode == devnode);
-                if still_owned
-                    && proxy
-                        .haptic_mut()
-                        .update_route_prepared(prepared, baseline_gen)
-                {
-                    *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(node.clone());
-                    log::info!("pump: haptic node {node} ready for {devnode}");
-                }
-                let live = proxy.is_attached();
-                return session_needs_attach(
-                    self.cfg.enhanced_clicks,
-                    active.as_ref().map(|s| s.devnode.as_str()),
-                    devnode,
-                    live,
-                );
-            }
         }
         let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
             return false;
@@ -770,6 +711,61 @@ impl DaemonManager {
             devnode,
             live,
         )
+    }
+
+    /// Repair the live session's actuator route without a re-grab: adopt
+    /// a late interface-2 sibling, or retry an endpoint whose open failed.
+    /// Routes commit generation-fenced (#85): resolve + open outside the
+    /// proxy mutex, commit only when the session is still owned by the
+    /// same generation. Bounded like [`Self::needs_attach`].
+    fn reconcile_haptic_route(&self) {
+        // Snapshot owner/routing/generation under brief bounded locks; no I/O.
+        let (devnode, cur_bt, baseline_gen, degraded) = {
+            let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
+                return;
+            };
+            let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
+                return;
+            };
+            let Some(session) = active.as_ref().filter(|_| proxy.is_attached()) else {
+                return;
+            };
+            let (_, cur_bt) = proxy.haptic_mut().current_routing();
+            (
+                session.devnode.clone(),
+                cur_bt,
+                proxy.haptic_mut().generation(),
+                proxy.haptic_mut().endpoint_degraded(),
+            )
+        };
+        // Resolution may touch sysfs; keep it outside all live locks.
+        let (node, _) = crate::evdev::haptic_node_for_quiet(&devnode);
+        let needs = {
+            let tracked = self.haptic_node.lock().unwrap_or_else(|e| e.into_inner());
+            // A failed open keeps its route; retry it on every pass.
+            degraded || tracked.as_deref() != Some(node.as_str())
+        };
+        if !needs {
+            return;
+        }
+        // Open outside the proxy mutex; a blocked open leaves the pump responsive.
+        let prepared = crate::proxy::HapticTarget::prepare(&node, cur_bt);
+        let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
+            return;
+        };
+        let Some(mut proxy) = lock_bounded(&self.proxy, PROXY_ACQUIRE_TIMEOUT) else {
+            return;
+        };
+        let still_owned =
+            proxy.is_attached() && active.as_ref().is_some_and(|s| s.devnode == devnode);
+        if still_owned
+            && proxy
+                .haptic_mut()
+                .update_route_prepared(prepared, baseline_gen)
+        {
+            *self.haptic_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(node.clone());
+            log::info!("pump: haptic node {node} ready for {devnode}");
+        }
     }
 
     fn shutdown_inner(&self) -> ShutdownOutcome {
@@ -904,6 +900,11 @@ impl DaemonSession {
     /// still needs an attachment attempt.
     pub fn needs_attach(&self, devnode: &str) -> bool {
         self.manager.needs_attach(devnode)
+    }
+
+    /// Repair the live session's haptic route (late sibling or failed open).
+    pub fn reconcile_haptic_route(&self) {
+        self.manager.reconcile_haptic_route();
     }
 
     /// Currently owned session, if any.
@@ -1256,6 +1257,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     // Start empty so failed hardware init remains pending on later passes.
     let mut watch = ResumeWatch::new(&[]);
     watch.tick_with_scan(cfg, &ready_hub, initial, &needs_attach);
+    session.reconcile_haptic_route();
     let mut schedule = crate::hotplug::Schedule::new(std::time::Instant::now());
     if watch.has_pending(cfg, &needs_attach) {
         schedule.wake(std::time::Instant::now());
@@ -1293,6 +1295,8 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
                     watch.tick(cfg, &ready_hub, &needs_attach);
                 }
             }
+            // Attach health stays read-only; route repair is its own step.
+            session.reconcile_haptic_route();
             if schedule.completed(
                 std::time::Instant::now(),
                 watch.has_pending(cfg, &needs_attach),
