@@ -9,6 +9,7 @@
 //!    (verified live 2026-10-15: event13 under `...:1.0/...0009`,
 //!    event12 under `...:1.1/...000A`). Interfaces without input
 //!    children (hidraw10/11) resolve to nothing here and fall through.
+//!    With several children, the lowest-numbered multitouch one wins.
 //!    2b. BT single-node trusted fallback: when no USB interface layout exists
 //!    (no `bInterfaceNumber` ancestors — Bluetooth has none) but the HID
 //!    topology is unambiguous — exactly one BT trackpad-class hidraw
@@ -306,12 +307,19 @@ fn sysfs_walk(
             continue;
         };
         if canon.starts_with(&hid_dir) {
-            hits.push(format!("{dev_prefix}/{name}"));
+            hits.push(name);
         }
     }
     // Numeric order (event2 < event10); lexicographic would invert them.
     crate::discovery::sort_numerically(&mut hits);
-    hits.into_iter().next().map(PathBuf::from)
+    // Prefer a multitouch child: grabbing a non-MT sibling would leave the
+    // real touch node feeding the compositor alongside the proxy.
+    let pick = hits
+        .iter()
+        .position(|name| mt_capable(input_root, name))
+        .unwrap_or(0);
+    hits.get(pick)
+        .map(|name| PathBuf::from(format!("{dev_prefix}/{name}")))
 }
 
 /// ABS codes proving a multitouch pad (linux/input-event-codes.h).
@@ -562,6 +570,30 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("input/event99")).unwrap();
         let got = resolve_with_roots("/dev/hidraw8", None, &hroot, &iroot, &dp).unwrap();
         assert_eq!(got.0, PathBuf::from(format!("{dp}/event13")));
+        assert!(matches!(got.1, EvdevSource::Sysfs(_)));
+    }
+
+    #[test]
+    fn sysfs_walk_prefers_multitouch_child() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hroot, iroot) = fake_hidraw_tree(dir.path());
+        let dev = dir.path().join("devinput");
+        std::fs::create_dir_all(&dev).unwrap();
+        let dp = dev.to_str().unwrap().to_string();
+        let hid = dir.path().join("devices/hid0");
+        std::fs::create_dir_all(dir.path().join("hidraw/hidraw8")).unwrap();
+        std::os::unix::fs::symlink(&hid, dir.path().join("hidraw/hidraw8/device")).unwrap();
+        // event2 (lower number) has no MT axes; event3 is the touch node.
+        for (event, abs) in [("event2", "3"), ("event3", "673800001000003")] {
+            let child = hid.join(format!("input/{event}-input"));
+            std::fs::create_dir_all(child.join("capabilities")).unwrap();
+            std::fs::write(child.join("capabilities/abs"), abs).unwrap();
+            std::fs::create_dir_all(dir.path().join(format!("input/{event}"))).unwrap();
+            std::os::unix::fs::symlink(&child, dir.path().join(format!("input/{event}/device")))
+                .unwrap();
+        }
+        let got = resolve_with_roots("/dev/hidraw8", None, &hroot, &iroot, &dp).unwrap();
+        assert_eq!(got.0, PathBuf::from(format!("{dp}/event3")));
         assert!(matches!(got.1, EvdevSource::Sysfs(_)));
     }
 
