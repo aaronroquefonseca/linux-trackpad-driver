@@ -15,9 +15,11 @@ sudo pacman -S --needed usbutils bluez bluez-utils libinput evtest hid-tools
 
 Debug logs come from `log_level = "debug"` in the *selected* config —
 `RUST_LOG` is ignored (`config::init_logging` in `src/config.rs`).
-Selection is `-c <file>` first, then nonempty `LTD_CONFIG`, then built-in
-defaults; the shipped service sets `LTD_CONFIG=/etc/linux-trackpad-driver/config.toml`,
-so a bare `sudo ltd run` without `-c`/`LTD_CONFIG` runs at defaults.
+Exactly one path is selected: `-c <file>`, else nonempty `LTD_CONFIG`, else the
+installed `/etc/linux-trackpad-driver/config.toml`. A missing `-c` file is an
+error; a missing `LTD_CONFIG` or installed file falls back to built-in
+defaults (it never falls through to the next selector). A bare `sudo ltd run`
+therefore uses the installed config.
 
 Service path (uses the installed file; export after reproducing so the
 log covers startup through the failure):
@@ -240,13 +242,16 @@ USB-first scope: BT is bring-up + init verification, no rate tuning.
       `udevadm test $(udevadm info -q path -n /dev/hidrawN)` pulls the
       `linux-trackpad-driver-reconnect@hidrawN.service` instance. USB nodes
       keep matching via `ATTRS{idVendor}=="05ac"`.
-- [ ] `run` with only BT connected. Expect, and nothing else on the wire:
+- [ ] `run` with only BT connected. Expect the two best-effort BT init
+      reports, then Ready:
 
 ```text
-BT /dev/hidrawN: single-node path, no init dance — device ready
+BT init: multitouch F1 02 01, host-click F2 21 01 (ON)
+BT /dev/hidrawN: single-node path — device ready
 ```
 
-(no `02 01` / `21 01` / `99 F2` reports on BT, ever).
+(no USB `02 01` / `21 01` / `99 F2` reports on BT, ever; a failed BT init
+report warns and still reaches Ready).
 
 - [ ] With `enhanced_clicks=false`: pointer works via kernel
       passthrough. Log shows `proxy: gate off, passthrough` at debug level;
@@ -388,7 +393,8 @@ USB init on /dev/hidraw2 accepted (iface Some(1), polling [99 F2 23])
 Healthy BT `run`:
 
 ```text
-BT /dev/hidraw5: single-node path, no init dance — device ready
+BT init: multitouch F1 02 01, host-click F2 21 01 (ON)
+BT /dev/hidraw5: single-node path — device ready
 ```
 
 Healthy resume one-shot:
@@ -471,7 +477,7 @@ Copy into the PR/issue reply, one row per check.
 | 2d | 110 Hz rate | count = ___ (≈/≥ baseline) | | |
 | 2d2 | -p 500 clamp | warn, wire stays 0x23 | | |
 | 2e | disengage | `21 00`, passthrough kept | | |
-| 3a | BT bring-up | no-init-dance Ready | | |
+| 3a | BT bring-up | BT init reports, Ready | | |
 | 3b | BT passthrough | pointer works, no unbind | | |
 | 3c | BT no double-input | single stream | | |
 | 4a | proxy attach | `grabbed ... uinput up` | | |
