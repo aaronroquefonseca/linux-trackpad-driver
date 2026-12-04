@@ -193,10 +193,18 @@ fn contact_replacement_uses_an_already_free_slot_when_available() {
 
 #[test]
 fn spoof_count_changes_terminate_removed_virtual_contacts() {
+    // Physical id 1 once collided with synthetic id 1 and inherited its
+    // slot and position; every physical id must end the spoof the same way.
+    for id in [7, 1] {
+        spoof_count_changes_terminate_removed_virtual_contacts_for(id);
+    }
+}
+
+fn spoof_count_changes_terminate_removed_virtual_contacts_for(id: u8) {
     let sinks = TestSinks::new();
     let haptic = Arc::new(FakeHaptic::new());
     let frames = (0..3)
-        .map(|_| Ok(Some(frame(vec![finger(7, 9, 100, 200)], 0))))
+        .map(|_| Ok(Some(frame(vec![finger(id, 9, 100, 200)], 0))))
         .collect();
     let mut px = drive_ready_proxy(&sinks, &haptic, frames);
     let mut cfg = Config::default();
