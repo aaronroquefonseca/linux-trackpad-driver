@@ -162,16 +162,18 @@ pub const SPOOF_X_MAX: i32 = 3934;
 pub const SPOOF_Y_MIN: i32 = -2478;
 pub const SPOOF_Y_MAX: i32 = 2587;
 
-/// First synthetic contact id. Physical ids are 4-bit (`0..=15`), so
-/// spoofed contacts never share a slot or motion history with a real one.
+/// First added synthetic contact id. Physical ids are 4-bit (`0..=15`), so
+/// added contacts never share a slot or motion history with a real one.
 pub const SPOOF_ID_BASE: u8 = 0x10;
 
 /// Build the virtual contact list for a spoofed count: keeps the real
 /// centroid (mean of touching x/y), projects the requested number of
 /// contacts on the fixed small pattern around it ([`SPOOF_PAIR_DX`] /
 /// [`SPOOF_RING_RADIUS`]), copying size/orientation/pressure from the
-/// first touching contact with fresh ids from [`SPOOF_ID_BASE`] and
-/// `contact = true`.
+/// first touching contact and `contact = true`. The first synthetic contact
+/// keeps that finger's id so its touch continues across the spoof (no
+/// end+begin a consumer could read as a tap); the rest get ids from
+/// [`SPOOF_ID_BASE`].
 ///
 /// Identity fast path: when the requested count equals the real touching
 /// count the input slice is returned unchanged (ids and positions
@@ -207,7 +209,11 @@ pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8) -> Vec<FingerContac
     pts.into_iter()
         .enumerate()
         .map(|(i, (x, y))| FingerContact {
-            id: SPOOF_ID_BASE + i as u8,
+            id: if i == 0 {
+                template.id
+            } else {
+                SPOOF_ID_BASE + i as u8
+            },
             x: x.clamp(i64::from(SPOOF_X_MIN), i64::from(SPOOF_X_MAX)) as i32,
             y: y.clamp(i64::from(SPOOF_Y_MIN), i64::from(SPOOF_Y_MAX)) as i32,
             contact: true,
@@ -2336,7 +2342,8 @@ mod tests {
         assert_eq!(out[1].x - out[0].x, 2 * SPOOF_PAIR_DX);
         assert_eq!(out[0].y, out[1].y);
         assert!(out.iter().all(|f| f.contact));
-        assert!(out.iter().all(|f| f.id >= SPOOF_ID_BASE));
+        assert_eq!(out[0].id, 1, "the real finger carries into the spoof");
+        assert_eq!(out[1].id, SPOOF_ID_BASE + 1);
     }
 
     #[test]

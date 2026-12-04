@@ -192,36 +192,51 @@ fn contact_replacement_uses_an_already_free_slot_when_available() {
 }
 
 #[test]
-fn spoof_count_changes_terminate_removed_virtual_contacts() {
-    // Physical id 1 once collided with synthetic id 1 and inherited its
-    // slot and position; every physical id must end the spoof the same way.
+fn spoof_changes_keep_the_real_finger_and_end_only_added_contacts() {
+    // A resting finger must survive a spoof start and end with one tracking
+    // ID and no position step: an end+begin under a quick press can read as
+    // a tap. Id 1 once collided with a synthetic id; check it and another.
     for id in [7, 1] {
-        spoof_count_changes_terminate_removed_virtual_contacts_for(id);
+        spoof_changes_keep_the_real_finger_for(id);
     }
 }
 
-fn spoof_count_changes_terminate_removed_virtual_contacts_for(id: u8) {
+fn slot0_x(events: &[(u16, u16, i32)]) -> Vec<i32> {
+    let mut slot = 0;
+    let mut xs = Vec::new();
+    for &(ty, code, value) in events {
+        if ty == EV_ABS && code == ABS_MT_SLOT {
+            slot = value;
+        } else if ty == EV_ABS && code == ABS_MT_POSITION_X && slot == 0 {
+            xs.push(value);
+        }
+    }
+    xs
+}
+
+fn spoof_changes_keep_the_real_finger_for(id: u8) {
     let sinks = TestSinks::new();
     let haptic = Arc::new(FakeHaptic::new());
-    let frames = (0..3)
+    let frames = (0..4)
         .map(|_| Ok(Some(frame(vec![finger(id, 9, 100, 200)], 0))))
         .collect();
     let mut px = drive_ready_proxy(&sinks, &haptic, frames);
     let mut cfg = Config::default();
+    px.handle_frame(&cfg).unwrap();
+    let mut step = |cfg: &Config| {
+        let mark = wire_events(&sinks.pointer).len();
+        px.handle_frame(cfg).unwrap();
+        tracking_changes(&wire_events(&sinks.pointer)[mark..])
+    };
     cfg.spoof.slide.insert(1, 3);
-    px.handle_frame(&cfg).unwrap();
+    let changes = step(&cfg);
+    assert_eq!(changes.len(), 2, "{changes:?}");
+    assert!(changes.iter().all(|&(slot, tid)| slot != 0 && tid >= 0));
     cfg.spoof.slide.insert(1, 2);
-    let mark = wire_events(&sinks.pointer).len();
-    px.handle_frame(&cfg).unwrap();
-    assert_eq!(
-        tracking_changes(&wire_events(&sinks.pointer)[mark..]),
-        vec![(2, -1)]
-    );
+    assert_eq!(step(&cfg), vec![(2, -1)]);
     cfg.spoof.slide.clear();
-    let mark = wire_events(&sinks.pointer).len();
-    px.handle_frame(&cfg).unwrap();
-    let changes = tracking_changes(&wire_events(&sinks.pointer)[mark..]);
-    assert!(changes.contains(&(0, -1)) && changes.contains(&(1, -1)));
-    assert_eq!(changes.iter().filter(|(_, id)| *id >= 0).count(), 1);
+    assert_eq!(step(&cfg), vec![(1, -1)]);
     assert_eq!(key_values(&sinks.pointer, BTN_TOOL_FINGER).last(), Some(&1));
+    let xs = slot0_x(&wire_events(&sinks.pointer));
+    assert!(xs.iter().all(|&x| x == xs[0]), "slot 0 stepped: {xs:?}");
 }

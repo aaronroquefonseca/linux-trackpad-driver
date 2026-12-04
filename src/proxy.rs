@@ -669,6 +669,8 @@ pub struct ClickProxy<G, U, H, S> {
     held_force: Vec<(u16, u16)>,
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
+    /// Spoofed count emitted last frame (`None` = real contacts).
+    last_spoof: Option<u8>,
     /// Hardware/synthetic contact id owning each live virtual slot. Report
     /// ordering and hovering contacts must never move a touching contact.
     contact_slots: [Option<VirtualContact>; 16],
@@ -768,6 +770,7 @@ where
             held_force: Vec::new(),
             held_slide: Vec::new(),
             last_pos: HashMap::new(),
+            last_spoof: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
             max_slot: 0,
@@ -2013,11 +2016,22 @@ where
         // Passthrough (or an unindexed real count > 5) borrows the real
         // fingers untouched: no per-frame clone, no synthetic jitter, no
         // dropped slots. Only a live spoof allocates.
-        let fingers: Cow<'_, [FingerContact]> = if mapped == real_touching.min(255) as u8 {
-            Cow::Borrowed(&frame.fingers)
-        } else {
-            Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped))
+        let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
+        let fingers: Cow<'_, [FingerContact]> = match spoof {
+            None => Cow::Borrowed(&frame.fingers),
+            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
         };
+        if spoof != self.last_spoof {
+            // A contact carried across a spoof change jumps between its real
+            // and pattern position; rebase its raw origin so the emitted
+            // position continues instead.
+            for f in fingers.iter() {
+                if let Some(anchor) = self.last_pos.get_mut(&f.id) {
+                    anchor.raw = (f.x, f.y);
+                }
+            }
+            self.last_spoof = spoof;
+        }
         let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
