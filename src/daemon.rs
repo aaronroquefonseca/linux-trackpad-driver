@@ -770,6 +770,19 @@ impl DaemonManager {
         )
     }
 
+    /// True when the pump thread ended before shutdown asked it to stop.
+    /// The loop only exits on `stop`, so this means a panic left the grab
+    /// held with nothing forwarding input.
+    fn worker_died(&self) -> bool {
+        !self.stop.load(Ordering::SeqCst)
+            && self
+                .thread
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .is_some_and(|handle| handle.is_finished())
+    }
+
     fn shutdown_inner(&self) -> ShutdownOutcome {
         self.shutdown_inner_with_budget(
             PUMP_JOIN_TIMEOUT,
@@ -902,6 +915,11 @@ impl DaemonSession {
     /// still needs an attachment attempt.
     pub fn needs_attach(&self, devnode: &str) -> bool {
         self.manager.needs_attach(devnode)
+    }
+
+    /// True when the pump worker died while the daemon was still running.
+    pub fn worker_died(&self) -> bool {
+        self.manager.worker_died()
     }
 
     /// Currently owned session, if any.
@@ -1261,6 +1279,11 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     let mut overflow_reported = false;
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);
+        if session.worker_died() {
+            // Teardown releases the grab; the error exit lets systemd restart us.
+            log::error!("pump worker exited unexpectedly; shutting down");
+            break;
+        }
         let now = std::time::Instant::now();
         if let Some(source) = &monitor {
             match source.drain() {
@@ -3770,6 +3793,30 @@ mod tests {
         assert!(outcome.worker_panicked);
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
+        assert!(outcome.failed());
+    }
+
+    #[test]
+    fn daemon_session_reports_worker_death_before_shutdown() {
+        let hub = hub();
+        let cfg = Config {
+            enhanced_clicks: false,
+            ..Config::default()
+        };
+        let session = subscribe_click_proxy(&cfg, &hub);
+        assert!(!session.worker_died(), "healthy pump is running");
+        let old = session.manager.thread.lock().unwrap().take();
+        let dead = std::thread::spawn(|| panic!("pump died"));
+        while !dead.is_finished() {
+            std::thread::yield_now();
+        }
+        session.manager.thread.lock().unwrap().replace(dead);
+        assert!(session.worker_died());
+        session.manager.stop.store(true, Ordering::SeqCst);
+        assert!(!session.worker_died(), "a requested stop is not a death");
+        drop(old);
+        let outcome = session.shutdown(&hub);
+        assert!(outcome.worker_panicked);
         assert!(outcome.failed());
     }
 
