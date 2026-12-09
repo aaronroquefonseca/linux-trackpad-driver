@@ -47,7 +47,6 @@
 //! - `clicks` = raw `report[1]`; button state is `clicks & 1` — bits 6..7
 //!   are device-timestamp bits, not buttons (for later stages).
 //! - Double report `0xf7`: two back-to-back sub-reports, see
-//!   [`parse_double_report`] (strict: both halves must decode) and
 //!   [`parse_double_report_partial`] (lossy: returns each good half, so a
 //!   malformed sibling cannot drop good contacts — mirroring the kernel,
 //!   which processes each half independently); [`parse_frame`] rejects
@@ -216,8 +215,7 @@ pub fn parse_contact(block: &[u8]) -> Result<FingerContact> {
 /// Decode one single-frame report (`0x02` USB, `0x31` BT, or legacy `0x28`
 /// as a BT alias with the same 4-byte prefix).
 ///
-/// Rejects `0xf7` (use [`parse_double_report`] for strict both-halves or
-/// [`parse_double_report_partial`] for lossy per-half decode) so frame
+/// Rejects `0xf7` (use [`parse_double_report_partial`]) so frame
 /// boundaries are never silently merged.
 pub fn parse_frame(report: &[u8]) -> Result<TouchFrame> {
     let Some(&id) = report.first() else {
@@ -229,7 +227,7 @@ pub fn parse_frame(report: &[u8]) -> Result<TouchFrame> {
             parse_frame_with_prefix(report, BT_PREFIX_LEN)
         }
         DOUBLE_REPORT_ID => {
-            bail!("double report 0xf7 holds two frames; use parse_double_report")
+            bail!("double report 0xf7 holds two frames; use parse_double_report_partial")
         }
         _ => bail!("unknown report id {id:#04x}"),
     }
@@ -275,32 +273,6 @@ fn parse_frame_with_prefix(report: &[u8], prefix: usize) -> Result<TouchFrame> {
     })
 }
 
-/// Split a `0xf7` double report into its two frames.
-///
-/// Strict variant: both halves must decode (trailing bytes inside each half
-/// are tolerated per [`parse_frame`]); any malformed half is an error and
-/// the caller drops the whole double. For the lossy kernel-like behavior
-/// (process the good half even when its sibling is malformed), use
-/// [`parse_double_report_partial`].
-pub fn parse_double_report(report: &[u8]) -> Result<(TouchFrame, TouchFrame)> {
-    if report.first() != Some(&DOUBLE_REPORT_ID) {
-        bail!("not a double report (missing 0xf7 id)");
-    }
-    if report.len() < 2 {
-        bail!("short double report: no length byte");
-    }
-    let first_len = usize::from(report[1]);
-    if report.len() < 2 + first_len {
-        bail!(
-            "short double report: claims first_len {first_len}, have {}",
-            report.len() - 2
-        );
-    }
-    let first = parse_frame(&report[2..2 + first_len])?;
-    let second = parse_frame(&report[2 + first_len..])?;
-    Ok((first, second))
-}
-
 /// Lossy split of a `0xf7` double report: decode each half independently
 /// and return every good half (0–2 frames), mirroring the kernel
 /// `hid-magicmouse.c` path which processes each sub-report on its own.
@@ -309,9 +281,6 @@ pub fn parse_double_report(report: &[u8]) -> Result<(TouchFrame, TouchFrame)> {
 /// its good sibling. Outer framing errors (missing id/length, `first_len`
 /// overshoot) yield an empty vec. An empty second half (single-subreport
 /// double) is treated as absent, not malformed.
-///
-/// NOTE: the live pump still calls [`parse_double_report`]; it should
-/// migrate to this helper so one bad half can no longer drop good contacts.
 pub fn parse_double_report_partial(report: &[u8]) -> Vec<TouchFrame> {
     if report.first() != Some(&DOUBLE_REPORT_ID) {
         log::debug!("double report: missing 0xf7 id, dropping");
@@ -517,7 +486,7 @@ mod tests {
         assert!(parse_frame(&bt).is_err());
         assert!(parse_frame(&[0xFF, 0, 0, 0]).is_err()); // unknown id
                                                          // 0x28 is a BT alias now (see legacy_0x28_* tests), not an error.
-                                                         // 0xf7 must go through parse_double_report, not parse_frame.
+                                                         // 0xf7 must go through parse_double_report_partial, not parse_frame.
         assert!(parse_frame(&[0xF7, 0]).is_err());
     }
 
@@ -536,12 +505,17 @@ mod tests {
         let mut dbl = vec![0xF7, sub1.len() as u8];
         dbl.extend_from_slice(&sub1);
         dbl.extend_from_slice(&sub2);
-        let (a, b) = parse_double_report(&dbl).unwrap();
-        assert_eq!(a.fingers[0].pressure, 11);
-        assert_eq!(b.fingers[0].pressure, 22);
-        assert_eq!(a.clicks, 1);
-        assert!(parse_double_report(&sub1).is_err());
-        assert!(parse_double_report(&[0xF7]).is_err());
+        let frames = parse_double_report_partial(&dbl);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].fingers[0].pressure, 11);
+        assert_eq!(frames[1].fingers[0].pressure, 22);
+        assert_eq!(frames[0].clicks, 1);
+        assert!(parse_double_report_partial(&sub1).is_empty());
+        assert!(parse_double_report_partial(&[0xF7]).is_empty());
+        // Empty second half (single-subreport double): first frame only.
+        let mut single = vec![0xF7, sub1.len() as u8];
+        single.extend_from_slice(&sub1);
+        assert_eq!(parse_double_report_partial(&single).len(), 1);
     }
 
     #[test]
@@ -555,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn double_report_rejects_malformed() {
+    fn double_report_drops_only_malformed_halves() {
         let good_sub = |clicks: u8, pressure: u8| {
             let mut r = vec![0x31, clicks, 0, 0];
             r.extend_from_slice(&contact_bytes(&[(3, 0x80), (7, pressure), (8, 0x01)]));
@@ -564,29 +538,34 @@ mod tests {
         // Overshoot: claims 255 first bytes, far fewer present.
         let mut overshoot = vec![0xF7, 255];
         overshoot.extend_from_slice(&good_sub(0, 10));
-        assert!(parse_double_report(&overshoot).is_err());
+        assert!(parse_double_report_partial(&overshoot).is_empty());
         // Misaligned split: first_len lands mid-9B-block (body 8, remainder).
         let mut misaligned = vec![0xF7, 12];
         misaligned.extend_from_slice(&[0x31, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
         misaligned.extend_from_slice(&good_sub(0, 10));
-        assert!(parse_double_report(&misaligned).is_err());
+        let kept = parse_double_report_partial(&misaligned);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].fingers[0].pressure, 10);
         // Nested 0xf7 as second frame.
         let s1 = good_sub(0, 10);
         let mut nested = vec![0xF7, s1.len() as u8];
         nested.extend_from_slice(&s1);
         nested.extend_from_slice(&[0xF7, 0x00]);
-        assert!(parse_double_report(&nested).is_err());
+        let kept = parse_double_report_partial(&nested);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].fingers[0].pressure, 10);
         // Trailing garbage after a full contact inside the second half is
-        // tolerated now (floor-parse): strict still succeeds.
+        // tolerated (floor-parse): both halves decode.
         let mut s2 = good_sub(0, 20);
         s2.push(0xFF);
         let mut trailing = vec![0xF7, s1.len() as u8];
         trailing.extend_from_slice(&s1);
         trailing.extend_from_slice(&s2);
-        let (t1, t2) = parse_double_report(&trailing).unwrap();
-        assert_eq!(t1.fingers.len(), 1);
-        assert_eq!(t2.fingers.len(), 1);
-        assert_eq!(t2.fingers[0].pressure, 20);
+        let t = parse_double_report_partial(&trailing);
+        assert_eq!(t.len(), 2);
+        assert_eq!(t[0].fingers.len(), 1);
+        assert_eq!(t[1].fingers.len(), 1);
+        assert_eq!(t[1].fingers[0].pressure, 20);
     }
 
     #[test]
@@ -665,23 +644,21 @@ mod tests {
             r.extend_from_slice(&contact_bytes(&[(3, 0x80), (7, pressure), (8, 0x01)]));
             r
         };
-        // Bad second half (unknown id): strict fails, partial keeps first.
+        // Bad second half (unknown id): partial keeps first.
         let s1 = good_sub(1, 10);
         let mut dbl_bad_second = vec![0xF7, s1.len() as u8];
         dbl_bad_second.extend_from_slice(&s1);
         dbl_bad_second.extend_from_slice(&[0xFF, 0x00, 0x00, 0x00]);
-        assert!(parse_double_report(&dbl_bad_second).is_err());
         let partial = parse_double_report_partial(&dbl_bad_second);
         assert_eq!(partial.len(), 1);
         assert_eq!(partial[0].fingers[0].pressure, 10);
         assert_eq!(partial[0].clicks, 1);
         // Bad first half (misaligned: body 8 with zero full contacts):
-        // strict fails, partial keeps second.
+        // partial keeps second.
         let s2 = good_sub(0, 20);
         let mut dbl_bad_first = vec![0xF7, 12u8];
         dbl_bad_first.extend_from_slice(&[0x31, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
         dbl_bad_first.extend_from_slice(&s2);
-        assert!(parse_double_report(&dbl_bad_first).is_err());
         let partial = parse_double_report_partial(&dbl_bad_first);
         assert_eq!(partial.len(), 1);
         assert_eq!(partial[0].fingers[0].pressure, 20);

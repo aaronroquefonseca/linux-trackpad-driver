@@ -17,7 +17,7 @@
 //! - Malformed frames are logged + dropped per frame, never abort.
 //!
 //! Decode itself reuses [`crate::apple_parse::parse_frame`] /
-//! [`crate::apple_parse::parse_double_report`].
+//! [`crate::apple_parse::parse_double_report_partial`].
 
 use std::collections::VecDeque;
 use std::os::unix::io::RawFd;
@@ -370,22 +370,21 @@ impl<R: HidrawReader> TouchSource for HidrawSource<R> {
             return Ok(None);
         };
         if id == DOUBLE_REPORT_ID {
-            match crate::apple_parse::parse_double_report(report) {
-                Ok((first, second)) => {
-                    self.pending.push_back(second);
-                    Ok(Some(first))
-                }
-                Err(e) => {
-                    // Malformed double: pending was already drained, so
-                    // nothing queued is lost; just count + drop.
-                    self.malformed_frames += 1;
-                    log::warn!(
-                        "pump {}: malformed double report ({n} B), dropping frame: {e:#}",
-                        self.devnode
-                    );
-                    Ok(None)
-                }
-            }
+            // Lossy per-half decode (kernel parity): a malformed half must
+            // not drop its good sibling's contacts.
+            let mut frames = crate::apple_parse::parse_double_report_partial(report).into_iter();
+            let Some(first) = frames.next() else {
+                // Nothing decodable: pending was already drained, so
+                // nothing queued is lost; just count + drop.
+                self.malformed_frames += 1;
+                log::warn!(
+                    "pump {}: malformed double report ({n} B), dropping frame",
+                    self.devnode
+                );
+                return Ok(None);
+            };
+            self.pending.extend(frames);
+            Ok(Some(first))
         } else {
             match crate::apple_parse::parse_frame(report) {
                 Ok(f) => Ok(Some(f)),
@@ -1185,6 +1184,28 @@ mod tests {
         assert_eq!(src.pending_len(), 0);
         let f = src.poll_frame().unwrap().unwrap();
         assert_eq!(f.fingers[0].id, 5);
+    }
+
+    #[test]
+    fn double_with_one_bad_half_keeps_good_half() {
+        // Bad second half (unknown id): the good first half is still
+        // delivered, nothing is queued, and it is not counted as malformed.
+        let sub1 = bt_report(0, &[&contact(1, 10)]);
+        let mut bad_second = vec![0xF7, sub1.len() as u8];
+        bad_second.extend_from_slice(&sub1);
+        bad_second.extend_from_slice(&[0xFF, 0, 0, 0]);
+        // Bad first half (8 B body, no full contact): second half delivered.
+        let mut bad_first = vec![0xF7, 12, 0x31, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8];
+        bad_first.extend_from_slice(&bt_report(0, &[&contact(2, 20)]));
+        let mut src = HidrawSource::new(
+            "/dev/hidraw9",
+            ScriptReader::bytes(vec![bad_second, bad_first]),
+        );
+        assert_eq!(src.poll_frame().unwrap().unwrap().fingers[0].id, 1);
+        assert_eq!(src.pending_len(), 0);
+        assert_eq!(src.poll_frame().unwrap().unwrap().fingers[0].id, 2);
+        assert_eq!(src.pending_len(), 0);
+        assert_eq!(src.malformed_frames(), 0);
     }
 
     #[test]
