@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.4
+Version:        0.1.5
 Release:        1%{?dist}
 Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
 License:        MIT OR Apache-2.0
@@ -85,6 +85,12 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Wed Dec 09 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.5-1
+- Keep finger-count spoofed touches continuous across spoof changes.
+- Keep the virtual pointer active in tablet mode.
+- Exit when the pump worker dies; retry failed haptic endpoint opens.
+- Prefer the multitouch input node; report failed resume scans.
+
 * Wed Nov 04 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.4-1
 - Prevent phantom tap-to-click events from contact slot reassignment.
 - Preserve contact lifetimes across hovering and report reordering.

@@ -1,6 +1,6 @@
 [package]
 name = "linux-trackpad-driver"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 rust-version = "1.88"
 description = "Linux driver core-init for Apple Magic Trackpad 2 (USB/BT)"
