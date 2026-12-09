@@ -1,3 +1,13 @@
+linux-trackpad-driver (0.1.5-1) unstable; urgency=medium
+
+  * Keep finger-count spoofed touches continuous across spoof changes.
+  * Keep the virtual pointer active in tablet mode.
+  * Exit when the pump worker dies; retry failed haptic endpoint opens.
+  * Prefer the multitouch input node; report failed resume scans.
+  * Declare Rust 1.88 minimum supported version.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Wed, 09 Dec 2026 08:55:02 +0000
+
 linux-trackpad-driver (0.1.4-1) unstable; urgency=medium
 
   * Prevent phantom tap-to-click events from contact slot reassignment.

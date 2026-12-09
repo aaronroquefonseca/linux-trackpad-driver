@@ -1,3 +1,37 @@
+## [0.1.5] - 2026-12-09
+
+### Highlights
+
+- Keep finger-count spoofed touches continuous when a spoof starts, ends or changes size, so libinput no longer sees short synthetic touches it could read as a phantom tap; spoofed contacts use ids that never collide with physical fingers ([#104](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/104)).
+- Keep the virtual pointer working while a 2-in-1 is folded into tablet mode ([#101](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/101)).
+- Exit cleanly when the input pump worker dies, so systemd restarts the service and the trackpad grab is released ([#103](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/103)).
+- Retry a haptic endpoint whose open failed instead of staying log-only until the next attach ([#105](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/105)).
+- Grab the multitouch input node when a trackpad exposes several, and report a failed resume scan instead of treating it as no device ([#107](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/107), [#106](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/106)).
+- Declare Rust 1.88 as the minimum supported version ([#102](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/102)).
+
+### Details
+
+#### Bug Fixes
+
+- Keep spoofed touches continuous across spoof changes ([#104](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/104)) (proxy) ([ffef8a6](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/ffef8a6d283e0bfce8508d56bb1d463154fee7d0))
+- Retry a haptic endpoint whose open failed ([#105](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/105)) (daemon) ([e034a89](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/e034a89d7f5f7e5158a0bef316bad7d67d28bd26))
+- Prefer the multitouch child when grabbing ([#107](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/107)) (evdev) ([8b0c034](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/8b0c034be2bcfde2385dcc2b9a2d0d68460ceddc))
+- Exit when the pump worker dies ([#103](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/103)) (daemon) ([390dbde](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/390dbde975ab5ae63fe6b89f1733debd110ff4b4))
+- Report a failed trackpad scan instead of an empty one ([#106](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/106)) (resume) ([216c2dc](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/216c2dc6f635a927186c208030ee8af9d2e608d4))
+- Declare Rust 1.88 minimum supported version ([#102](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/102)) (build) ([bf16fc8](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/bf16fc8d1cbf98cb8f1bea056ec2355600282a93))
+- Keep the virtual pointer active in tablet mode ([#101](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/101)) (udev) ([50e2cbe](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/50e2cbe316115ab64cf089c5203b4484182ceb37))
+
+#### Documentation
+
+- Match config selection and BT init in the checklist ([#108](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/108)) (testing) ([be59838](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/be598386c5bab1f07bcfd6fa740d8fc05ffee7fe))
+
+#### Refactoring
+
+- Move uinput and haptic backends into submodules ([#110](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/110)) (proxy) ([01e79c7](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/01e79c75807c388565ce88801849f9baeb705e71))
+- Keep attach health read-only ([#109](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/109)) (daemon) ([7517674](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/751767450e39773d6f41ee38a3e5c2cf7b8b7d52))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.4...v0.1.5
+
 ## [0.1.4] - 2026-11-04
 
 ### Highlights
