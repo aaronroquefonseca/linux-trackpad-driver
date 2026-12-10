@@ -1003,7 +1003,7 @@ where
             // latch's left-up (no 0-then-1 flutter in one frame).
             self.release_held(phys_down)?;
             if cfg.haptics.single_release_haptic {
-                if was_force && self.force_haptic {
+                if self.force_haptic {
                     self.fire_release(
                         clicks::ClickLevel::Force,
                         haptic_pressure,
@@ -1019,7 +1019,9 @@ where
                 }
             } else {
                 // Old-service release snap: force up-pulse first (when its
-                // down pulse fired), then the first-level up-pulse.
+                // down pulse fired), then the first-level up-pulse. No 15 ms
+                // staging sleep (old inserts one between the two): the pump
+                // thread must not stall on a release frame.
                 if was_force {
                     self.fire_release(
                         clicks::ClickLevel::Force,
@@ -1039,9 +1041,7 @@ where
             // force edge, so re-press the still-latched level-1 combo (keys
             // only, no haptic: no new edge fired).
             self.release_force_held()?;
-            if cfg.haptics.single_release_haptic {
-                self.force_haptic = false;
-            } else {
+            if !cfg.haptics.single_release_haptic {
                 self.fire_release(
                     clicks::ClickLevel::Force,
                     haptic_pressure,
@@ -1056,6 +1056,7 @@ where
         }
         Ok(first_gone || force_gone)
     }
+
 
     /// `BTN_LEFT` from held codes only (either latched action contains `left`)
     /// or the physical button bit with no contacts on the frame — never from
@@ -10628,5 +10629,51 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             "stage 2 due at mods_at + stagger"
         );
         assert_eq!(d1, ms_after(t0, 65));
+    }
+    
+    #[test]
+    fn single_release_haptic_emits_only_one_up_pulse_after_force() {
+        // Case 1: Force -> ease back to First -> full liftoff
+        {
+            let sinks = TestSinks::new();
+            let haptic = Arc::new(FakeHaptic::new());
+            let frames = vec![
+                Ok(Some(frame(vec![finger(1, 50, 0, 0)], 0))),
+                Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
+                Ok(Some(frame(vec![finger(1, 100, 0, 0)], 0))),
+                Ok(Some(frame(vec![finger(1, 10, 0, 0)], 0))),
+            ];
+            let mut px = drive_ready_proxy(&sinks, &haptic, frames);
+            let mut cfg = owner_cfg();
+            cfg.haptics.single_release_haptic = true;
+            let t0 = std::time::Instant::now();
+            px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
+            px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
+            // Ease back to first hold: no intermediate release pulse.
+            px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
+            assert!(haptic.releases.lock().unwrap().is_empty());
+            // Full release: single release pulse using force waveform (quiet = false).
+            px.handle_frame_at(&cfg, spaced_at(t0, 3)).unwrap();
+            assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
+        }
+
+        // Case 2: Direct Force -> full liftoff
+        {
+            let sinks = TestSinks::new();
+            let haptic = Arc::new(FakeHaptic::new());
+            let frames = vec![
+                Ok(Some(frame(vec![finger(1, 50, 0, 0)], 0))),
+                Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
+                Ok(Some(frame(vec![finger(1, 10, 0, 0)], 0))),
+            ];
+            let mut px = drive_ready_proxy(&sinks, &haptic, frames);
+            let mut cfg = owner_cfg();
+            cfg.haptics.single_release_haptic = true;
+            let t0 = std::time::Instant::now();
+            px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
+            px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
+            px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
+            assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
+        }
     }
 }
