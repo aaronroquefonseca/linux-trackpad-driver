@@ -1057,7 +1057,6 @@ where
         Ok(first_gone || force_gone)
     }
 
-
     /// `BTN_LEFT` from held codes only (either latched action contains `left`)
     /// or the physical button bit with no contacts on the frame — never from
     /// latch state alone, and never from the physical bit while fingers are
@@ -10630,7 +10629,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         );
         assert_eq!(d1, ms_after(t0, 65));
     }
-    
+
     #[test]
     fn single_release_haptic_emits_only_one_up_pulse_after_force() {
         // Case 1: Force -> ease back to First -> full liftoff
