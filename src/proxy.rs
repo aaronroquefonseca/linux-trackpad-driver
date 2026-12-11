@@ -10675,7 +10675,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
         }
     }
-    
+
     #[test]
     fn single_release_haptic_preserves_owed_release_when_repress_fails() {
         struct FailSecondDownHaptic {
@@ -10697,11 +10697,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
                 Ok(())
             }
             fn release_feedback(&self, down_pressure: u8, quiet: bool) -> Result<()> {
-                self.0
-                    .releases
-                    .lock()
-                    .unwrap()
-                    .push((down_pressure, quiet));
+                self.0.releases.lock().unwrap().push((down_pressure, quiet));
                 Ok(())
             }
         }
