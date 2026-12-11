@@ -1388,8 +1388,8 @@ where
     /// the up-pulse exactly then). Slide never calls this (silent).
     fn set_haptic_flag(&mut self, level: ClickLevel, fired: bool) {
         match level {
-            ClickLevel::First => self.pressed_haptic = fired,
-            ClickLevel::Force => self.force_haptic = fired,
+            ClickLevel::First => self.pressed_haptic |= fired,
+            ClickLevel::Force => self.force_haptic |= fired,
             ClickLevel::Slide => {}
         }
     }
@@ -10674,5 +10674,71 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
             assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
         }
+    }
+    
+    #[test]
+    fn single_release_haptic_preserves_owed_release_when_repress_fails() {
+        struct FailSecondDownHaptic {
+            down_count: std::sync::atomic::AtomicUsize,
+            releases: Mutex<Vec<(u8, bool)>>,
+        }
+
+        struct SharedFailHaptic(Arc<FailSecondDownHaptic>);
+
+        impl HapticSender for SharedFailHaptic {
+            fn click_feedback(&self, _pressure: u8, _intensity: u8, _quiet: bool) -> Result<()> {
+                let n = self
+                    .0
+                    .down_count
+                    .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if n == 1 {
+                    anyhow::bail!("simulated second force down failure");
+                }
+                Ok(())
+            }
+            fn release_feedback(&self, down_pressure: u8, quiet: bool) -> Result<()> {
+                self.0
+                    .releases
+                    .lock()
+                    .unwrap()
+                    .push((down_pressure, quiet));
+                Ok(())
+            }
+        }
+
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FailSecondDownHaptic {
+            down_count: std::sync::atomic::AtomicUsize::new(0),
+            releases: Mutex::new(Vec::new()),
+        });
+        // 60 (first) -> 200 (force #1 ok) -> 60 (step-down) -> 200 (force #2 fails) -> liftoff
+        let frames = vec![
+            Ok(Some(frame(vec![finger(1, 60, 0, 0)], 0))),
+            Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
+            Ok(Some(frame(vec![finger(1, 60, 0, 0)], 0))),
+            Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
+            Ok(Some(frame(vec![], 0))),
+        ];
+        let mut px = ClickProxy::new(
+            settings(true),
+            SharedGrab(Arc::new(FakeGrab::ok())),
+            sinks.dual(),
+            SharedFailHaptic(Arc::clone(&haptic)),
+            ScriptSource::new(frames),
+        );
+        px.set_pump_ready(true);
+        px.attach(&usb_ready("/dev/hidraw1"));
+
+        let mut cfg = owner_cfg();
+        cfg.haptics.haptic = 0;
+        cfg.haptics.force_haptic = Some(1);
+        cfg.haptics.single_release_haptic = true;
+        cfg.force.force_1 = "empty".into();
+
+        let t0 = std::time::Instant::now();
+        for i in 0..5 {
+            px.handle_frame_at(&cfg, spaced_at(t0, i)).unwrap();
+        }
+        assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
     }
 }
