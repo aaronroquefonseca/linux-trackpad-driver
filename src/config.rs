@@ -39,6 +39,8 @@ pub const MAX_BYTE_VALUE: u16 = 255;
 /// Bounds for pointer speed percent (`100` = 1:1).
 pub const MIN_SPEED: u32 = 1;
 pub const MAX_SPEED: u32 = 1000;
+const MIN_OUTPUT_RATE_HZ: u32 = 60;
+const MAX_OUTPUT_RATE_HZ: u32 = 500;
 
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
@@ -113,6 +115,8 @@ pub struct PointerConfig {
     /// Software delta scaling in the proxy path only, applied exactly once.
     #[serde(default = "default_speed")]
     pub speed: u32,
+    /// Single-finger motion output rate in Hz. `0` disables interpolation.
+    pub output_rate_hz: u32,
 }
 
 /// Press thresholds + standard-level finger maps. Requires `enhanced_clicks`.
@@ -282,6 +286,7 @@ impl Default for PointerConfig {
     fn default() -> Self {
         Self {
             speed: default_speed(),
+            output_rate_hz: 0,
         }
     }
 }
@@ -653,6 +658,11 @@ impl Config {
                 self.pointer.speed
             );
         }
+        let output_rate = self.pointer.output_rate_hz;
+        anyhow::ensure!(
+            output_rate == 0 || (MIN_OUTPUT_RATE_HZ..=MAX_OUTPUT_RATE_HZ).contains(&output_rate),
+            "invalid [pointer] output_rate_hz {output_rate} (want 0 or {MIN_OUTPUT_RATE_HZ}..={MAX_OUTPUT_RATE_HZ} Hz)"
+        );
         for (key, value) in [
             ("[click] click_1", &self.click.click_1),
             ("[click] click_2", &self.click.click_2),
@@ -1217,6 +1227,30 @@ mod tests {
             c.pointer.speed = v;
             assert!(c.validate().is_ok(), "speed {v} must be accepted");
         }
+    }
+
+    #[test]
+    fn pointer_output_rate_is_opt_in_and_independent_of_usb_polling() {
+        for rate in [0, 60, 240, 500] {
+            let config: Config = toml::from_str(&format!(
+                "schema_version = 1\n[device]\npolling_rate = 16\n[pointer]\noutput_rate_hz = {rate}"
+            ))
+            .unwrap();
+            config.validate().unwrap();
+            assert_eq!(config.pointer.output_rate_hz, rate);
+            assert_eq!(config.device.polling_rate, 16);
+        }
+        for rate in [1, 59, 501] {
+            let mut config = Config::default();
+            config.pointer.output_rate_hz = rate;
+            assert!(config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("output_rate_hz"));
+        }
+        let legacy: Config = toml::from_str("schema_version = 1\n[pointer]\nspeed = 120").unwrap();
+        assert_eq!(legacy.pointer.output_rate_hz, 0);
     }
 
     #[test]

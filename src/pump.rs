@@ -6,7 +6,7 @@
 //! - USB `0x02` = 12-byte prefix, BT `0x31` = 4-byte prefix, `0xf7` =
 //!   two back-to-back sub-reports (first length byte at offset 1).
 //! - One pump thread per attached session ([`spawn_pump`]), frame rate
-//!   bounded by the device (no throttle; idle blocks in `poll(2)` on the
+//!   bounded by the device (no throttle; idle blocks in `ppoll(2)` on the
 //!   hidraw fd + a control pipe, waking only on input, attach/detach, or
 //!   a timing deadline — (near-)zero wakeups with no device or idling
 //!   with no touch). NOTE: the daemon never flips the stop flag —
@@ -35,7 +35,7 @@ pub const MAX_REPORT_BYTES: usize = 512;
 
 /// Backoff after a transient (non-disconnect) read failure so a
 /// persistently failing fd cannot busy-spin. Idle (no data) never sleeps:
-/// it blocks in `poll(2)` until input/control/deadline. Only errors wait.
+/// it blocks in `ppoll(2)` until input/control/deadline. Only errors wait.
 pub const ERROR_BACKOFF: Duration = Duration::from_millis(10);
 
 /// Bounded retries for transient transport gaps before giving up on a
@@ -58,7 +58,7 @@ pub const MIN_TRANSPORT_REPORT_LEN: usize = 4;
 /// Injectable hidraw read backend (real fd vs scripted mock for CI).
 pub trait HidrawReader: Send {
     fn read_report(&mut self, buf: &mut [u8]) -> std::io::Result<usize>;
-    /// Readiness fd for the pump's `poll(2)` wait. `None` for scripted
+    /// Readiness fd for the pump's `ppoll(2)` wait. `None` for scripted
     /// backends (tests): the event loop then waits on control/deadlines.
     fn poll_fd(&self) -> Option<RawFd> {
         None
@@ -463,7 +463,7 @@ impl TouchSource for PumpSource {
 /// Explicit wakeup for the event-driven pump: a nonblocking self-pipe.
 /// The manager calls [`PumpControl::notify`] after every attach/detach
 /// (source fd / deadline set changed) and on shutdown; the pump thread
-/// `poll(2)`s the read end alongside the hidraw fd and drains it on wake.
+/// `ppoll(2)`s the read end alongside the hidraw fd and drains it on wake.
 /// Pipe writes are thread-safe (kernel); drain/poll run on the pump thread.
 /// Atomic `pipe2(O_NONBLOCK | O_CLOEXEC)` sets both flags at creation, so no
 /// post-creation `fcntl` race and no manual close bookkeeping: `OwnedFd`
@@ -591,7 +591,7 @@ where
     activity
 }
 
-/// Set `stop` and wake the pump thread so a `poll(2)`-blocked loop exits
+/// Set `stop` and wake the pump thread so a `ppoll(2)`-blocked loop exits
 /// promptly. The loop also checks `stop` after every wakeup.
 pub fn stop_pump(stop: &Arc<AtomicBool>, control: &Arc<PumpControl>) {
     stop.store(true, Ordering::SeqCst);
@@ -604,7 +604,7 @@ enum PollWake {
     Hidraw,
     Both,
     Timeout,
-    /// `poll(2)` itself failed with a persistent non-EINTR error (EINVAL,
+    /// `ppoll(2)` itself failed with a persistent non-EINTR error (EINVAL,
     /// ENOMEM, ...). Distinct from `Timeout` so the caller can bound retries
     /// even when idle: a `Timeout` with no fd/deadline does no work and must
     /// not sleep, while a `WaitError` must back off unconditionally or the
@@ -612,12 +612,17 @@ enum PollWake {
     WaitError,
 }
 
-type RawPollFn = unsafe extern "C" fn(*mut libc::pollfd, libc::nfds_t, i32) -> i32;
+type RawPollFn = unsafe extern "C" fn(
+    *mut libc::pollfd,
+    libc::nfds_t,
+    *const libc::timespec,
+    *const libc::sigset_t,
+) -> i32;
 
 fn poll_wait_with(
     hidraw_fd: Option<RawFd>,
     control_fd: RawFd,
-    timeout_ms: i32,
+    deadline: Option<Instant>,
     poll_fn: RawPollFn,
 ) -> PollWake {
     use std::mem::zeroed;
@@ -632,7 +637,17 @@ fn poll_wait_with(
     fds[control_idx].fd = control_fd;
     fds[control_idx].events = libc::POLLIN | libc::POLLERR | libc::POLLHUP;
     nfds += 1;
-    let ret = unsafe { poll_fn(fds.as_mut_ptr(), nfds as libc::nfds_t, timeout_ms) };
+    let timeout = poll_timeout(deadline, Instant::now());
+    let ret = unsafe {
+        poll_fn(
+            fds.as_mut_ptr(),
+            nfds as libc::nfds_t,
+            timeout
+                .as_ref()
+                .map_or(std::ptr::null(), std::ptr::from_ref),
+            std::ptr::null(),
+        )
+    };
     if ret < 0 {
         let e = std::io::Error::last_os_error();
         if e.kind() == std::io::ErrorKind::Interrupted {
@@ -642,7 +657,7 @@ fn poll_wait_with(
         }
         // Persistent wait failure: report distinctly so the caller backs off
         // even when idle/control-only. EINTR stays a responsive Timeout.
-        log::warn!("pump: poll(2) failed, backing off: {e:#}");
+        log::warn!("pump: ppoll(2) failed, backing off: {e:#}");
         return PollWake::WaitError;
     }
     if ret == 0 {
@@ -658,33 +673,15 @@ fn poll_wait_with(
     }
 }
 
-fn deadline_timeout_ms(deadline: Option<Instant>) -> i32 {
-    match deadline {
-        None => -1,
-        Some(d) => {
-            let now = Instant::now();
-            if d <= now {
-                0
-            } else {
-                let remaining = d - now;
-                // Ceiling to whole milliseconds: `as_millis` truncates, so a
-                // positive sub-millisecond remainder would become a 0 timeout
-                // and busy-spin until the deadline. Overdue stays 0, absent
-                // stays -1; future deadlines wait at least 1 ms and never fire
-                // early, preserving the 5/30 ms floors and release ordering.
-                let floor_ms = remaining.as_millis();
-                let ceil_ms = if remaining.subsec_nanos().is_multiple_of(1_000_000) {
-                    floor_ms
-                } else {
-                    floor_ms.saturating_add(1)
-                };
-                ceil_ms.min(i64::from(i32::MAX) as u128) as i32
-            }
-        }
-    }
+fn poll_timeout(deadline: Option<Instant>, now: Instant) -> Option<libc::timespec> {
+    let remaining = deadline?.saturating_duration_since(now);
+    Some(libc::timespec {
+        tv_sec: remaining.as_secs().try_into().unwrap_or(libc::time_t::MAX),
+        tv_nsec: remaining.subsec_nanos() as _,
+    })
 }
 
-/// Bounded sleep for a failed `poll(2)` wait. Independent of source activity
+/// Bounded sleep for a failed `ppoll(2)` wait. Independent of source activity
 /// (idle/control-only failures must not hot-loop) but deadline-aware so an
 /// imminent deadline is not overshot by a full [`ERROR_BACKOFF`].
 fn wait_error_backoff(deadline: Option<Instant>) -> Duration {
@@ -704,15 +701,15 @@ fn wait_error_backoff(deadline: Option<Instant>) -> Duration {
 /// Spawn a per-node pump thread draining `proxy` until `stop` flips.
 /// Returns the join handle plus the control pipe: the manager must call
 /// [`PumpControl::notify`] after every attach/detach (fd/deadline change)
-/// and [`stop_pump`] on shutdown, or the thread can block in `poll(2)`
+/// and [`stop_pump`] on shutdown, or the thread can block in `ppoll(2)`
 /// past the change.
 ///
 /// Idle behavior: with no device (or gate-off/passthrough) both the hidraw
 /// fd and the deadline are `None`, so the thread blocks indefinitely on
 /// the control pipe — (near-)zero wakeups. Live idle (device attached, no
 /// touch, no pending deadlines) blocks on the hidraw fd. Timing deadlines
-/// (30 ms release hold, stagger gaps, cut stages) wake via the poll
-/// timeout with no continuous polling. Frame rate stays device-bounded:
+/// (30 ms release hold, stagger gaps, cut stages, motion ticks) wake via the
+/// poll timeout with no continuous polling. Reads stay device-bounded:
 /// handled frames loop immediately with no sleep, so high-rate bursts
 /// drain without the old unconditional 2 ms delay per poll.
 pub fn spawn_pump<G, U, H, S>(
@@ -727,12 +724,12 @@ where
     H: crate::proxy::HapticSender + Send + 'static,
     S: TouchSource + Send + 'static,
 {
-    spawn_pump_with_poll(name, proxy, cfg, stop, libc::poll)
+    spawn_pump_with_poll(name, proxy, cfg, stop, libc::ppoll)
 }
 
-/// Test-injectable pump loop: `poll_fn` replaces `libc::poll` so persistent
+/// Test-injectable pump loop: `poll_fn` replaces `libc::ppoll` so persistent
 /// wait failures can be simulated without touching process/host rlimits.
-/// Production always uses [`libc::poll`] via [`spawn_pump`].
+/// Production uses [`libc::ppoll`] for sub-millisecond deadline precision.
 pub(crate) fn spawn_pump_with_poll<G, U, H, S>(
     name: String,
     proxy: Arc<Mutex<crate::proxy::ClickProxy<G, U, H, S>>>,
@@ -753,7 +750,7 @@ where
         while !stop.load(Ordering::SeqCst) {
             // Snapshot fd + queued frame + deadline without holding the
             // proxy lock across the blocking wait.
-            let (hidraw_fd, has_pending, deadline) = {
+            let (hidraw_fd, has_pending, mut deadline) = {
                 let px = proxy.lock().unwrap_or_else(|e| e.into_inner());
                 (px.poll_fd(), px.has_pending_frame(), px.next_deadline())
             };
@@ -769,7 +766,7 @@ where
                 // scripted test backend): try one nonblocking step so
                 // queued in-memory frames still drain, then block until
                 // control/deadline. Only traffic (`Frame`) loops
-                // immediately; deadline work re-arms via `poll(2)` so a
+                // immediately; deadline work re-arms via `ppoll(2)` so a
                 // not-yet-due stagger never busy-spins. Steady idle does
                 // one trial per wakeup, not a continuous poll. The helper
                 // already slept on `Transient`, so that arm just continues.
@@ -777,13 +774,12 @@ where
                     PumpActivity::Frame | PumpActivity::Transient => continue,
                     PumpActivity::Idle | PumpActivity::Deadline | PumpActivity::Disconnect => {}
                 }
+                deadline = proxy
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .next_deadline();
             }
-            match poll_wait_with(
-                hidraw_fd,
-                thread_control.read_fd(),
-                deadline_timeout_ms(deadline),
-                poll_fn,
-            ) {
+            match poll_wait_with(hidraw_fd, thread_control.read_fd(), deadline, poll_fn) {
                 PollWake::Control => {
                     thread_control.drain();
                 }
@@ -1252,14 +1248,14 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(50));
                 control.notify();
             });
-            let wake = poll_wait_with(None, control.read_fd(), -1, libc::poll);
+            let wake = poll_wait_with(None, control.read_fd(), None, libc::ppoll);
             assert_eq!(wake, PollWake::Control);
         });
         assert!(start.elapsed() >= Duration::from_millis(40));
         control.drain();
         // After drain, a 0-timeout poll with nothing ready times out.
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), 0, libc::poll),
+            poll_wait_with(None, control.read_fd(), Some(Instant::now()), libc::ppoll),
             PollWake::Timeout
         );
     }
@@ -1288,55 +1284,26 @@ mod tests {
         );
         control.drain();
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), 0, libc::poll),
+            poll_wait_with(None, control.read_fd(), Some(Instant::now()), libc::ppoll),
             PollWake::Timeout
         );
         // A fresh notify still wakes after the drain (lifetime intact).
         control.notify();
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), 0, libc::poll),
+            poll_wait_with(None, control.read_fd(), Some(Instant::now()), libc::ppoll),
             PollWake::Control
         );
         control.drain();
     }
 
     #[test]
-    fn deadline_timeout_is_capped_and_immediate_when_overdue() {
-        assert_eq!(deadline_timeout_ms(None), -1);
-        let past = Instant::now() - Duration::from_millis(5);
-        assert_eq!(deadline_timeout_ms(Some(past)), 0);
-        let future = Instant::now() + Duration::from_millis(30);
-        let ms = deadline_timeout_ms(Some(future));
-        assert!((1..=30).contains(&ms), "deadline ms: {ms}");
-    }
-
-    #[test]
-    fn deadline_timeout_ceils_submillisecond_without_early_fire() {
-        // Root cause of the pre-deadline spin: `as_millis` truncates a
-        // positive sub-ms remainder to a 0 timeout, so `poll` returns
-        // immediately until the clock reaches the deadline. Ceiling keeps a
-        // strictly-future deadline at >=1 ms and never fires early.
-        let deadline = Instant::now() + Duration::from_micros(800);
-        let timeout = deadline_timeout_ms(Some(deadline));
-        if deadline > Instant::now() {
-            assert_eq!(
-                timeout, 1,
-                "sub-ms future must ceil to 1 ms, not truncate to 0"
-            );
-        } else {
-            // Slept past an 800 us deadline between the two `now()`s
-            // (pathological deschedule); overdue correctly reports 0.
-            assert_eq!(timeout, 0);
-        }
-        // Exact-ms deadlines stay exact; overdue stays 0; absent stays -1.
-        let exact = Instant::now() + Duration::from_millis(50);
-        let exact_ms = deadline_timeout_ms(Some(exact));
-        assert!(
-            (49..=50).contains(&exact_ms),
-            "50 ms deadline must not fire early or spin: {exact_ms}"
-        );
-        assert_eq!(deadline_timeout_ms(Some(Instant::now())), 0);
-        assert_eq!(deadline_timeout_ms(None), -1);
+    fn deadline_timeout_preserves_submillisecond_precision() {
+        let now = Instant::now();
+        assert!(poll_timeout(None, now).is_none());
+        let past = poll_timeout(Some(now - Duration::from_millis(5)), now).unwrap();
+        assert_eq!((past.tv_sec, past.tv_nsec), (0, 0));
+        let future = poll_timeout(Some(now + Duration::from_micros(800)), now).unwrap();
+        assert_eq!((future.tv_sec, future.tv_nsec), (0, 800_000));
     }
 
     #[test]
@@ -1347,7 +1314,8 @@ mod tests {
         unsafe extern "C" fn mock_eintr(
             _fds: *mut libc::pollfd,
             _nfds: libc::nfds_t,
-            _timeout: i32,
+            _timeout: *const libc::timespec,
+            _sigmask: *const libc::sigset_t,
         ) -> i32 {
             *libc::__errno_location() = libc::EINTR;
             -1
@@ -1355,7 +1323,8 @@ mod tests {
         unsafe extern "C" fn mock_einval(
             _fds: *mut libc::pollfd,
             _nfds: libc::nfds_t,
-            _timeout: i32,
+            _timeout: *const libc::timespec,
+            _sigmask: *const libc::sigset_t,
         ) -> i32 {
             *libc::__errno_location() = libc::EINVAL;
             -1
@@ -1363,27 +1332,28 @@ mod tests {
         unsafe extern "C" fn mock_enomem(
             _fds: *mut libc::pollfd,
             _nfds: libc::nfds_t,
-            _timeout: i32,
+            _timeout: *const libc::timespec,
+            _sigmask: *const libc::sigset_t,
         ) -> i32 {
             *libc::__errno_location() = libc::ENOMEM;
             -1
         }
         let control = PumpControl::new().unwrap();
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), -1, mock_eintr),
+            poll_wait_with(None, control.read_fd(), None, mock_eintr),
             PollWake::Timeout
         );
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), -1, mock_einval),
+            poll_wait_with(None, control.read_fd(), None, mock_einval),
             PollWake::WaitError
         );
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), -1, mock_enomem),
+            poll_wait_with(None, control.read_fd(), None, mock_enomem),
             PollWake::WaitError
         );
         // Control-only failure is also distinct (idle must back off, not spin).
         assert_eq!(
-            poll_wait_with(None, control.read_fd(), 0, mock_einval),
+            poll_wait_with(None, control.read_fd(), Some(Instant::now()), mock_einval),
             PollWake::WaitError
         );
     }
@@ -1413,7 +1383,8 @@ mod tests {
     unsafe extern "C" fn mock_poll_always_fail(
         _fds: *mut libc::pollfd,
         _nfds: libc::nfds_t,
-        _timeout: i32,
+        _timeout: *const libc::timespec,
+        _sigmask: *const libc::sigset_t,
     ) -> i32 {
         FAILING_POLL_CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *libc::__errno_location() = libc::EINVAL;
@@ -1567,25 +1538,45 @@ mod tests {
         let rfd = rfile.as_raw_fd();
         let control = PumpControl::new().unwrap();
         assert_eq!(
-            poll_wait_with(Some(rfd), control.read_fd(), 0, libc::poll),
+            poll_wait_with(
+                Some(rfd),
+                control.read_fd(),
+                Some(Instant::now()),
+                libc::ppoll
+            ),
             PollWake::Timeout,
             "idle fds must time out"
         );
         write_all(wfd, &[0xAA]);
         assert_eq!(
-            poll_wait_with(Some(rfd), control.read_fd(), 0, libc::poll),
+            poll_wait_with(
+                Some(rfd),
+                control.read_fd(),
+                Some(Instant::now()),
+                libc::ppoll
+            ),
             PollWake::Hidraw
         );
         control.notify();
         assert_eq!(
-            poll_wait_with(Some(rfd), control.read_fd(), 0, libc::poll),
+            poll_wait_with(
+                Some(rfd),
+                control.read_fd(),
+                Some(Instant::now()),
+                libc::ppoll
+            ),
             PollWake::Both
         );
         drain_fd(rfd);
         control.drain();
         control.notify();
         assert_eq!(
-            poll_wait_with(Some(rfd), control.read_fd(), 0, libc::poll),
+            poll_wait_with(
+                Some(rfd),
+                control.read_fd(),
+                Some(Instant::now()),
+                libc::ppoll
+            ),
             PollWake::Control
         );
         control.drain();

@@ -48,6 +48,7 @@ restart (live reload planned).
 | `device.polling_rate` | integer (Hz) | `1..=110` syntax, `16..=110` usable for USB | `110` | always | Requested Apple USB polling rate. Syntax accepts `1..=110`; values `> 110` rejected. `< 16` passes syntax but fails USB init and doctor via one shared gate (`init::check_usb_polling_usable` — doctor via `init::validate_config_for_usb`, startup via `daemon::validate_polling_rate` / `init::resolve_polling`); runtime `-p` overrides above 110 are clamped. No BT rate equivalent (BT ignores the rate). |
 | `pointer` | table | — | — | `enhanced_clicks` | Pointer tuning. |
 | `pointer.speed` | integer (percent) | `1..=1000` | `100` | `enhanced_clicks` | Pointer speed percent (`100` = 1:1). Software delta scaling in the proxy path only, applied exactly once. |
+| `pointer.output_rate_hz` | integer (Hz) | `0` or `60..=500` | `0` | `enhanced_clicks` | Target cadence for single-finger position interpolation on USB or Bluetooth. `0` emits positions directly from physical reports. |
 | `click` | table | — | — | `enhanced_clicks` | Press thresholds + standard maps. |
 | `click.sensitivity` | integer | `1..=255` | `30` | `enhanced_clicks` | Press pressure threshold (Apple nominal `0..=253`). **Lower = more sensitive.** Firmer alt `64`. Touch presence itself is separate (device flag OR pressure `> 10`). |
 | `click.margin` | integer | `0..=255` | `5` | `enhanced_clicks` | Release hysteresis: release at `sensitivity - margin`, saturating at 0. |
@@ -99,6 +100,30 @@ For a silent five-finger window drag, use `slide_5 = "super+left"` under
 - Symptom of gate-off: custom `[click]` `click_2 = "ctrl+c"` does nothing, no
   haptic fires, pointer still moves fine. Fix: set `enhanced_clicks = true` and
   **restart**.
+
+## Pointer output cadence
+
+Set `output_rate_hz = 240` under `[pointer]` to try 240 Hz single-finger
+motion. The target uses an independent monotonic clock. `[device].polling_rate`
+continues to request the physical USB report rate.
+
+The proxy scales each measured position with `pointer.speed`, then interpolates
+between those positions. The delay is the longest of the last eight usable
+host-arrival intervals, so the proxy can interpolate between known samples.
+It skips missed ticks and stops scheduling once the last motion
+has been emitted. The curve reaches every measured segment endpoint and uses
+linear interpolation on starts, stops, or reversals along an axis. A sample gap
+over 75 ms starts a fresh trajectory. Bluetooth reports arriving in a burst
+can have closer host timestamps than their hardware sample times.
+
+Only positions of a single unspoofed touch are resampled. Contact boundaries,
+multitouch and spoofed positions, pressure actions, and haptics still use the
+physical reports and existing action timers. The compositor still handles
+pointer acceleration, tap recognition, scrolling, and gestures on the virtual
+touchpad. Actual event spacing depends on OS scheduling and coordinate changes.
+
+Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
+[amt-raw technical notes](https://github.com/Infinality/amt-raw/blob/main/docs/TECHNICAL.md#preferred-pointer-resampling-delayed-interpolation)
 
 ## Evdev override (`LTD_EVDEV_NODE`)
 

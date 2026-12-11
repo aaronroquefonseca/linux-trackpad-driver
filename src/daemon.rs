@@ -1220,6 +1220,12 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
         cfg.device.polling_rate,
         cfg.enhanced_clicks
     );
+    if cfg.enhanced_clicks && cfg.pointer.output_rate_hz != 0 {
+        log::info!(
+            "config: pointer output target {} Hz",
+            cfg.pointer.output_rate_hz
+        );
+    }
     if cfg.device.polling_rate > EFFECTIVE_CAP_HZ as u32 {
         log::warn!(
             "requested {} Hz above device cap; clamped to ~110 Hz (X=0x23)",
