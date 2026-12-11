@@ -159,6 +159,10 @@ pub struct HapticsConfig {
     /// Soft waveform for the force level. Default false.
     #[serde(default)]
     pub force_quiet_click: bool,
+    /// One release pulse on full liftoff after a force press, instead of
+    /// one at the force step-down and one at liftoff. Default false.
+    #[serde(default)]
+    pub single_release_haptic: bool,
 }
 
 /// Second pressure level. Requires `enhanced_clicks` to act.
@@ -300,6 +304,7 @@ impl Default for HapticsConfig {
             quiet_click: default_quiet_click(),
             force_haptic: None,
             force_quiet_click: false,
+            single_release_haptic: false,
         }
     }
 }

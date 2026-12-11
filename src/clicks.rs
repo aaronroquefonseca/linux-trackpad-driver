@@ -1540,6 +1540,7 @@ mod tests {
                 quiet_click: true,
                 force_haptic: Some(1),
                 force_quiet_click: false,
+                single_release_haptic: false,
             },
             force: crate::config::ForceConfig {
                 force_offset: 130,

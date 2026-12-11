@@ -42,6 +42,7 @@ haptic = 2
 quiet_click = true
 # force_haptic omitted = inherit haptic.
 force_quiet_click = false
+# single_release_haptic = false
 
 [force]
 # Offset 0..255 (0 disables), default 0. Example owner tune 130 with
