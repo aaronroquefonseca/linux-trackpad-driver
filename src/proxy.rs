@@ -904,7 +904,9 @@ where
             }
         };
         self.advance_gesture_press(now)?;
-        let gesture = self.gestures.update(&frame.fingers, cfg, now);
+        let gesture = self
+            .gestures
+            .update(&frame.fingers, &self.geometry(), cfg, now);
         if gesture.is_some() {
             // At most a press mapped to `none` is latched; it holds no keys.
             self.machine.cancel_pending_press_at(now);
@@ -931,6 +933,7 @@ where
             .into_iter()
             .flatten()
             .any(|press| !press.is_none())
+            || (self.native_pad.is_some() && frame.clicks != 0)
         {
             self.gestures.cancel();
         }
@@ -2064,6 +2067,7 @@ where
                     hz,
                     now,
                     self.slot_positions(&touching),
+                    self.native_pad.is_some(),
                 )),
                 _ => None,
             };

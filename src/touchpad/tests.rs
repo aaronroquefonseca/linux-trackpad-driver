@@ -31,14 +31,19 @@ struct Rig {
     wire: Wire,
     broken: Arc<AtomicBool>,
     now: Instant,
+    /// Time from one step to the next.
+    pace: Duration,
 }
 
 impl Rig {
     fn new(device: &Device, settings: &str) -> Self {
+        Self::on(Node::new(), device, settings)
+    }
+
+    fn on(node: Node, device: &Device, settings: &str) -> Self {
         let cfg: Config =
             toml::from_str(&format!("schema_version = 1\n{settings}")).expect(settings);
         cfg.validate().expect(settings);
-        let node = Node::new();
         let (pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
         let cfg = pad_config(&cfg, pad.pressure_active(), pad.force_active());
         let grab = PadGrab {
@@ -65,6 +70,7 @@ impl Rig {
             wire,
             broken,
             now: Instant::now(),
+            pace: Duration::from_millis(100),
         };
         // The initial state read.
         rig.step();
@@ -81,7 +87,7 @@ impl Rig {
     }
 
     fn step(&mut self) -> Vec<(u16, u16, i32)> {
-        self.now += Duration::from_millis(100);
+        self.now += self.pace;
         let _ = self
             .proxy
             .lock()
@@ -153,6 +159,113 @@ fn l0_remaps_finger_counts_for_touches_and_physical_clicks() {
     let release = rig.frame(&[key(BTN_LEFT, 0)]);
     assert_eq!(values(&release, BTN_LEFT), [0]);
     assert_eq!(values(&release, BTN_TOOL_QUADTAP), [1]);
+}
+
+/// Five fingers land, then draw together (or apart) to `percent` of their
+/// distance. Returns what the move and the lift put on the wire.
+fn five_finger_move(rig: &mut Rig, percent: i32) -> Vec<(u16, u16, i32)> {
+    rig.pace = Duration::from_millis(10);
+    rig.frame(&fingers(5));
+    let moved: Vec<Event> = (0..5)
+        .flat_map(|n| {
+            let x = 1100 + (300 * n - 600) * percent / 100;
+            [abs(ABS_MT_SLOT, n), abs(ABS_MT_POSITION_X, x)]
+        })
+        .collect();
+    let mut wire = rig.frame(&moved);
+    wire.extend(rig.step());
+    wire.extend(five_finger_lift(rig));
+    wire
+}
+
+fn five_finger_lift(rig: &mut Rig) -> Vec<(u16, u16, i32)> {
+    let mut lift: Vec<Event> = (0..5)
+        .flat_map(|n| [abs(ABS_MT_SLOT, n), abs(ABS_MT_TRACKING_ID, -1)])
+        .collect();
+    lift.push(key(BTN_TOUCH, 0));
+    let mut wire = rig.frame(&lift);
+    // A tap's button is held for a moment.
+    for _ in 0..10 {
+        wire.extend(rig.step());
+    }
+    wire
+}
+
+const GESTURES: &str =
+    "[gesture]\ntap_5 = \"left\"\npinch_in_5 = \"right\"\npinch_out_5 = \"middle\"";
+
+#[test]
+fn five_finger_gestures_work_with_and_without_pressure() {
+    for device in [l0_device(), l1_device()] {
+        for (percent, button) in [(100, BTN_LEFT), (60, BTN_RIGHT), (140, BTN_MIDDLE)] {
+            let wire = five_finger_move(&mut Rig::new(&device, GESTURES), percent);
+            for other in [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE] {
+                let expected: &[i32] = if other == button { &[1, 0] } else { &[] };
+                assert_eq!(values(&wire, other), expected, "{percent}% {other:#x}");
+            }
+        }
+    }
+}
+
+#[test]
+fn pinch_distance_follows_the_size_of_the_pad() {
+    // The same coordinates: 4.6 mm on a pad of 31 units/mm, 3.1 mm on one
+    // that reports no size and is taken for 69 mm wide.
+    let unsized_pad = || Node {
+        resolution: 0,
+        ..Node::new()
+    };
+    for (node, percent, pinches) in [
+        (Node::new(), 60, true),
+        (unsized_pad(), 60, false),
+        (unsized_pad(), 40, true),
+    ] {
+        let wire = five_finger_move(&mut Rig::on(node, &l0_device(), GESTURES), percent);
+        assert_eq!(!values(&wire, BTN_RIGHT).is_empty(), pinches, "{percent}%");
+    }
+}
+
+#[test]
+fn a_physical_click_is_not_a_five_finger_tap() {
+    let mut rig = Rig::new(&l0_device(), "[gesture]\ntap_5 = \"right\"");
+    rig.pace = Duration::from_millis(10);
+    rig.frame(&fingers(5));
+    let mut wire = rig.frame(&[key(BTN_LEFT, 1)]);
+    wire.extend(rig.frame(&[key(BTN_LEFT, 0)]));
+    wire.extend(five_finger_lift(&mut rig));
+    assert_eq!(values(&wire, BTN_LEFT), [1, 0]);
+    assert!(values(&wire, BTN_RIGHT).is_empty());
+}
+
+#[test]
+fn motion_is_smoothed_between_reports() {
+    // `auto` on a 165 Hz monitor, 100 reports per second.
+    let mut rig = Rig::new(&l0_device(), "");
+    let display = Arc::new(DisplayRate::default());
+    display.set(Some(165));
+    rig.proxy.lock().unwrap().set_display(display);
+    rig.pace = Duration::from_millis(1);
+    // The pad's rate is measured during the first touch.
+    let mut updates = Vec::new();
+    for tracking in [1, 2] {
+        let mut touch = land(0, tracking, 500, 600);
+        touch.push(key(BTN_TOUCH, 1));
+        rig.frame(&touch);
+        let mut count = 0;
+        for ms in 1..=300 {
+            let wire = if ms % 10 == 0 {
+                rig.frame(&[abs(ABS_MT_POSITION_X, 500 + 4 * ms)])
+            } else {
+                rig.step()
+            };
+            count += values(&wire, ABS_MT_POSITION_X).len();
+        }
+        updates.push(count);
+        let lift = rig.frame(&[abs(ABS_MT_TRACKING_ID, -1), key(BTN_TOUCH, 0)]);
+        assert_eq!(values(&lift, ABS_MT_TRACKING_ID), [-1]);
+    }
+    // 330 Hz for 0.3 s, less the first report's delay.
+    assert!((90..=100).contains(&updates[1]), "{updates:?}");
 }
 
 #[test]
@@ -296,11 +409,11 @@ fn selection_never_guesses() {
 #[test]
 fn off_by_default_and_without_enhanced_clicks() {
     let mut cfg = Config::default();
-    assert!(TouchpadSession::new(&cfg).cfg.is_none());
+    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
     cfg.touchpad.device = "auto".to_string();
-    assert!(TouchpadSession::new(&cfg).cfg.is_some());
+    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_some());
     cfg.enhanced_clicks = false;
-    assert!(TouchpadSession::new(&cfg).cfg.is_none());
+    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
 }
 
 #[test]
@@ -334,6 +447,15 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     cfg.touchpad.release_pressure = 200;
     let pressure = report(Some(&cfg), &class).text;
     assert!(pressure.contains("sensitivity") && !pressure.contains("[slide]"));
+
+    let mut four = l1_device();
+    four.keys.retain(|&key| key != BTN_TOOL_QUINTTAP);
+    cfg.gesture.tap_5 = "super".into();
+    for (device, inactive) in [(l1_device(), false), (four, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let text = report(Some(&cfg), &sysfs(dir.path(), &[device])).text;
+        assert_eq!(text.contains("[gesture]"), inactive, "{text}");
+    }
 
     // Off means the service does not use it, so doctor must not count on it.
     cfg.enhanced_clicks = false;

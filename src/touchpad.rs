@@ -23,6 +23,7 @@ use anyhow::{bail, Context, Result};
 use crate::apple_parse::TouchSource;
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, SlideConfig};
 use crate::daemon::{lock_bounded, PumpManager};
+use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
@@ -75,7 +76,7 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
 
 /// Settings changed from their defaults that do nothing on a non-Apple pad.
 /// `click` and `force` say which pressure levels work there.
-fn inactive_settings(cfg: &Config, click: bool, force: bool) -> Vec<&'static str> {
+fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> Vec<&'static str> {
     let default = Config::default();
     let click_actions = ClickConfig {
         sensitivity: default.click.sensitivity,
@@ -110,6 +111,10 @@ fn inactive_settings(cfg: &Config, click: bool, force: bool) -> Vec<&'static str
             !force && force_actions != default.force,
         ),
         ("[slide]", !click && cfg.slide != default.slide),
+        (
+            "[gesture] (it cannot track five fingers)",
+            !pad.counts_five() && cfg.gesture != default.gesture,
+        ),
         ("[spoof.force]", !force && !cfg.spoof.force.is_empty()),
         (
             "[touchpad] pressures",
@@ -199,7 +204,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
             }
             let click = pad.has_pressure && cfg.touchpad.press_pressure > 0;
             let force = click && cfg.touchpad.force_pressure > 0;
-            for setting in inactive_settings(cfg, click, force) {
+            for setting in inactive_settings(cfg, pad, click, force) {
                 report
                     .text
                     .push_str(&format!("[..] inactive on this touchpad: {setting}\n"));
@@ -300,6 +305,8 @@ where
 pub struct TouchpadSession {
     /// `None` when the feature is off.
     cfg: Option<Config>,
+    /// Kept up to date by the daemon loop.
+    display: Arc<DisplayRate>,
     live: Option<LivePad>,
     next_scan: Instant,
     /// Last problem logged, so a lasting one is logged once.
@@ -307,13 +314,14 @@ pub struct TouchpadSession {
 }
 
 impl TouchpadSession {
-    pub fn new(cfg: &Config) -> Self {
+    pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
         let wanted = !cfg.touchpad.device.is_empty();
         if wanted && !cfg.enhanced_clicks {
             log::warn!("touchpad: [touchpad] is inactive because enhanced_clicks = false");
         }
         Self {
             cfg: (wanted && cfg.enhanced_clicks).then(|| cfg.clone()),
+            display,
             live: None,
             next_scan: Instant::now(),
             last_problem: String::new(),
@@ -343,7 +351,7 @@ impl TouchpadSession {
         let pads = evdev_generic::scan(&evdev_generic::input_sysfs_dir());
         let (wait, problem) = match select(&cfg.touchpad.device, &pads) {
             Err(e) => (SCAN_INTERVAL, format!("{e:#}")),
-            Ok(pad) => match attach(cfg, pad) {
+            Ok(pad) => match attach(cfg, pad, &self.display) {
                 Ok(Some(live)) => {
                     self.live = Some(live);
                     (SCAN_INTERVAL, String::new())
@@ -403,7 +411,7 @@ impl LivePad {
 }
 
 /// Take over `pad`. `None` = it is being touched, try again soon.
-fn attach(cfg: &Config, pad: &PadInfo) -> Result<Option<LivePad>> {
+fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Option<LivePad>> {
     let node = format!("/dev/input/{}", pad.event);
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -427,19 +435,19 @@ fn attach(cfg: &Config, pad: &PadInfo) -> Result<Option<LivePad>> {
     if let Err(e) = sink.create_extras() {
         log::warn!("touchpad: no virtual keyboard, key actions are dropped: {e:#}");
     }
-    let proxy = Arc::new(Mutex::new(
-        ClickProxy::new(
-            ProxySettings::from(&cfg),
-            PadGrab {
-                io: file.try_clone()?,
-                grabbed: AtomicBool::new(false),
-            },
-            sink,
-            LogHaptic,
-            PumpSource::Idle,
-        )
-        .with_native_pad(source.geometry()),
-    ));
+    let mut proxy = ClickProxy::new(
+        ProxySettings::from(&cfg),
+        PadGrab {
+            io: file.try_clone()?,
+            grabbed: AtomicBool::new(false),
+        },
+        sink,
+        LogHaptic,
+        PumpSource::Idle,
+    )
+    .with_native_pad(source.geometry());
+    proxy.set_display(Arc::clone(display));
+    let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));
     let (worker, control) = spawn_pump(
         "touchpad".to_string(),

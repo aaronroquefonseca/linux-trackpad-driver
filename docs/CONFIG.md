@@ -211,7 +211,8 @@ What works:
 
 | Setting | L0 (no pressure) | L1 (pressure), no thresholds set | L1 with `press_pressure` |
 | --- | --- | --- | --- |
-| `[pointer] speed` | yes | yes | yes |
+| `[pointer] speed`, `output_rate_hz` | yes | yes | yes |
+| `[gesture]` | if the pad tracks five fingers | same | same |
 | `[spoof.slide]` | yes | yes | yes |
 | `[spoof.click]` | while the pad is physically clicked | same | while a pressure click holds |
 | physical click | passed through | passed through | see below |
@@ -220,10 +221,17 @@ What works:
 | `[click] sensitivity`, `margin`, `[force] force_offset` | never used (Apple units) | same | same |
 | `[haptics]`, `[device]` | inactive | inactive | inactive |
 
-`[pointer]`, `[click]`, `[slide]`, `[force]` and `[spoof]` are shared with an
+`[pointer]`, `[click]`, `[slide]`, `[force]`, `[gesture]` and `[spoof]` are shared with an
 Apple trackpad if you use both. Tap to click, natural scrolling and similar
 desktop settings keep working, because the virtual touchpad has the same name,
 IDs, size and properties as the real one.
+
+**Size.** Distances such as `pinch_distance_mm` are real millimeters: the
+kernel reports how many units of each axis make one millimeter. A pad that does
+not report it is taken to be 69 x 50 mm, as libinput does, and the log says so.
+If pinches need too much or too little travel on such a pad, change
+`pinch_distance_mm`. A physical click during a five-finger touch cancels the
+gesture.
 
 **Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
 another 0 to 1023, and most report how much finger touches the pad, not force.

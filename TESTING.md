@@ -397,6 +397,8 @@ USB mouse if you own one. Run with a separate config that sets
 | move, scroll, tap, physical click, two-finger click | same as before the driver |
 | `[pointer] speed = 200` | pointer twice as fast, scrolling too |
 | `[spoof.slide] 3 = 4` | three fingers trigger the four-finger gesture |
+| monitor faster than the pad reports; touch, move, touch again | log shows `automatic output rate`; motion has no lag or jump after a pause |
+| pad tracks five fingers, `tap_5`, `pinch_in_5`, `pinch_out_5` set | each fires once per touch; a physical click with five fingers fires none |
 | type while touching the pad; close the lid; tablet mode | same as before the driver |
 | L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure, no second click from the switch |
 | Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |

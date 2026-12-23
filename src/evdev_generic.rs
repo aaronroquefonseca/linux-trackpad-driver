@@ -89,6 +89,12 @@ pub struct PadInfo {
     props: Bitmap,
 }
 
+impl PadInfo {
+    pub fn counts_five(&self) -> bool {
+        self.keys.has(BTN_TOOL_QUINTTAP)
+    }
+}
+
 /// Kernel capability bitmap: hex words, most significant first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Bitmap(Vec<u64>);
@@ -524,18 +530,21 @@ impl<I: PadIo> EvdevPad<I> {
             props,
         };
 
-        let range = |a: &libc::input_absinfo| AxisRange {
+        if x.resolution == 0 {
+            log::info!("touchpad: it does not report its size, assuming 69x50 mm");
+        }
+        // Without a reported size, libinput assumes 69x50 mm too.
+        let range = |a: &libc::input_absinfo, assumed_mm: i32| AxisRange {
             min: a.minimum,
             max: a.maximum,
-            // Only sizes the spoofed contacts: assume a pad 100 mm across.
             resolution: match a.resolution {
-                0 => (a.maximum.saturating_sub(a.minimum) / 100).max(1),
+                0 => (a.maximum.saturating_sub(a.minimum) / assumed_mm).max(1),
                 known => known,
             },
         };
         let geometry = PadGeometry {
-            x: range(&x),
-            y: range(&y),
+            x: range(&x, 69),
+            y: range(&y, 50),
         };
         let mut lifted = Slot {
             axes: [0; MT_AXIS_COUNT],

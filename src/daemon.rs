@@ -1284,7 +1284,8 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     }
     let mut overflow_reported = false;
     let mut display_due = std::time::Instant::now();
-    let mut touchpad = crate::touchpad::TouchpadSession::new(cfg);
+    let mut touchpad =
+        crate::touchpad::TouchpadSession::new(cfg, std::sync::Arc::clone(&session.display));
     let mut touchpad_failure = None;
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);

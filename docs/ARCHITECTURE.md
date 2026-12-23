@@ -69,6 +69,9 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   disable-while-typing, quirks and per-device settings. It is not tagged
   external like the Apple node. With pressure clicks on it drops the buttonpad
   property and adds right and middle buttons, since the driver picks the button.
+- Motion smoothing and five-finger gestures are the proxy's own, with the pad's
+  resolution for distances. An evdev pad sends nothing while no finger moves,
+  so `MotionResampler` treats a gap as a rest, not as a late report.
 - Pressure is compared in the pad's units with the user's thresholds and handed
   to the click machine as one of five levels (`Thresholds::code`), so no Apple
   threshold applies and any range fits.
