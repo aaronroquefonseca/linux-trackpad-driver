@@ -315,7 +315,8 @@ repeats, stop it. Without a working pointer, press Ctrl+Alt+F3, log in and run
 - The override is explicit-operator trust: it backs a grab like the sysfs
   walk. Empty is ignored (falls through to auto-resolve). Use it when the
   BT fallback logs a DOUBLE-INPUT warning on a multi-device rig, or to pin
-  a stable node across renumbering.
+  a stable node across renumbering. It fits one trackpad, so while it is set
+  the driver serves only one Apple trackpad and any other stays native.
 
 ## Action values (`click_*`, `force_*`, `slide_*`, `[gesture]`)
 

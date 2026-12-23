@@ -279,7 +279,9 @@ report warns and still reaches Ready).
 
 ## 3b. Two Apple trackpads
 
-Any mix of USB and Bluetooth. The log shows `pump: attaching` once for each.
+Any mix of USB and Bluetooth, with `enhanced_clicks = true` and the daemon
+restarted. The log shows `proxy: grabbed /dev/hidrawN` for each, and neither
+`pointer uinput create failed` nor `proxy: grab failed`.
 
 - [ ] Both move, scroll, click and buzz, each on its own surface.
 - [ ] Hold a click on one and click with two fingers on the other: the first

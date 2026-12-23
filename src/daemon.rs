@@ -891,6 +891,9 @@ impl DaemonManager {
 /// two managers. It reports on one of them, so the other stays silent.
 struct Trackpads {
     cfg: Config,
+    /// `$LTD_EVDEV_NODE` names the input node to grab, which fits only one
+    /// trackpad, so no further ones are served.
+    pinned: bool,
     display: std::sync::Arc<crate::display::DisplayRate>,
     managers: std::sync::Mutex<Vec<std::sync::Arc<DaemonManager>>>,
 }
@@ -901,6 +904,7 @@ impl Trackpads {
         let first = spawn_manager(cfg, &display);
         Self {
             cfg: cfg.clone(),
+            pinned: std::env::var_os(crate::evdev::EVDEV_ENV).is_some_and(|pin| !pin.is_empty()),
             display,
             managers: std::sync::Mutex::new(vec![first]),
         }
@@ -938,14 +942,25 @@ impl Trackpads {
             );
             return;
         }
-        let manager = self.manager_for(&event.devnode).unwrap_or_else(|| {
-            let new = spawn_manager(&self.cfg, &self.display);
-            self.managers
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(std::sync::Arc::clone(&new));
-            new
-        });
+        let manager = match self.manager_for(&event.devnode) {
+            Some(manager) => manager,
+            None if self.pinned => {
+                log::warn!(
+                    "pump: {} stays native: {} is set, so only one trackpad is served",
+                    event.devnode,
+                    crate::evdev::EVDEV_ENV
+                );
+                return;
+            }
+            None => {
+                let new = spawn_manager(&self.cfg, &self.display);
+                self.managers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(std::sync::Arc::clone(&new));
+                new
+            }
+        };
         manager.attach(event);
     }
 
@@ -954,6 +969,7 @@ impl Trackpads {
             Some(manager) => manager.needs_attach(devnode),
             None => {
                 self.cfg.enhanced_clicks
+                    && !self.pinned
                     && touch_interface_eligible(discovery::interface_number_for_node(devnode))
             }
         }
@@ -2000,7 +2016,7 @@ impl ResumeWatch {
                 // (add/remove/attach only); a dead BT session still recovers
                 // via the attachment retry below, whose init_bluetooth
                 // already re-sends before its Ready. An absent node records
-                // Detached, mirroring the USB arm. Emits nothing here, so a
+                // Detached, mirroring the USB arm. Emits no Ready here, so a
                 // periodic re-send never churns a live grab (`ready_sent`
                 // is deliberately untouched).
                 if !verify_hardware {
@@ -2097,7 +2113,15 @@ impl ResumeWatch {
         // an attached proxy session. At most one Ready per node
         // per scheduled pass, including init/re-init emits. Healthy owners and
         // siblings produce no additional hub traffic; gate-off never retries.
-        next.retain(|s| !detached.contains(&s.dev.devnode));
+        next.retain(|s| {
+            let gone = detached.contains(&s.dev.devnode);
+            if gone {
+                // The next scan no longer knows the node, so only this frees
+                // its manager.
+                ready_hub.emit(&init::detached(&s.dev.devnode, s.dev.transport));
+            }
+            !gone
+        });
         for state in &next {
             if cfg.enhanced_clicks
                 && state.initialized
@@ -3523,9 +3547,9 @@ mod tests {
         let actions = watch.tick_with_hardware(&cfg, &hub, vec![dev.clone()], &health, &hardware);
         assert_eq!(actions, vec![TickAction::Detached(dev.devnode.clone())]);
         assert_eq!(hardware.bt_reinits.get(), 1);
-        // Mid-pass detach drops the snapshot without hub traffic (same as
-        // the USB arm); the hub Detached belongs to the scan-remove path.
-        assert!(seen.lock().unwrap().is_empty());
+        // The later scans have forgotten the node, so its session must end now.
+        let events = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(events, [init::detached(&dev.devnode, dev.transport)]);
         // Re-enumerated under the same name: full init + Ready, no repeat
         // Detached.
         hardware.bt_detached.set(false);
@@ -3772,6 +3796,23 @@ mod tests {
         assert!(session.needs_attach("/dev/hidraw92"));
         assert!(session.needs_attach("/dev/hidraw91"), "claimed but dead");
         assert_eq!(session.trackpads.all().len(), 1, "asking creates nothing");
+    }
+
+    #[test]
+    fn a_pinned_input_node_serves_one_trackpad() {
+        let cfg = Config {
+            enhanced_clicks: true,
+            ..Config::default()
+        };
+        let trackpads = Trackpads {
+            pinned: true,
+            ..Trackpads::new(&cfg)
+        };
+        assert!(trackpads.needs_attach("/dev/hidraw91"));
+        claim(&trackpads.all()[0], "/dev/hidraw91");
+        assert!(!trackpads.needs_attach("/dev/hidraw92"));
+        trackpads.attach(&init::usb_ready("/dev/hidraw92"));
+        assert_eq!(trackpads.all().len(), 1);
     }
 
     #[test]
@@ -4146,6 +4187,7 @@ mod tests {
             .with_control(control);
         let session = DaemonSession {
             trackpads: Arc::new(Trackpads {
+                pinned: false,
                 cfg,
                 display: Default::default(),
                 managers: Mutex::new(vec![Arc::new(manager)]),
