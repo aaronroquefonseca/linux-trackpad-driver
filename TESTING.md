@@ -404,6 +404,9 @@ USB mouse if you own one. Run with a separate config that sets
 | MacBook: hold a finger just above the pad while clicking with two | right click, as with two fingers |
 | clickpad without pressure clicks: `click_3 = "right"`, click with three fingers | right click |
 | L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure; on a clickpad no second click from the switch |
+| L2s: click lightly, firmly, with two fingers, and hold | one buzz on press and a softer one on release, together with the click, never two |
+| L2s: `haptic_strength = 0`, then 40 | no buzz; a weaker one |
+| L2s: Ctrl+C; suspend and resume | the pad buzzes by itself again; still one buzz per click |
 | Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |
 | suspend and resume | touchpad works; `touchpad: serving` again if the node was replaced |
 

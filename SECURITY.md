@@ -64,7 +64,8 @@ ambiguous. The grab ends on every read or output error, on shutdown, and in the
 kernel when the process dies. If the input thread hangs while handling
 input, the daemon loop releases the grab itself and exits. Killing the process
 gave the native touchpad back on one laptop; the other cases are tested with
-fakes only.
+fakes only. On a pad whose haptics it controls, it also opens the pad's hidraw
+node to switch the pad's own click feedback off and on.
 
 ## Privileges and attack surface
 

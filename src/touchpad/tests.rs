@@ -53,7 +53,7 @@ impl Rig {
         let info = pad_info(device);
         let (mut pad, _) = EvdevPad::new(node.clone(), &info, &cfg.touchpad).unwrap();
         pad.set_click_actions(click_actions(&cfg));
-        let cfg = pad_config(&cfg, pad.force_active());
+        let cfg = pad_config(&cfg, pad.force_active(), false);
         let grab = PadGrab {
             io: node.clone(),
             grabbed: AtomicBool::new(false),
@@ -475,6 +475,21 @@ fn l1_clicks_forces_and_slides_at_the_users_pressures() {
 }
 
 #[test]
+fn haptics_follow_the_touchpad_strength() {
+    let mut cfg = Config::default();
+    cfg.haptics.haptic = 200;
+    cfg.haptics.force_haptic = Some(200);
+    cfg.haptics.single_release_haptic = false;
+    cfg.touchpad.haptic_strength = 40;
+    for (driven, strength) in [(true, 40), (false, 0)] {
+        let applied = pad_config(&cfg, true, driven);
+        assert_eq!(applied.haptics.haptic, strength);
+        assert_eq!(applied.effective_force_haptic(), strength);
+        assert!(!applied.haptics.single_release_haptic);
+    }
+}
+
+#[test]
 fn a_touch_that_becomes_a_palm_does_not_click() {
     let settings = "[touchpad]\npress_pressure = 300\nrelease_pressure = 200";
     for (tool, clicks) in [(0, 1), (2, 0)] {
@@ -619,6 +634,23 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     cfg.touchpad.release_pressure = 200;
     let pressure = report(Some(&cfg), &class).text;
     assert!(pressure.contains("sensitivity"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut haptic = Config::default();
+    haptic.touchpad.device = "auto".to_string();
+    haptic.haptics.single_release_haptic = false;
+    let class = sysfs(dir.path(), &[haptic_device()]);
+    let text = report(Some(&haptic), &class).text;
+    assert!(
+        text.contains("tier L2s") && !text.contains("inactive"),
+        "{text}"
+    );
+    haptic.haptics.haptic = 9;
+    let text = report(Some(&haptic), &class).text;
+    assert!(
+        text.contains("[haptics] except single_release_haptic"),
+        "{text}"
+    );
 
     let mut four = l1_device();
     four.keys.retain(|&key| key != BTN_TOOL_QUINTTAP);

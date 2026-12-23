@@ -7,6 +7,7 @@ fn config(press: u32, release: u32, force: u32) -> TouchpadConfig {
         press_pressure: press,
         release_pressure: release,
         force_pressure: force,
+        ..TouchpadConfig::default()
     }
 }
 
@@ -194,6 +195,30 @@ fn virtual_twin_repeats_the_pad_and_shows_buttons_only_with_pressure_clicks() {
     assert!(pad.pressure_active() && !pad.force_active());
     assert_eq!(mirror.props, [INPUT_PROP_POINTER]);
     assert!(mirror.keys.contains(&BTN_RIGHT) && mirror.keys.contains(&BTN_MIDDLE));
+}
+
+#[test]
+fn only_pads_with_host_haptics_have_a_default_click_force() {
+    let mut no_property = haptic_device();
+    no_property.props.pop();
+    let mut no_effect = haptic_device();
+    no_effect.haptic = false;
+    let press_and_release = Some((260, 210));
+    for (device, per_gram, cfg, expected) in [
+        (haptic_device(), 2, config(0, 0, 0), press_and_release),
+        (haptic_device(), 2, config(300, 200, 0), Some((300, 200))),
+        // No unit, or a click above the 1023 the pad can report.
+        (haptic_device(), 0, config(0, 0, 0), None),
+        (haptic_device(), 8, config(0, 0, 0), None),
+        (no_property, 2, config(0, 0, 0), None),
+        (no_effect, 2, config(0, 0, 0), None),
+    ] {
+        let mut node = Node::new();
+        node.per_gram = per_gram;
+        let (pad, _) = open(&node, &device, &cfg);
+        let limits = pad.thresholds.map(|t| (t.press, t.release));
+        assert_eq!(limits, expected, "{per_gram} per gram, {cfg:?}");
+    }
 }
 
 #[test]

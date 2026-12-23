@@ -10,11 +10,12 @@
 //! |------|---------------|------------|
 //! | L0 | none | motion, physical click and its actions, slides, five-finger gestures, pointer speed, finger-count remapping |
 //! | L1 | `ABS_MT_PRESSURE` | L0 plus pressure and force clicks once the user sets thresholds |
+//! | L2s | `ABS_MT_PRESSURE` in grams | L1 plus haptics; clicks have a default force |
 //!
 //! Pressure is in the pad's own units and its range differs per pad, so
-//! thresholds come only from `[touchpad]`, never from the Apple defaults.
-//! Pads with haptics keep driving those themselves; host-driven ones (L2s) are
-//! not implemented.
+//! thresholds come only from `[touchpad]`, never from the Apple defaults. The
+//! exception are pads whose haptics the computer drives (L2s, see
+//! [`crate::haptic_pad`]): they measure real force, so they have a default.
 
 use std::collections::VecDeque;
 use std::io;
@@ -27,6 +28,7 @@ use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFram
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::TouchpadConfig;
 use crate::discovery::{self, BUS_USB, VID_APPLE_USB};
+use crate::haptic_pad::{FF_HAPTIC, PRESS_GRAMS, RELEASE_GRAMS};
 use crate::proxy::{
     PadMirror, ABS_MT_ORIENTATION, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_PRESSURE,
     ABS_MT_SLOT, ABS_MT_TOUCH_MAJOR, ABS_MT_TOUCH_MINOR, ABS_MT_TRACKING_ID, ABS_X, ABS_Y,
@@ -46,7 +48,7 @@ const INPUT_PROP_DIRECT: u16 = 1;
 const INPUT_PROP_BUTTONPAD: u16 = 2;
 const INPUT_PROP_SEMI_MT: u16 = 3;
 const INPUT_PROP_TOPBUTTONPAD: u16 = 4;
-const INPUT_PROP_PRESSUREPAD: u16 = 7;
+pub(crate) const INPUT_PROP_PRESSUREPAD: u16 = 7;
 
 /// `TouchFrame::clicks` bits of a non-Apple pad.
 pub const BUTTON_LEFT: u8 = 1;
@@ -94,6 +96,8 @@ pub struct PadInfo {
     pub kernel_lifts_late: bool,
     /// Apple's trackpad in a MacBook.
     pub is_macbook: bool,
+    /// The kernel lets us play the click feedback.
+    pub host_haptics: bool,
     /// Why this driver cannot serve the pad.
     pub unsupported: Option<String>,
     keys: Bitmap,
@@ -211,11 +215,16 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
     } else {
         None
     };
+    let has_pressure = abs.has(ABS_MT_PRESSURE);
+    let force_feedback = Bitmap::read(&device.join("capabilities/ff"));
     Some(PadInfo {
         event: event.to_string(),
         name,
         id,
-        has_pressure: abs.has(ABS_MT_PRESSURE),
+        has_pressure,
+        host_haptics: has_pressure
+            && props.has(INPUT_PROP_PRESSUREPAD)
+            && force_feedback.is_some_and(|ff| ff.has(FF_HAPTIC)),
         kernel_lifts_late: std::fs::read_link(device.join("device/driver"))
             .is_ok_and(|driver| driver.ends_with("hid-multitouch")),
         is_macbook,
@@ -403,30 +412,44 @@ const PRESSED_CODE: u8 = 125;
 const HELD_CODE: u8 = 75;
 
 impl Thresholds {
-    /// The thresholds the user set, or `None` when they are off or outside
-    /// the pad's range.
-    fn from_config(cfg: &TouchpadConfig, pressure: Option<libc::input_absinfo>) -> Option<Self> {
-        if cfg.press_pressure == 0 {
+    /// The thresholds the user set, or else the default force if clicks are
+    /// ours to give (`host_haptics`). `None` when they are off or outside the
+    /// pad's range.
+    fn from_config(
+        cfg: &TouchpadConfig,
+        pressure: Option<libc::input_absinfo>,
+        host_haptics: bool,
+    ) -> Option<Self> {
+        let (mut press, mut release) = (cfg.press_pressure, cfg.release_pressure);
+        if press == 0 && !host_haptics {
             return None;
         }
         let Some(range) = pressure else {
             log::warn!("touchpad: it has no pressure axis; press_pressure is inactive");
             return None;
         };
-        let highest = cfg.press_pressure.max(cfg.force_pressure);
+        if press == 0 {
+            let Some(per_gram) = u32::try_from(range.resolution).ok().filter(|&r| r > 0) else {
+                log::warn!("touchpad: it does not report the unit of its pressure; set press_pressure and release_pressure");
+                return None;
+            };
+            press = per_gram.saturating_mul(PRESS_GRAMS);
+            release = per_gram.saturating_mul(RELEASE_GRAMS);
+        }
+        let highest = press.max(cfg.force_pressure);
         if i64::from(highest) > i64::from(range.maximum)
-            || i64::from(cfg.release_pressure) < i64::from(range.minimum)
+            || i64::from(release) < i64::from(range.minimum)
         {
             log::warn!(
-                "touchpad: [touchpad] pressures are outside this pad's range {}..={}; pressure clicks are inactive and the physical click works",
+                "touchpad: the click pressures {release}..{highest} are outside this pad's range {}..={}; pressure clicks are inactive and the physical click works",
                 range.minimum,
                 range.maximum
             );
             return None;
         }
         Some(Self {
-            press: cfg.press_pressure as i32,
-            release: cfg.release_pressure as i32,
+            press: press as i32,
+            release: release as i32,
             force: (cfg.force_pressure > 0).then_some(cfg.force_pressure as i32),
         })
     }
@@ -517,7 +540,7 @@ impl<I: PadIo> EvdevPad<I> {
             .has_pressure
             .then(|| axis(ABS_MT_PRESSURE))
             .transpose()?;
-        let thresholds = Thresholds::from_config(cfg, pressure);
+        let thresholds = Thresholds::from_config(cfg, pressure, info.host_haptics);
 
         let mut axes = vec![
             (ABS_X, x.minimum, x.maximum, x.resolution),
