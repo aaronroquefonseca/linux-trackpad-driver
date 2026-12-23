@@ -557,3 +557,42 @@ fn teardown_mid_gesture_leaves_nothing_behind() {
         assert_eq!(key_downs(&rig.sinks.extras).len(), before + 1);
     }
 }
+
+#[test]
+fn smoothed_output_rests_while_undecided_and_resumes_without_a_jump() {
+    let mut cfg = gesture_cfg();
+    cfg.pointer.output_rate_hz = Some(330);
+    let mut rig = Rig::new(cfg);
+    let first_finger_x = |events: &[(u16, u16, i32)]| {
+        let mut slot = 0;
+        let mut xs = Vec::new();
+        for &(ty, code, value) in events {
+            match (ty, code) {
+                (EV_ABS, ABS_MT_SLOT) => slot = value,
+                (EV_ABS, ABS_MT_POSITION_X) if slot == 0 => xs.push(value),
+                _ => {}
+            }
+        }
+        xs
+    };
+    // Five fingers drag 1 mm per report: a swipe once all moved 3 mm.
+    for step in 0..=12 {
+        rig.report(100 + step * 10, hand(1.0, step as f64));
+        if step == 2 {
+            rig.idle(125);
+            let xs = first_finger_x(&wire_events(&rig.sinks.pointer));
+            assert!(xs.iter().all(|x| x == &xs[0]), "undecided: {xs:?}");
+        }
+    }
+    rig.settle();
+    let xs = first_finger_x(&wire_events(&rig.sinks.pointer));
+    let mm = POSITION_RES_X;
+    assert!(
+        xs.windows(2).all(|w| (0..mm / 2).contains(&(w[1] - w[0]))),
+        "a 3 ms tick moves about 0.3 mm: {xs:?}"
+    );
+    // Only the travel that decided it was a swipe is lost.
+    let travelled = xs[xs.len() - 1] - xs[0];
+    assert!((8 * mm..=10 * mm).contains(&travelled), "{travelled}");
+    assert_eq!(rig.fired(), [0, 0, 0]);
+}
