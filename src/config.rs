@@ -39,6 +39,8 @@ pub const MAX_BYTE_VALUE: u16 = 255;
 /// Bounds for pointer speed percent (`100` = 1:1).
 pub const MIN_SPEED: u32 = 1;
 pub const MAX_SPEED: u32 = 1000;
+const MIN_OUTPUT_RATE_HZ: u32 = 60;
+pub const MAX_OUTPUT_RATE_HZ: u32 = 500;
 
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
@@ -113,6 +115,10 @@ pub struct PointerConfig {
     /// Software delta scaling in the proxy path only, applied exactly once.
     #[serde(default = "default_speed")]
     pub speed: u32,
+    /// Touch motion output rate in Hz. `0` disables interpolation; `None`
+    /// (`"auto"`) follows the fastest monitor. Default auto.
+    #[serde(deserialize_with = "auto_or_hz")]
+    pub output_rate_hz: Option<u32>,
 }
 
 /// Press thresholds + standard-level finger maps. Requires `enhanced_clicks`.
@@ -224,6 +230,22 @@ pub struct SlideConfig {
     pub slide_5: ActionBinding,
 }
 
+/// `"auto"` (`None`) or a rate in Hz.
+fn auto_or_hz<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<u32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "expected \"auto\" or a whole number of Hz")]
+    enum Rate {
+        Hz(u32),
+        Name(String),
+    }
+    match Rate::deserialize(value)? {
+        Rate::Hz(hz) => Ok(Some(hz)),
+        Rate::Name(name) if name == "auto" => Ok(None),
+        Rate::Name(name) => Err(serde::de::Error::custom(format!(
+            "invalid output_rate_hz \"{name}\" (want \"auto\" or a whole number of Hz)"
+        ))),
+    }
+}
 fn default_log_level() -> String {
     "info".to_string()
 }
@@ -282,6 +304,7 @@ impl Default for PointerConfig {
     fn default() -> Self {
         Self {
             speed: default_speed(),
+            output_rate_hz: None,
         }
     }
 }
@@ -653,6 +676,11 @@ impl Config {
                 self.pointer.speed
             );
         }
+        let output_rate = self.pointer.output_rate_hz.unwrap_or(0);
+        anyhow::ensure!(
+            output_rate == 0 || (MIN_OUTPUT_RATE_HZ..=MAX_OUTPUT_RATE_HZ).contains(&output_rate),
+            "invalid [pointer] output_rate_hz {output_rate} (want \"auto\", 0 or {MIN_OUTPUT_RATE_HZ}..={MAX_OUTPUT_RATE_HZ} Hz)"
+        );
         for (key, value) in [
             ("[click] click_1", &self.click.click_1),
             ("[click] click_2", &self.click.click_2),
@@ -1216,6 +1244,42 @@ mod tests {
             let mut c = Config::default();
             c.pointer.speed = v;
             assert!(c.validate().is_ok(), "speed {v} must be accepted");
+        }
+    }
+
+    #[test]
+    fn pointer_output_rate_defaults_to_auto_and_is_independent_of_usb_polling() {
+        for rate in [0, 60, 240, 500] {
+            let config: Config = toml::from_str(&format!(
+                "schema_version = 1\n[device]\npolling_rate = 16\n[pointer]\noutput_rate_hz = {rate}"
+            ))
+            .unwrap();
+            config.validate().unwrap();
+            assert_eq!(config.pointer.output_rate_hz, Some(rate));
+            assert_eq!(config.device.polling_rate, 16);
+        }
+        for rate in [1, 59, 501] {
+            let mut config = Config::default();
+            config.pointer.output_rate_hz = Some(rate);
+            assert!(config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("output_rate_hz"));
+        }
+        for auto in ["speed = 120", "output_rate_hz = \"auto\""] {
+            let config: Config =
+                toml::from_str(&format!("schema_version = 1\n[pointer]\n{auto}")).unwrap();
+            config.validate().unwrap();
+            assert_eq!(config.pointer.output_rate_hz, None, "{auto}");
+        }
+        for bad in ["\"fast\"", "-1", "true"] {
+            let error = toml::from_str::<Config>(&format!(
+                "schema_version = 1\n[pointer]\noutput_rate_hz = {bad}"
+            ))
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("\"auto\" or a whole number"), "{error}");
         }
     }
 

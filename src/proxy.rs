@@ -121,8 +121,10 @@ use crate::config::Config;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
 
 mod haptic;
+mod resample;
 mod uinput;
 pub use haptic::*;
+use resample::{auto_rate_hz, MotionResampler, Positions, ReportRate};
 pub use uinput::*;
 
 // ---- evdev/uinput constants (linux/input-event-codes.h) ----
@@ -307,6 +309,12 @@ pub struct ClickProxy<G, U, H, S> {
     held_force: Vec<(u16, u16)>,
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
+    motion: Option<MotionResampler>,
+    /// Measured trackpad rate and the display rate, for the automatic
+    /// output rate; `auto_rate` is the last one chosen (for logging).
+    report_rate: ReportRate,
+    display: std::sync::Arc<crate::display::DisplayRate>,
+    auto_rate: Option<u32>,
     /// Last frame's spoofed count and touching real-id mask (`None` = real
     /// contacts emitted).
     spoof_key: Option<(u8, u16)>,
@@ -411,6 +419,10 @@ where
             held_force: Vec::new(),
             held_slide: Vec::new(),
             last_pos: HashMap::new(),
+            motion: None,
+            report_rate: ReportRate::default(),
+            display: Default::default(),
+            auto_rate: None,
             spoof_key: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
@@ -422,6 +434,11 @@ where
             pending_force: None,
             pending_buttons: None,
         }
+    }
+
+    /// Share the display rate the daemon loop keeps up to date.
+    pub fn set_display(&mut self, display: std::sync::Arc<crate::display::DisplayRate>) {
+        self.display = display;
     }
 
     pub fn is_attached(&self) -> bool {
@@ -455,8 +472,7 @@ where
     /// Earliest idle instant needing pump work. `None` means idle polls do
     /// nothing: no latch can release and no staged key-down is due, so the
     /// pump blocks until input/control instead of polling. Covers the 30 ms
-    /// release hold, every `pending_buttons` stagger deadline, and both
-    /// cut stages (`released_at + 5 ms`, then `mods_at + stagger`).
+    /// release hold, staged buttons, cut stages, and pending motion ticks.
     pub fn next_deadline(&self) -> Option<std::time::Instant> {
         if !self.settings.enhanced || !self.attached || self.passthrough {
             return None;
@@ -468,6 +484,7 @@ where
             }
         };
         consider(self.machine.next_release_deadline());
+        consider(self.motion.as_ref().and_then(MotionResampler::deadline));
         if let Some(pending) = &self.pending_buttons {
             for key in &pending.keys {
                 consider(Some(key.deadline));
@@ -688,6 +705,9 @@ where
         self.pending_force = None;
         self.pending_buttons = None;
         self.last_pos.clear();
+        self.motion = None;
+        // The next connection may report at another rate.
+        self.report_rate = ReportRate::default();
         self.contact_slots.fill(None);
         self.spoof_key = None;
         self.max_slot = 0;
@@ -783,6 +803,7 @@ where
                 let was_first = self.machine.active().is_some();
                 let was_force = self.machine.force_active().is_some();
                 let released = self.machine.advance_releases_at(now);
+                let motion_emitted = self.emit_motion_tick(now)?;
                 if released || self.pending_force.is_some() || self.pending_buttons.is_some() {
                     // Releases must win ties with staged key-down deadlines.
                     self.finish_pressure_releases(
@@ -796,10 +817,11 @@ where
                     self.flush_cut_pending(pressure, now)?;
                     self.flush_pending_buttons(now)?;
                     self.emit_btn_left()?;
-                    self.uinput.sync()?;
-                    return Ok((None, PumpActivity::Deadline));
+                } else if !motion_emitted {
+                    return Ok((None, PumpActivity::Idle));
                 }
-                return Ok((None, PumpActivity::Idle));
+                self.uinput.sync()?;
+                return Ok((None, PumpActivity::Deadline));
             }
             Err(e) => {
                 // Persistent disconnect (unplug/replug reusing the same
@@ -844,7 +866,7 @@ where
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
-        self.emit_touch_frame(&frame, cfg)?;
+        self.emit_touch_frame(&frame, cfg, now)?;
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
         // idle polls must never turn that stale latch into a late down.
@@ -1658,7 +1680,12 @@ where
     /// held → `[spoof.force]`, first held → `[spoof.click]`, otherwise
     /// `[spoof.slide]`) via [`clicks::spoof_contacts`]. All maps default
     /// to passthrough, so the frame below is the real one unless opted in.
-    fn emit_touch_frame(&mut self, frame: &TouchFrame, cfg: &Config) -> Result<()> {
+    fn emit_touch_frame(
+        &mut self,
+        frame: &TouchFrame,
+        cfg: &Config,
+        now: std::time::Instant,
+    ) -> Result<()> {
         use std::borrow::Cow;
         use std::collections::HashSet;
         let real_touching = frame
@@ -1688,6 +1715,23 @@ where
             .filter(|f| clicks::touch_present(f))
             .fold(0u16, |mask, f| mask | 1 << (f.id & 15));
         let key = spoof.map(|n| (n, real_mask));
+        let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
+        let live_before = self.contact_slots.iter().flatten().count();
+        if self.motion.is_some() {
+            let continues = key == self.spoof_key
+                && present_count == live_before
+                && self.contact_slots.iter().flatten().all(|contact| {
+                    fingers
+                        .iter()
+                        .any(|f| f.id == contact.id && clicks::touch_present(f))
+                });
+            // Close the old trajectory before a landing, liftoff, slot reuse,
+            // or spoof handoff changes what these coordinates refer to. An
+            // action edge alone does not: it acts where the cursor is shown.
+            if !continues && self.finish_motion()? {
+                self.uinput.sync()?;
+            }
+        }
         // Entering, leaving or resizing a spoof hands departing slots to
         // arriving contacts: an end+begin under a quick press reads as a tap.
         let handoff = spoof != self.spoof_key.map(|(n, _)| n);
@@ -1703,12 +1747,10 @@ where
             }
             self.spoof_key = key;
         }
-        let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
-        let live_before = self.contact_slots.iter().flatten().count();
         // An unchanged count of two or more only follows a physical landing
         // or liftoff, so main's end+begin stays (a handoff would step the
         // continued touches without a consumer motion reset).
@@ -1744,14 +1786,34 @@ where
                 }
             }
         }
+        if any_touch {
+            if live_before == 0 && cfg.pointer.output_rate_hz.is_none() {
+                self.display.request();
+            }
+            let moved = fingers.iter().any(|f| {
+                self.last_pos
+                    .get(&f.id)
+                    .is_some_and(|anchor| anchor.raw != (f.x, f.y))
+            });
+            self.report_rate.observe(now, moved);
+        }
+        let touching: Vec<(&FingerContact, (i32, i32))> = fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f))
+            .map(|f| (f, self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed)))
+            .collect();
+        // A run in progress owns the positions: ticks emit them, not reports.
+        let delayed = self.motion.is_some() && {
+            let positions = self.slot_positions(&touching);
+            self.motion
+                .as_mut()
+                .is_some_and(|motion| motion.observe(now, positions))
+        };
         // Single-touch axes follow the first touching report contact; MT
         // identity is independent of this pointer-emulation choice.
         let mut first_xy: Option<(i32, i32)> = None;
-        for f in fingers.iter().filter(|f| clicks::touch_present(f)) {
-            let existing = self
-                .contact_slots
-                .iter()
-                .position(|contact| contact.is_some_and(|contact| contact.id == f.id));
+        for &(f, (sx, sy)) in &touching {
+            let existing = self.contact_slot(f.id);
             // Prefer a previously unused slot: an end+begin in the same slot
             // and SYN can be coalesced by consumers into a continued touch.
             let free = || {
@@ -1786,12 +1848,13 @@ where
                 self.next_tracking_id = self.next_tracking_id.wrapping_add(1);
                 self.max_slot = self.max_slot.max(slot);
             }
-            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed);
-            if first_xy.is_none() {
-                first_xy = Some((sx, sy));
+            if !delayed {
+                if first_xy.is_none() {
+                    first_xy = Some((sx, sy));
+                }
+                self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, sx)?;
+                self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, sy)?;
             }
-            self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, sx)?;
-            self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, sy)?;
             self.uinput
                 .emit(EV_ABS, ABS_MT_PRESSURE, TOUCH_PRESSURE_NORM)?;
             self.uinput
@@ -1807,6 +1870,19 @@ where
         if let Some((sx, sy)) = first_xy {
             self.uinput.emit(EV_ABS, ABS_X, sx)?;
             self.uinput.emit(EV_ABS, ABS_Y, sy)?;
+        }
+        if !delayed {
+            // Everything above went out as measured: anchor a new run on it.
+            let primary = touching.first().and_then(|(f, _)| self.contact_slot(f.id));
+            self.motion = match (primary, self.output_rate_hz(cfg)) {
+                (Some(slot), hz) if hz != 0 => Some(MotionResampler::new(
+                    slot,
+                    hz,
+                    now,
+                    self.slot_positions(&touching),
+                )),
+                _ => None,
+            };
         }
         // Drop stale motion anchors: ids absent from this frame must not
         // anchor a future delta (stale-anchor jump on id reuse). Evict on
@@ -1835,7 +1911,79 @@ where
             i32::from(any_touch || ClickMachine::physical_button(frame.clicks)),
         )?;
         self.emit_tool_bits(present_count)?;
+        self.emit_motion_tick(now)?;
         Ok(())
+    }
+
+    fn emit_motion_tick(&mut self, now: std::time::Instant) -> Result<bool> {
+        let Some(motion) = &mut self.motion else {
+            return Ok(false);
+        };
+        let primary = motion.primary;
+        let moved = motion.advance(now);
+        self.emit_motion_positions(primary, moved)
+    }
+
+    fn finish_motion(&mut self) -> Result<bool> {
+        match self.motion.take() {
+            Some(motion) => self.emit_motion_positions(motion.primary, motion.finish()),
+            None => Ok(false),
+        }
+    }
+
+    /// Returns whether anything was written (the caller owes the `SYN`).
+    fn emit_motion_positions(
+        &self,
+        primary: usize,
+        moved: Vec<(usize, (i32, i32))>,
+    ) -> Result<bool> {
+        for &(slot, (x, y)) in &moved {
+            self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
+            self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, x)?;
+            self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, y)?;
+            if slot == primary {
+                self.uinput.emit(EV_ABS, ABS_X, x)?;
+                self.uinput.emit(EV_ABS, ABS_Y, y)?;
+            }
+        }
+        Ok(!moved.is_empty())
+    }
+
+    fn contact_slot(&self, id: u8) -> Option<usize> {
+        self.contact_slots
+            .iter()
+            .position(|contact| contact.is_some_and(|contact| contact.id == id))
+    }
+
+    fn slot_positions(&self, touching: &[(&FingerContact, (i32, i32))]) -> Positions {
+        let mut positions = Positions::default();
+        for &(f, position) in touching {
+            if let Some(slot) = self.contact_slot(f.id) {
+                positions[slot] = position;
+            }
+        }
+        positions
+    }
+
+    /// Output rate for a new run of motion; `0` leaves positions as reported.
+    fn output_rate_hz(&mut self, cfg: &Config) -> u32 {
+        if let Some(hz) = cfg.pointer.output_rate_hz {
+            return hz;
+        }
+        let Some((display, report)) = self.display.hz().zip(self.report_rate.hz()) else {
+            return 0;
+        };
+        let hz = auto_rate_hz(display, report);
+        if self.auto_rate.replace(hz) != Some(hz) {
+            let state = match hz {
+                0 => "off".to_string(),
+                hz => format!("{hz} Hz"),
+            };
+            log::info!(
+                "pointer: automatic output rate {state} (display {display} Hz, trackpad {report:.0} Hz)"
+            );
+        }
+        hz
     }
 
     /// `BTN_TOOL_*` classification row from the touching count (old-service
@@ -2140,6 +2288,7 @@ mod tests {
     use super::*;
 
     mod haptic;
+    mod resample;
     mod touch_slots;
     mod uinput;
     use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFrame};
@@ -2674,7 +2823,10 @@ mod tests {
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
         // Speed is a single source: the per-frame Config, not a snapshot.
         let cfg = Config {
-            pointer: crate::config::PointerConfig { speed: 200 },
+            pointer: crate::config::PointerConfig {
+                speed: 200,
+                ..Default::default()
+            },
             ..Config::default()
         };
         px.handle_frame(&cfg).unwrap();
@@ -2701,7 +2853,10 @@ mod tests {
             .collect();
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
         let cfg = Config {
-            pointer: crate::config::PointerConfig { speed },
+            pointer: crate::config::PointerConfig {
+                speed,
+                ..Default::default()
+            },
             ..Config::default()
         };
         let t0 = std::time::Instant::now();
@@ -2734,7 +2889,10 @@ mod tests {
             .collect();
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
         let cfg = Config {
-            pointer: crate::config::PointerConfig { speed },
+            pointer: crate::config::PointerConfig {
+                speed,
+                ..Default::default()
+            },
             ..Config::default()
         };
         let t0 = std::time::Instant::now();
@@ -2804,7 +2962,10 @@ mod tests {
         ];
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
         let cfg = Config {
-            pointer: crate::config::PointerConfig { speed: 200 },
+            pointer: crate::config::PointerConfig {
+                speed: 200,
+                ..Default::default()
+            },
             ..Config::default()
         };
         let t0 = std::time::Instant::now();
@@ -2842,7 +3003,10 @@ mod tests {
         ];
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
         let cfg = Config {
-            pointer: crate::config::PointerConfig { speed: 200 },
+            pointer: crate::config::PointerConfig {
+                speed: 200,
+                ..Default::default()
+            },
             ..Config::default()
         };
         let t0 = std::time::Instant::now();
@@ -7133,7 +7297,10 @@ mod tests {
                 ..Default::default()
             },
             device: crate::config::DeviceConfig { polling_rate: 110 },
-            pointer: crate::config::PointerConfig { speed: 100 },
+            pointer: crate::config::PointerConfig {
+                speed: 100,
+                ..Default::default()
+            },
             click: crate::config::ClickConfig {
                 sensitivity: 30,
                 margin: 5,

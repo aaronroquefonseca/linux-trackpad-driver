@@ -17,6 +17,7 @@ other trackpads is planned.
 - Touch-without-press actions (slide mode).
 - Finger-count remapping for gesture support.
 - Adjustable pointer speed.
+- Smoother pointer, scroll and gesture motion on high-refresh monitors.
 - Automatic reconnection and suspend/resume handling.
 - Fully userspace: no custom kernel modules, no DKMS.
 

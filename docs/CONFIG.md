@@ -48,6 +48,7 @@ restart (live reload planned).
 | `device.polling_rate` | integer (Hz) | `1..=110` syntax, `16..=110` usable for USB | `110` | always | Requested Apple USB polling rate. Syntax accepts `1..=110`; values `> 110` rejected. `< 16` passes syntax but fails USB init and doctor via one shared gate (`init::check_usb_polling_usable` — doctor via `init::validate_config_for_usb`, startup via `daemon::validate_polling_rate` / `init::resolve_polling`); runtime `-p` overrides above 110 are clamped. No BT rate equivalent (BT ignores the rate). |
 | `pointer` | table | — | — | `enhanced_clicks` | Pointer tuning. |
 | `pointer.speed` | integer (percent) | `1..=1000` | `100` | `enhanced_clicks` | Pointer speed percent (`100` = 1:1). Software delta scaling in the proxy path only, applied exactly once. |
+| `pointer.output_rate_hz` | `"auto"` or integer (Hz) | `"auto"`, `0` or `60..=500` | `"auto"` | `enhanced_clicks` | Target cadence for interpolated touch positions on USB or Bluetooth. `"auto"` follows the fastest monitor (see [Pointer output cadence](#pointer-output-cadence)). `0` emits positions directly from physical reports. |
 | `click` | table | — | — | `enhanced_clicks` | Press thresholds + standard maps. |
 | `click.sensitivity` | integer | `1..=255` | `30` | `enhanced_clicks` | Press pressure threshold (Apple nominal `0..=253`). **Lower = more sensitive.** Firmer alt `64`. Touch presence itself is separate (device flag OR pressure `> 10`). |
 | `click.margin` | integer | `0..=255` | `5` | `enhanced_clicks` | Release hysteresis: release at `sensitivity - margin`, saturating at 0. |
@@ -99,6 +100,48 @@ For a silent five-finger window drag, use `slide_5 = "super+left"` under
 - Symptom of gate-off: custom `[click]` `click_2 = "ctrl+c"` does nothing, no
   haptic fires, pointer still moves fine. Fix: set `enhanced_clicks = true` and
   **restart**.
+
+## Pointer output cadence
+
+A monitor that refreshes faster than the trackpad reports shows some frames
+without new motion. `[pointer].output_rate_hz` fills in positions between
+reports, for the pointer, scrolling and gestures:
+
+- `"auto"` (default): when the fastest active monitor refreshes faster than the
+  trackpad reports, output runs at twice that refresh rate, up to 500 Hz.
+  Otherwise positions pass through with no added delay. The driver cannot lock
+  output to the monitor's frames; doubling the rate keeps each frame's position
+  recent. The trackpad's rate is measured while a finger moves, so the first
+  touch after connecting starts without interpolation. The monitor's rate is
+  read again when a touch starts, at most every 5 seconds, and applies from a
+  following touch, so monitor changes need no restart. If it cannot be read,
+  interpolation stays off.
+- `0`: always off.
+- `60..=500`: always this rate.
+
+`[device].polling_rate` is separate and continues to request the physical USB
+report rate. The log shows the rate `"auto"` picks (`automatic output rate`).
+
+The proxy scales each measured position with `pointer.speed`, then interpolates
+between those positions. The delay is the longest of the last eight usable
+host-arrival intervals, so the proxy can interpolate between known samples. It
+shrinks gradually after a late report. It skips missed ticks and stops
+scheduling once the last motion has been emitted. The curve reaches every
+measured segment endpoint and uses linear interpolation on starts, stops, or
+reversals along an axis. A sample gap over 75 ms starts a fresh trajectory.
+Bluetooth reports arriving in a burst can have closer host timestamps than
+their hardware sample times.
+
+All touches, including remapped finger counts, share one clock and move
+together. When a finger lands or lifts, every touch first reaches its last
+measured position. A click acts where the cursor is shown. Pressure actions and
+haptics still use the physical reports and existing action timers. The
+compositor still handles pointer acceleration, tap recognition, scrolling, and
+gestures on the virtual touchpad. Actual event spacing depends on OS scheduling
+and coordinate changes.
+
+Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
+[amt-raw technical notes](https://github.com/Infinality/amt-raw/blob/main/docs/TECHNICAL.md#preferred-pointer-resampling-delayed-interpolation)
 
 ## Evdev override (`LTD_EVDEV_NODE`)
 
@@ -164,6 +207,7 @@ enhanced_clicks = true
 polling_rate = 110
 [pointer]
 speed = 100
+output_rate_hz = "auto"
 [click]
 sensitivity = 30
 margin = 5
