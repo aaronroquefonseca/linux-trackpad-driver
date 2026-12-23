@@ -57,6 +57,13 @@ trackpad restores the kernel interfaces in that case. The Bluetooth path
 remains experimental and is not yet hardware-verified with this rewrite
 (issue #42).
 
+With `[touchpad] device` set (off by default), the daemon also grabs one
+built-in, non-Apple touchpad (`src/touchpad.rs`). It never picks a touchscreen,
+tablet, virtual device or USB/Bluetooth pad, and takes none when the setting is
+ambiguous. The grab ends on every read or output error, on shutdown, and in the
+kernel when the process dies. If the input thread hangs, the daemon loop
+releases the grab itself and exits. This has not been hardware-verified yet.
+
 ## Privileges and attack surface
 
 The shipped systemd units run as root (no `User=` directive) to access HID
@@ -86,6 +93,8 @@ pinned by `tests/packaging.rs`:
   only families used in `src`: `AF_UNIX` lock socket, `AF_NETLINK` hotplug
   monitor — no `AF_INET`/`AF_PACKET` anywhere); `AF_UNIX` only on the
   reconnect/resume one-shots, which never open the netlink monitor.
+- `[touchpad]` needs no sandbox or udev change: it uses the same evdev, uinput
+  and sysfs access as the Apple path.
 - No new config surface was added: the privileged path still reads only the
   single system config (`LTD_CONFIG`, default
   `/etc/linux-trackpad-driver/config.toml`). Arbitrary per-user

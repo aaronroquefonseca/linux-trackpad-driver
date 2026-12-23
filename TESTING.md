@@ -384,6 +384,24 @@ sudo ltd resume 2>&1 | tee /tmp/ltd-resume.log
 | unknown node | `sudo ltd reconnect /dev/hidraw999 -f` | `not a recognized trackpad` error, nothing sent to hardware |
 | below-floor rate | `sudo ltd reconnect /dev/hidrawN -f -p 5` | rejected (`below device floor ~16 Hz`), init untouched |
 
+## 6b. Built-in touchpad (`[touchpad]`, non-Apple laptop)
+
+Have a second way in first: an SSH session or a TTY login (Ctrl+Alt+F3), and a
+USB mouse if you own one. Run with a separate config that sets
+`[touchpad] device = "auto"` and `log_level = "info"`.
+
+| Check | Expected |
+|---|---|
+| `ltd doctor -c <config>` | names the pad and its tier; lists inactive settings |
+| start while a finger rests on the pad | taken over only after it lifts (`touchpad: serving`) |
+| move, scroll, tap, physical click, two-finger click | same as before the driver |
+| `[pointer] speed = 200` | pointer twice as fast, scrolling too |
+| `[spoof.slide] 3 = 4` | three fingers trigger the four-finger gesture |
+| type while touching the pad; close the lid; tablet mode | same as before the driver |
+| L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure, no second click from the switch |
+| Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |
+| suspend and resume | touchpad works; `touchpad: serving` again if the node was replaced |
+
 ## 7. What-good-looks-like (log excerpts)
 
 Healthy USB `run` (debug):

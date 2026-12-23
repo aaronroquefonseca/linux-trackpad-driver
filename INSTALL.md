@@ -250,3 +250,5 @@ Normally unset — the daemon resolves everything itself:
   dir (default `/sys/class/hidraw`) for hermetic runs. Tests set this to an
   empty temp dir so `ltd reconnect` / `ltd resume` subprocesses never
   discover host hardware; child processes inherit it via env.
+- `LTD_INPUT_SYSFS=/path/to/class/input`: the same for the input class dir
+  that `[touchpad]` and `ltd doctor` search for touchpads.
