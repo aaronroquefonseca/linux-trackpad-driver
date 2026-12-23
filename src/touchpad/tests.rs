@@ -486,6 +486,21 @@ fn a_touch_that_becomes_a_palm_does_not_click() {
 }
 
 #[test]
+fn a_touch_that_becomes_a_palm_does_not_start_a_slide() {
+    let settings =
+        "[touchpad]\npress_pressure = 300\nrelease_pressure = 200\n[slide]\nslide_1 = \"left\"";
+    for (tool, pressure, slides) in [(0, 100, 1), (2, 250, 0)] {
+        let mut rig = Rig::new(&l1_device(), settings);
+        let mut touch = fingers(1);
+        touch.push(abs(ABS_MT_PRESSURE, 250));
+        let mut wire = rig.frame(&touch);
+        wire.extend(rig.frame(&[abs(ABS_MT_TOOL_TYPE, tool), abs(ABS_MT_PRESSURE, pressure)]));
+        wire.extend(rig.step());
+        assert_eq!(values(&wire, BTN_LEFT).len(), slides, "tool {tool}");
+    }
+}
+
+#[test]
 fn l1_without_thresholds_uses_the_physical_click() {
     let mut rig = Rig::new(&l1_device(), "[click]\nsensitivity = 5");
     let mut press = fingers(1);

@@ -91,7 +91,7 @@ restart (live reload planned).
 | `spoof.slide` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while sliding. Omitted = real. |
 | `spoof.click` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count under a standard press. Omitted = real. |
 | `spoof.force` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while the force level holds. Omitted = real. |
-| `touchpad` | table | — | — | `enhanced_clicks` | Opt-in for a laptop's own, non-Apple touchpad. No effect on Apple trackpads. |
+| `touchpad` | table | — | — | `enhanced_clicks` | Opt-in for a laptop's own touchpad. No effect on Magic Trackpads. |
 | `touchpad.device` | string | `""`, `"auto"` or a device name | `""` | `enhanced_clicks` | `""` = off. `"auto"` = the only supported touchpad; with several, none is used. Otherwise the exact name `ltd doctor` prints. |
 | `touchpad.press_pressure` | integer | `0`, or the pad's own range | `0` | `touchpad.device` | Pressure that counts as a click, in the pad's units. `0` = off: the physical click is used. |
 | `touchpad.release_pressure` | integer | `1` to below `press_pressure` | `0` | `touchpad.press_pressure` | A click ends at or below this pressure. |
@@ -229,7 +229,8 @@ IDs, size and properties as the real one.
 
 **Size.** Distances such as `pinch_distance_mm` are real millimeters: the
 kernel reports how many units of each axis make one millimeter. A pad that does
-not report it is taken to be 69 x 50 mm, as libinput does, and the log says so.
+not report it is taken to be 69 x 50 mm, as libinput does, and the log says so;
+for MacBook trackpads the driver knows the scale.
 If pinches need too much or too little travel on such a pad, change
 `pinch_distance_mm`. A physical click during a five-finger touch cancels the
 gesture.
@@ -242,6 +243,11 @@ own finger counts. Pads with separate buttons pass those on unchanged.
 **Pads that buzz by themselves**, as in many recent laptops, work like any pad
 you press down. The pad decides when it clicks and how that feels, so leave
 `press_pressure = 0`, or the click and the buzz come at different pressures.
+
+**MacBook trackpads** work like any other built-in touchpad: Intel models (USB
+and SPI) and Apple silicon with the Asahi kernel. None has been tested on real
+hardware yet. Those with a haptic engine click and buzz by themselves; the
+driver does not control that. Most Intel models report no pressure (L0).
 
 **Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
 another 0 to 1023, and most report how much finger touches the pad, not force.
@@ -269,8 +275,8 @@ click works. For a few pads libinput has a quirk that ignores a right button
 applies to the virtual touchpad, so `right` and `middle` from pressure do
 nothing there. Leave `press_pressure = 0` on those.
 
-**Not supported:** USB and Bluetooth touchpads, Apple's built-in trackpads,
-driver-controlled haptics (tier L2s), and pads that do not track each finger
+**Not supported:** external USB and Bluetooth touchpads, driver-controlled
+haptics (tier L2s), and pads that do not track each finger
 (semi-mt, single-touch, or fewer slots than the fingers they count).
 Touchscreens, tablets and virtual devices are never considered.
 

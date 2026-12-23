@@ -37,6 +37,12 @@ fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
     for (what, device, expected) in [
         ("L0", l0_device(), Some(None)),
         ("L1", l1_device(), Some(None)),
+        ("Intel MacBook", macbook_device(), Some(None)),
+        (
+            "Apple silicon MacBook",
+            with(&|d| d.id = [0x1c, 0x05ac, 0x0341, 1]),
+            Some(None),
+        ),
         // Not touchpads at all.
         (
             "touchscreen",
@@ -60,9 +66,9 @@ fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
         ),
         // Touchpads this driver leaves alone.
         (
-            "Apple built-in",
-            with(&|d| d.id = [0x1c, 0x05ac, 0x0341, 1]),
-            Some(Some("Apple built-in")),
+            "Magic Trackpad 1",
+            with(&|d| d.id = [0x05, 0x05ac, 0x030e, 1]),
+            Some(Some("bus 0x05")),
         ),
         ("USB", with(&|d| d.id[0] = 0x03), Some(Some("bus 0x03"))),
         (
@@ -108,11 +114,57 @@ fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
 
 #[test]
 fn opening_refuses_pads_that_do_not_track_every_finger() {
-    for (slots, fits) in [(1, false), (2, false), (5, true), (15, true), (16, false)] {
+    for (slots, fits) in [(1, false), (2, false), (5, true), (16, true)] {
         let mut node = Node::new();
         node.slot_count = slots;
         let result = EvdevPad::new(node, &pad_info(&l0_device()), &config(0, 0, 0));
         assert_eq!(result.is_ok(), fits, "{slots} slots");
+    }
+}
+
+#[test]
+fn macbook_trackpads_are_known_and_their_size_too() {
+    let mut spi = macbook_device();
+    spi.name = "Apple SPI Touchpad";
+    spi.id = [0x1c, 0x06cb, 0x0274, 0];
+    let mut other = spi.clone();
+    other.name = "SYNA8007:00 06CB:CD8C Touchpad";
+    for (device, resolution, units_per_mm) in [
+        (macbook_device(), 0, 95),
+        (macbook_device(), 40, 40),
+        (spi, 0, 95),
+        // 3200 units over the 69 mm libinput assumes.
+        (other, 0, 46),
+    ] {
+        let mut node = Node::new();
+        node.resolution = resolution;
+        let (pad, mirror) = open(&node, &device, &config(0, 0, 0));
+        assert_eq!(pad.geometry().x.resolution, units_per_mm, "{}", device.name);
+        assert!(
+            mirror
+                .axes
+                .contains(&(ABS_MT_POSITION_X, 0, X_MAX, resolution)),
+            "the desktop sees what the pad reports"
+        );
+    }
+}
+
+#[test]
+fn fingers_just_above_a_macbook_trackpad_do_not_touch() {
+    for (device, touching) in [
+        (macbook_device(), [0, 1, 1, 0, 0, 1]),
+        (l1_device(), [1; 6]),
+    ] {
+        let node = Node::new();
+        let (mut pad, _) = open(&node, &device, &config(0, 0, 0));
+        let mut events = land(0, 10, 100, 200);
+        events.push(key(BTN_TOUCH, 1));
+        for size in [150, 151, 130, 129, 150, 151] {
+            events.extend([abs(ABS_MT_TOUCH_MAJOR, size), syn()]);
+        }
+        node.push(&events);
+        let fingers = [(); 6].map(|()| next(&mut pad).fingers.len());
+        assert_eq!(fingers, touching, "{}", device.name);
     }
 }
 

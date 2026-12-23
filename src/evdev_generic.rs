@@ -1,4 +1,4 @@
-//! Non-Apple multitouch touchpads read through evdev (tiers L0 and L1).
+//! Built-in multitouch touchpads read through evdev (tiers L0 and L1).
 //!
 //! [`scan`] decides from sysfs which event nodes are built-in touchpads this
 //! driver can serve; it opens nothing, so `ltd doctor` can use it without
@@ -26,7 +26,7 @@ use anyhow::{ensure, Context, Result};
 use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFrame, TouchSource};
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::TouchpadConfig;
-use crate::discovery::{self, VID_APPLE_BT, VID_APPLE_USB};
+use crate::discovery::{self, BUS_USB, VID_APPLE_USB};
 use crate::proxy::{
     PadMirror, ABS_MT_ORIENTATION, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_PRESSURE,
     ABS_MT_SLOT, ABS_MT_TOUCH_MAJOR, ABS_MT_TOUCH_MINOR, ABS_MT_TRACKING_ID, ABS_X, ABS_Y,
@@ -69,6 +69,14 @@ const NATIVE_AXES: [u16; 7] = [
     ABS_MT_PRESSURE,
 ];
 
+/// A MacBook trackpad has about 95 units per mm but reports no resolution.
+/// From the ranges in the kernel's `bcm5974` and `applespi` drivers.
+const MACBOOK_UNITS_PER_MM: i32 = 95;
+/// Touch size at which a finger lands on a MacBook trackpad, and below which
+/// it lifts. The pad also reports fingers just above it. Same as libinput's
+/// `AttrTouchSizeRange` for these pads.
+const MACBOOK_TOUCH_SIZE: (i32, i32) = (150, 130);
+
 /// Buses of built-in touchpads: PCI, i8042 (PS/2), I2C, host, SPI, RMI.
 const BUILT_IN_BUSES: [u16; 6] = [0x01, 0x11, 0x18, 0x19, 0x1c, 0x1d];
 
@@ -84,6 +92,8 @@ pub struct PadInfo {
     pub has_pressure: bool,
     /// `hid-multitouch` ends touches the pad stopped reporting, a while later.
     pub kernel_lifts_late: bool,
+    /// Apple's trackpad in a MacBook.
+    pub is_macbook: bool,
     /// Why this driver cannot serve the pad.
     pub unsupported: Option<String>,
     keys: Bitmap,
@@ -165,6 +175,14 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
         id("version")?,
     ];
     let [bus, vendor, product, _] = id;
+    let name = std::fs::read_to_string(device.join("name"))
+        .ok()?
+        .trim_end_matches('\n')
+        .to_string();
+    // Apple's only external USB trackpads have their own path, so USB means
+    // built-in here. The `applespi` driver reports Synaptics as the vendor.
+    let is_macbook = (vendor == VID_APPLE_USB && (bus == BUS_USB || BUILT_IN_BUSES.contains(&bus)))
+        || name == "Apple SPI Touchpad";
     if !keys.has(BTN_TOOL_FINGER)
         || keys.has(BTN_TOOL_PEN)
         || props.has(INPUT_PROP_DIRECT)
@@ -180,9 +198,7 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
         ABS_MT_POSITION_X,
         ABS_MT_POSITION_Y,
     ];
-    let unsupported = if vendor == VID_APPLE_USB || vendor == VID_APPLE_BT {
-        Some("Apple built-in trackpads are not supported".to_string())
-    } else if !BUILT_IN_BUSES.contains(&bus) {
+    let unsupported = if !is_macbook && !BUILT_IN_BUSES.contains(&bus) {
         Some(format!(
             "only built-in touchpads are supported, and this one is on bus {bus:#04x} (USB is 0x03, Bluetooth 0x05)"
         ))
@@ -197,14 +213,12 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
     };
     Some(PadInfo {
         event: event.to_string(),
-        name: std::fs::read_to_string(device.join("name"))
-            .ok()?
-            .trim_end_matches('\n')
-            .to_string(),
+        name,
         id,
         has_pressure: abs.has(ABS_MT_PRESSURE),
         kernel_lifts_late: std::fs::read_link(device.join("device/driver"))
             .is_ok_and(|driver| driver.ends_with("hid-multitouch")),
+        is_macbook,
         unsupported,
         keys,
         abs,
@@ -343,6 +357,7 @@ pub fn is_idle<I: PadIo>(io: &I) -> io::Result<bool> {
 /// Contact ids are 4-bit in the proxy, and a contact that replaces another one
 /// in its slot needs an id of its own.
 const CONTACT_IDS: u8 = 16;
+/// Slots read. MacBook trackpads have 16; nobody has that many fingers.
 const MAX_SLOTS: usize = CONTACT_IDS as usize - 1;
 /// First and last multitouch axis kept per slot.
 const MT_AXES: std::ops::RangeInclusive<u16> = ABS_MT_TOUCH_MAJOR..=ABS_MT_DISTANCE;
@@ -384,6 +399,8 @@ pub const CODE_FORCE_OFFSET: u16 = 100;
 
 /// [`Thresholds::code`] of a click.
 const PRESSED_CODE: u8 = 125;
+/// [`Thresholds::code`] between release and press: changes nothing.
+const HELD_CODE: u8 = 75;
 
 impl Thresholds {
     /// The thresholds the user set, or `None` when they are off or outside
@@ -427,7 +444,7 @@ impl Thresholds {
             (Some(force), _) if raw >= force => 225,
             (_, Some(release)) if raw > release => 175,
             _ if raw >= self.press => PRESSED_CODE,
-            _ if raw > self.release => 75,
+            _ if raw > self.release => HELD_CODE,
             _ => 0,
         }
     }
@@ -441,6 +458,8 @@ pub struct EvdevPad<I> {
     native_axes: Vec<u16>,
     has_palm: bool,
     has_distance: bool,
+    /// Fingers count from [`MACBOOK_TOUCH_SIZE`] on.
+    has_macbook_size: bool,
     /// Physical buttons that reach the desktop.
     buttons_passed: u8,
     clickpad: bool,
@@ -478,8 +497,8 @@ impl<I: PadIo> EvdevPad<I> {
         .find_map(|(key, count)| info.keys.has(key).then_some(count))
         .unwrap_or(1);
         ensure!(
-            slot_count >= 2 && slot_count >= fingers && slot_count <= MAX_SLOTS as i32,
-            "it counts up to {fingers} fingers but tracks {slot_count}; this driver needs every finger tracked, and at most {MAX_SLOTS}"
+            slot_count >= 2 && slot_count >= fingers,
+            "it counts up to {fingers} fingers but tracks {slot_count}; this driver needs every finger tracked"
         );
         let (x, y) = (axis(ABS_MT_POSITION_X)?, axis(ABS_MT_POSITION_Y)?);
         ensure!(
@@ -550,7 +569,7 @@ impl<I: PadIo> EvdevPad<I> {
             props,
         };
 
-        if x.resolution == 0 {
+        if x.resolution == 0 && !info.is_macbook {
             log::info!("touchpad: it does not report its size, assuming 69x50 mm");
         }
         // Without a reported size, libinput assumes 69x50 mm too.
@@ -558,6 +577,7 @@ impl<I: PadIo> EvdevPad<I> {
             min: a.minimum,
             max: a.maximum,
             resolution: match a.resolution {
+                0 if info.is_macbook => MACBOOK_UNITS_PER_MM,
                 0 => (a.maximum.saturating_sub(a.minimum) / assumed_mm).max(1),
                 known => known,
             },
@@ -577,6 +597,7 @@ impl<I: PadIo> EvdevPad<I> {
             geometry,
             has_palm: info.abs.has(ABS_MT_TOOL_TYPE),
             has_distance: info.abs.has(ABS_MT_DISTANCE),
+            has_macbook_size: info.is_macbook && info.abs.has(ABS_MT_TOUCH_MAJOR),
             native_axes,
             // The same press would click twice, once by pressure.
             buttons_passed: if clickpad && thresholds.is_some() {
@@ -588,7 +609,7 @@ impl<I: PadIo> EvdevPad<I> {
             click_actions: [false; 5],
             action_click: None,
             thresholds,
-            slots: vec![lifted; slot_count as usize],
+            slots: vec![lifted; (slot_count as usize).min(MAX_SLOTS)],
             current: 0,
             touching: false,
             buttons: 0,
@@ -715,6 +736,14 @@ impl<I: PadIo> EvdevPad<I> {
             {
                 continue;
             }
+            if self.has_macbook_size {
+                let (land, lift) = MACBOOK_TOUCH_SIZE;
+                let size = slot.get(ABS_MT_TOUCH_MAJOR);
+                if size < lift || (!slot.reported && size <= land) {
+                    slot.reported = false;
+                    continue;
+                }
+            }
             // Pass a contact on once more as it becomes a palm, so libinput
             // drops it instead of seeing a tap, and leave it out after that.
             slot.palm = self.has_palm && slot.get(ABS_MT_TOOL_TYPE) == MT_TOOL_PALM;
@@ -730,11 +759,11 @@ impl<I: PadIo> EvdevPad<I> {
                 orientation: 0,
                 touch_major: 0,
                 touch_minor: 0,
-                // A palm must not click.
+                // A palm must neither click nor count as a light touch.
                 pressure: self
                     .thresholds
-                    .filter(|_| !slot.palm)
-                    .map_or(0, |t| t.code(slot.get(ABS_MT_PRESSURE))),
+                    .map_or(0, |t| t.code(slot.get(ABS_MT_PRESSURE)))
+                    .min(if slot.palm { HELD_CODE } else { u8::MAX }),
                 contact: true,
             });
         }

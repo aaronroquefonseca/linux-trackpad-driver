@@ -1,4 +1,4 @@
-//! Opt-in session for a laptop's own, non-Apple touchpad (`[touchpad]`).
+//! Opt-in session for a laptop's own touchpad (`[touchpad]`).
 //!
 //! It is separate from the Apple session: its own proxy, pump thread and
 //! virtual devices, so both can run at once and neither changes the other.
@@ -74,7 +74,7 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
     }
 }
 
-/// Settings changed from their defaults that do nothing on a non-Apple pad.
+/// Settings changed from their defaults that do nothing on a built-in pad.
 /// `click` and `force` say which pressure levels work there.
 fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> Vec<&'static str> {
     let default = Config::default();
