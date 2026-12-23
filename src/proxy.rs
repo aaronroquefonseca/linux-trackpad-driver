@@ -2398,8 +2398,6 @@ use std::os::unix::io::AsRawFd;
 /// `EVIOCGRAB` grabber for a physical evdev node. Opens lazily on `grab()`.
 pub struct RealGrab {
     node: Mutex<String>,
-    /// Already open node to grab instead of opening `node`.
-    open_node: Mutex<Option<std::fs::File>>,
     fd: Mutex<Option<std::fs::File>>,
     grabbed: std::sync::atomic::AtomicBool,
 }
@@ -2408,19 +2406,9 @@ impl RealGrab {
     pub fn new(node: &str) -> Self {
         Self {
             node: Mutex::new(node.to_string()),
-            open_node: Mutex::new(None),
             fd: Mutex::new(None),
             grabbed: std::sync::atomic::AtomicBool::new(false),
         }
-    }
-
-    /// Grab an evdev node that is also read through a clone of `file`: the
-    /// kernel delivers a grabbed node's events only to the open file that
-    /// holds the grab. Good for one grab, and refused while the pad is in use.
-    pub fn for_open_node(node: &str, file: std::fs::File) -> Self {
-        let grab = Self::new(node);
-        *grab.open_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
-        grab
     }
 
     /// Point at a (re-)resolved node. Never retargets a live grab: if
@@ -2432,14 +2420,6 @@ impl RealGrab {
             self.ungrab();
         }
         *self.node.lock().unwrap_or_else(|e| e.into_inner()) = node.to_string();
-    }
-
-    fn held_node_is_idle(&self) -> bool {
-        self.fd
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|file| crate::evdev_generic::is_idle(file).unwrap_or(false))
     }
 
     /// Test hook: install an open fd as a live grab.
@@ -2458,20 +2438,11 @@ impl GrabDevice for RealGrab {
             return Ok(());
         }
         let node = self.node.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let open_node = self
-            .open_node
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        let must_be_idle = open_node.is_some();
-        let file = match open_node {
-            Some(file) => file,
-            None => std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&node)
-                .map_err(|e| anyhow::anyhow!("opening evdev '{node}': {e}"))?,
-        };
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&node)
+            .map_err(|e| anyhow::anyhow!("opening evdev '{node}': {e}"))?;
         let ret = unsafe { libc::ioctl(file.as_raw_fd(), eviocgrab_request() as libc::c_ulong, 1) };
         if ret < 0 {
             return Err(anyhow::anyhow!(
@@ -2482,11 +2453,6 @@ impl GrabDevice for RealGrab {
         *self.fd.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
         self.grabbed
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        // A touch the desktop saw begin must also be seen ending there.
-        if must_be_idle && !self.held_node_is_idle() {
-            self.ungrab();
-            anyhow::bail!("'{node}' is being touched");
-        }
         Ok(())
     }
 

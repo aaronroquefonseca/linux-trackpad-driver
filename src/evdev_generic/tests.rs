@@ -322,7 +322,10 @@ fn a_clickpads_button_is_not_reported_next_to_pressure_clicks() {
     let mut separate = l1_device();
     separate.props = vec![INPUT_PROP_POINTER];
     separate.keys.push(BTN_RIGHT);
+    let mut unmarked = l1_device();
+    unmarked.props = vec![INPUT_PROP_POINTER];
     for (device, cfg, expected) in [
+        (unmarked, config(200, 100, 0), 0),
         (l1_device(), config(200, 100, 0), 0),
         (l1_device(), config(0, 0, 0), BUTTON_LEFT),
         (separate, config(200, 100, 0), BUTTON_LEFT | BUTTON_RIGHT),

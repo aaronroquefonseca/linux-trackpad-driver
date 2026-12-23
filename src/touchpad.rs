@@ -13,8 +13,7 @@
 
 use std::fs::File;
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::io::AsRawFd;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,10 +23,10 @@ use anyhow::{bail, Context, Result};
 use crate::apple_parse::TouchSource;
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, SlideConfig};
 use crate::daemon::{lock_bounded, PumpManager};
-use crate::evdev_generic::{self, EvdevPad, PadInfo};
+use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
-    ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealGrab, RealUinput,
+    ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealUinput,
     UinputSink,
 };
 use crate::pump::{spawn_pump, PumpSource};
@@ -148,7 +147,7 @@ fn pad_config(cfg: &Config, click: bool, force: bool) -> Config {
 #[derive(Debug, Default)]
 pub struct Report {
     pub text: String,
-    /// The configured touchpad was found and is supported.
+    /// The configured touchpad was found, and the service will try to use it.
     pub selected: bool,
     /// A touchpad is configured but cannot be used.
     pub failed: bool,
@@ -192,7 +191,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
             report.failed = true;
         }
         Some(Ok(pad)) => {
-            report.selected = true;
+            report.selected = cfg.enhanced_clicks;
             if !cfg.enhanced_clicks {
                 report
                     .text
@@ -210,12 +209,49 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
                     "[..] pressure clicks are off: set [touchpad] press_pressure and release_pressure to use click, force and slide\n",
                 );
             }
+            // Reading these needs the device itself, which doctor leaves alone.
+            report.text.push_str(
+                "[..] not checked here: whether the touchpad tracks every finger and the pressures fit its range; the service checks when it starts, see `journalctl -u linux-trackpad-driver`\n",
+            );
         }
     }
     report
 }
 
-type PadManager = PumpManager<RealGrab, DualSink<RealUinput, RealUinput>, LogHaptic, PumpSource>;
+/// Grabs the open file a touchpad is read from, and only while the pad is not
+/// in use: a touch the desktop saw begin must also be seen ending there.
+struct PadGrab<I> {
+    io: I,
+    grabbed: AtomicBool,
+}
+
+impl<I: PadIo + Send> GrabDevice for PadGrab<I> {
+    fn grab(&self) -> Result<()> {
+        if self.is_grabbed() {
+            return Ok(());
+        }
+        self.io.set_grab(true).context("grabbing the touchpad")?;
+        if !evdev_generic::is_idle(&self.io).unwrap_or(false) {
+            self.ungrab();
+            bail!("the touchpad is being touched");
+        }
+        self.grabbed.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn ungrab(&self) {
+        // Fails only when the pad is gone or not grabbed.
+        let _ = self.io.set_grab(false);
+        self.grabbed.store(false, Ordering::SeqCst);
+    }
+
+    fn is_grabbed(&self) -> bool {
+        self.grabbed.load(Ordering::SeqCst)
+    }
+}
+
+type PadManager =
+    PumpManager<PadGrab<File>, DualSink<RealUinput, RealUinput>, LogHaptic, PumpSource>;
 
 /// A touchpad that is grabbed and served.
 struct LivePad {
@@ -230,12 +266,14 @@ enum Health {
     Serving,
     /// The session released the pad itself: unplugged or an I/O error.
     Ended,
-    /// The pump thread died or hangs with the pad grabbed.
+    /// The pump thread died or hangs. Its grab is released.
     Stuck,
 }
 
+/// Check the session, releasing the pad directly if its pump cannot.
 fn health<G, U, H, S>(
     proxy: &Mutex<ClickProxy<G, U, H, S>>,
+    pad: &impl PadIo,
     worker_finished: bool,
     patience: Duration,
 ) -> Health
@@ -245,14 +283,17 @@ where
     H: HapticSender,
     S: TouchSource,
 {
-    if worker_finished {
-        return Health::Stuck;
+    if !worker_finished {
+        if let Some(proxy) = lock_bounded(proxy, patience) {
+            return if proxy.is_attached() {
+                Health::Serving
+            } else {
+                Health::Ended
+            };
+        }
     }
-    match lock_bounded(proxy, patience) {
-        None => Health::Stuck,
-        Some(proxy) if proxy.is_attached() => Health::Serving,
-        Some(_) => Health::Ended,
-    }
+    let _ = pad.set_grab(false);
+    Health::Stuck
 }
 
 /// The daemon's handle on the configured touchpad.
@@ -285,17 +326,14 @@ impl TouchpadSession {
     pub fn tick(&mut self, now: Instant) -> Result<()> {
         let Some(cfg) = &self.cfg else { return Ok(()) };
         if let Some(live) = &self.live {
-            match health(live.manager.proxy(), live.worker.is_finished(), STUCK_AFTER) {
+            match live.health() {
                 Health::Serving => {}
                 Health::Ended => {
                     log::warn!("touchpad: session ended, the native touchpad is back");
                     self.shutdown();
                     self.next_scan = now + SCAN_INTERVAL;
                 }
-                Health::Stuck => {
-                    release_grab(&live.grabbed);
-                    bail!("the touchpad pump failed; the native touchpad is back");
-                }
+                Health::Stuck => bail!("the touchpad pump failed; the native touchpad is back"),
             }
             return Ok(());
         }
@@ -310,7 +348,10 @@ impl TouchpadSession {
                     self.live = Some(live);
                     (SCAN_INTERVAL, String::new())
                 }
-                Ok(None) => (BUSY_INTERVAL, String::new()),
+                Ok(None) => (
+                    BUSY_INTERVAL,
+                    format!("waiting until nothing touches '{}'", pad.name),
+                ),
                 Err(e) => (FAILURE_INTERVAL, format!("'{}': {e:#}", pad.name)),
             },
         };
@@ -339,28 +380,25 @@ impl Drop for TouchpadSession {
 }
 
 impl LivePad {
+    fn health(&self) -> Health {
+        health(
+            self.manager.proxy(),
+            &self.grabbed,
+            self.worker.is_finished(),
+            STUCK_AFTER,
+        )
+    }
+
     fn close(self) {
         // Stops the pump and tears the session down, within a time limit.
         drop(self.manager);
         // Already released unless the pump is stuck.
-        release_grab(&self.grabbed);
+        let _ = self.grabbed.set_grab(false);
         if let crate::pump::WorkerJoin::Panicked(message) =
             crate::pump::join_bounded(self.worker, Duration::from_secs(1))
         {
             log::error!("touchpad: pump thread panicked: {message}");
         }
-    }
-}
-
-/// Release the grab held by any clone of `file`.
-fn release_grab(file: &File) {
-    // SAFETY: EVIOCGRAB takes its argument by value.
-    unsafe {
-        libc::ioctl(
-            file.as_raw_fd(),
-            crate::proxy::eviocgrab_request() as libc::c_ulong,
-            0,
-        );
     }
 }
 
@@ -392,7 +430,10 @@ fn attach(cfg: &Config, pad: &PadInfo) -> Result<Option<LivePad>> {
     let proxy = Arc::new(Mutex::new(
         ClickProxy::new(
             ProxySettings::from(&cfg),
-            RealGrab::for_open_node(&node, file.try_clone()?),
+            PadGrab {
+                io: file.try_clone()?,
+                grabbed: AtomicBool::new(false),
+            },
             sink,
             LogHaptic,
             PumpSource::Idle,
@@ -419,8 +460,13 @@ fn attach(cfg: &Config, pad: &PadInfo) -> Result<Option<LivePad>> {
     };
     live.manager
         .finish_attach(&event, PumpSource::Touchpad(source), |_| {});
-    if health(live.manager.proxy(), false, STUCK_AFTER) != Health::Serving {
+    if live.health() != Health::Serving {
+        // A finger may have landed since the first look.
+        let touched = matches!(evdev_generic::is_idle(&live.grabbed), Ok(false));
         live.close();
+        if touched {
+            return Ok(None);
+        }
         bail!("could not grab {}", event.devnode);
     }
     log::info!(

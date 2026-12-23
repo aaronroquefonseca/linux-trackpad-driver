@@ -112,6 +112,9 @@ pub(crate) struct NodeState {
     pub slots: BTreeMap<u16, Vec<i32>>,
     pub current_slot: i32,
     pub keys_down: Vec<u16>,
+    pub grabbed: bool,
+    /// A finger lands just before the grab takes effect.
+    pub touched_on_grab: bool,
 }
 
 /// Scripted event node.
@@ -194,6 +197,15 @@ impl PadIo for Node {
             keys[usize::from(key / 8)] |= 1 << (key % 8);
         }
         Ok(keys)
+    }
+
+    fn set_grab(&self, on: bool) -> io::Result<()> {
+        let mut state = self.state.lock().unwrap();
+        state.grabbed = on;
+        if on && state.touched_on_grab {
+            state.keys_down.push(BTN_TOUCH);
+        }
+        Ok(())
     }
 
     fn fd(&self) -> Option<RawFd> {

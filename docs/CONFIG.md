@@ -192,7 +192,9 @@ or without one. It is off until you name the pad, so installing or upgrading
 never takes over a touchpad.
 
 1. Run `ltd doctor`. It lists the touchpads it found, their tier, and why any
-   of them is not supported.
+   of them is not supported. It does not open the touchpad, so the finger slots
+   and the pressure range are checked only when the service starts: look at
+   `journalctl -u linux-trackpad-driver` if nothing changes.
 2. Set the name (or `"auto"` if there is only one) and restart the service:
 
 ```toml
@@ -244,7 +246,10 @@ force_pressure = 150
 With pressure clicks on, a clickpad's own switch no longer clicks, since one
 press would click twice; separate buttons still work. Values outside the pad's
 range turn pressure clicks off with a warning in the log, and the physical
-click works.
+click works. For a few pads libinput has a quirk that ignores a right button
+(`-BTN_RIGHT` or `+INPUT_PROP_BUTTONPAD` in `/usr/share/libinput`). It also
+applies to the virtual touchpad, so `right` and `middle` from pressure do
+nothing there. Leave `press_pressure = 0` on those.
 
 **Not supported:** USB and Bluetooth touchpads, Apple's built-in trackpads,
 pads with driver-controlled haptics (tier L2s), and pads that do not track each
@@ -254,8 +259,10 @@ Touchscreens, tablets and virtual devices are never considered.
 **If something goes wrong** the native touchpad comes back: when the service
 stops, crashes or is killed, on any read or output error, and within about
 three seconds if its input thread hangs. The driver takes the pad over only
-while nothing touches it. Without a working pointer, press Ctrl+Alt+F3, log in
-and run `sudo systemctl stop linux-trackpad-driver`.
+while nothing touches it. After a crash or a hang systemd starts the service
+again two seconds later and it takes the pad over again, so if the fault
+repeats, stop it. Without a working pointer, press Ctrl+Alt+F3, log in and run
+`sudo systemctl stop linux-trackpad-driver`.
 
 ## Evdev override (`LTD_EVDEV_NODE`)
 

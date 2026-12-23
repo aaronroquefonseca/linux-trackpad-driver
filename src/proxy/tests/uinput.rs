@@ -180,6 +180,37 @@ fn uinput_create_plan_pins_working_sequence() {
 }
 
 #[test]
+fn mirrored_node_is_created_as_the_pad_describes_itself() {
+    let node = RealUinput::new_mirror(
+        "/dev/null",
+        PadMirror {
+            name: "Pad".to_string(),
+            id: [0x18, 0x04f3, 0x3140, 0x100],
+            keys: vec![BTN_LEFT],
+            axes: vec![(ABS_X, 0, 3200, 31)],
+            props: vec![INPUT_PROP_POINTER, 2],
+        },
+    );
+    let (setup, plan) = node.description();
+    assert_eq!(&setup.name[..4], b"Pad\0");
+    let id = &setup.id;
+    assert_eq!(
+        [id.bustype, id.vendor, id.product, id.version],
+        [0x18, 0x04f3, 0x3140, 0x100]
+    );
+    let rest = [
+        CreateOp::Bit(ui_set_keybit(), BTN_LEFT.into()),
+        CreateOp::Bit(ui_set_absbit(), ABS_X.into()),
+        CreateOp::Abs(ABS_X, 0, 3200, 31),
+        CreateOp::Bit(ui_set_propbit(), INPUT_PROP_POINTER.into()),
+        CreateOp::Bit(ui_set_propbit(), 2),
+        CreateOp::DevSetup,
+        CreateOp::DevCreate,
+    ];
+    assert_eq!(plan[pointer_evbits().len()..], rest);
+}
+
+#[test]
 fn extras_create_plan_has_no_abs_no_prop() {
     // The extras node is a pure keyboard outlet: evbits → keybits →
     // dev-setup → dev-create. No ABS bit/setup ops (it has no axes)

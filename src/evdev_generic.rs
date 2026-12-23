@@ -218,6 +218,9 @@ pub trait PadIo {
     /// Current value and description of one axis.
     fn axis(&self, code: u16) -> io::Result<libc::input_absinfo>;
     fn keys(&self) -> io::Result<[u8; KEY_BYTES]>;
+    /// Take or release the exclusive grab. It belongs to the open file, so
+    /// any clone of it can release it, and only its clones get events.
+    fn set_grab(&self, on: bool) -> io::Result<()>;
     fn fd(&self) -> Option<RawFd>;
 }
 
@@ -286,6 +289,21 @@ impl PadIo for std::fs::File {
         let mut keys = [0; KEY_BYTES];
         read_ioctl(self, 0x18, &mut keys)?;
         Ok(keys)
+    }
+
+    fn set_grab(&self, on: bool) -> io::Result<()> {
+        // SAFETY: EVIOCGRAB takes its argument by value.
+        let ret = unsafe {
+            libc::ioctl(
+                self.as_raw_fd(),
+                crate::proxy::eviocgrab_request() as libc::c_ulong,
+                libc::c_int::from(on),
+            )
+        };
+        if ret < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     fn fd(&self) -> Option<RawFd> {
@@ -399,7 +417,7 @@ impl Thresholds {
 }
 
 /// One touchpad node decoded into frames. Reads must go through the open file
-/// that holds the grab, see [`crate::proxy::RealGrab::for_open_node`].
+/// that holds the grab, see [`PadIo::set_grab`].
 pub struct EvdevPad<I> {
     io: I,
     geometry: PadGeometry,
@@ -474,7 +492,8 @@ impl<I: PadIo> EvdevPad<I> {
         // A clickpad's one button is under the fingers, so libinput works out
         // right and middle from them. With pressure clicks this driver does
         // that, as on the Apple pad, and the desktop must see three buttons.
-        let clickpad = info.props.has(INPUT_PROP_BUTTONPAD);
+        // Like libinput, do not trust a missing property without a right button.
+        let clickpad = info.props.has(INPUT_PROP_BUTTONPAD) || !info.keys.has(BTN_RIGHT);
         let mut props = vec![INPUT_PROP_POINTER];
         if thresholds.is_none() {
             props.extend(

@@ -229,17 +229,17 @@ pub fn extras_keybits() -> Vec<u16> {
 }
 
 #[repr(C)]
-struct InputId {
-    bustype: u16,
-    vendor: u16,
-    product: u16,
-    version: u16,
+pub(super) struct InputId {
+    pub(super) bustype: u16,
+    pub(super) vendor: u16,
+    pub(super) product: u16,
+    pub(super) version: u16,
 }
 
 #[repr(C)]
 pub struct UinputSetup {
-    id: InputId,
-    name: [u8; 80],
+    pub(super) id: InputId,
+    pub(super) name: [u8; 80],
     ff_effects_max: u32,
 }
 
@@ -527,6 +527,12 @@ impl RealUinput {
     }
 
     fn create_on(&self, fd: std::os::unix::io::RawFd) -> Result<()> {
+        let (setup, plan) = self.description();
+        Self::run_plan(fd, &plan, &setup)
+    }
+
+    /// Identity and create plan of this node.
+    pub(super) fn description(&self) -> (UinputSetup, Vec<CreateOp>) {
         let [bustype, vendor, product, version] = self.mirror.as_ref().map_or(
             [
                 UINPUT_BUSTYPE,
@@ -555,7 +561,7 @@ impl RealUinput {
             }
             None => Self::create_plan_for(self.role),
         };
-        Self::run_plan(fd, &plan, &setup)
+        (setup, plan)
     }
 
     /// `write_all` completes partial writes, retries EINTR, and treats zero

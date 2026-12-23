@@ -8,24 +8,6 @@ use std::sync::atomic::Ordering;
 type Wire = Arc<Mutex<Vec<(u16, u16, i32)>>>;
 
 #[derive(Default)]
-struct FakeGrab {
-    grabbed: Arc<AtomicBool>,
-}
-
-impl GrabDevice for FakeGrab {
-    fn grab(&self) -> Result<()> {
-        self.grabbed.store(true, Ordering::SeqCst);
-        Ok(())
-    }
-    fn ungrab(&self) {
-        self.grabbed.store(false, Ordering::SeqCst);
-    }
-    fn is_grabbed(&self) -> bool {
-        self.grabbed.load(Ordering::SeqCst)
-    }
-}
-
-#[derive(Default)]
 struct FakeSink {
     wire: Wire,
     broken: Arc<AtomicBool>,
@@ -39,14 +21,13 @@ impl UinputSink for FakeSink {
     }
 }
 
-type TestProxy = ClickProxy<FakeGrab, FakeSink, LogHaptic, EvdevPad<Node>>;
+type TestProxy = ClickProxy<PadGrab<Node>, FakeSink, LogHaptic, EvdevPad<Node>>;
 
 /// A grabbed fake pad behind the real proxy.
 struct Rig {
     node: Node,
     proxy: Mutex<TestProxy>,
     cfg: Config,
-    grabbed: Arc<AtomicBool>,
     wire: Wire,
     broken: Arc<AtomicBool>,
     now: Instant,
@@ -60,8 +41,12 @@ impl Rig {
         let node = Node::new();
         let (pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
         let cfg = pad_config(&cfg, pad.pressure_active(), pad.force_active());
-        let (grab, sink) = (FakeGrab::default(), FakeSink::default());
-        let (grabbed, wire) = (Arc::clone(&grab.grabbed), Arc::clone(&sink.wire));
+        let grab = PadGrab {
+            io: node.clone(),
+            grabbed: AtomicBool::new(false),
+        };
+        let sink = FakeSink::default();
+        let wire = Arc::clone(&sink.wire);
         let broken = Arc::clone(&sink.broken);
         let geometry = pad.geometry();
         let mut proxy = TestProxy::new(ProxySettings::from(&cfg), grab, sink, LogHaptic, pad)
@@ -72,12 +57,11 @@ impl Rig {
             transport: Transport::Usb,
             kind: ReadyKind::Ready,
         });
-        assert!(grabbed.load(Ordering::SeqCst));
+        assert!(node.state.lock().unwrap().grabbed);
         let mut rig = Self {
             node,
             proxy: Mutex::new(proxy),
             cfg,
-            grabbed,
             wire,
             broken,
             now: Instant::now(),
@@ -85,6 +69,15 @@ impl Rig {
         // The initial state read.
         rig.step();
         rig
+    }
+
+    fn grabbed(&self) -> bool {
+        self.node.state.lock().unwrap().grabbed
+    }
+
+    fn health(&self, worker_finished: bool) -> Health {
+        let patience = Duration::from_millis(5);
+        health(&self.proxy, &self.node, worker_finished, patience)
     }
 
     fn step(&mut self) -> Vec<(u16, u16, i32)> {
@@ -238,7 +231,7 @@ fn read_and_output_errors_give_the_pad_back() {
     for output in [false, true] {
         let mut rig = Rig::new(&l0_device(), "");
         rig.frame(&fingers(1));
-        assert_eq!(health(&rig.proxy, false, STUCK_AFTER), Health::Serving);
+        assert_eq!(rig.health(false), Health::Serving);
         if output {
             rig.broken.store(true, Ordering::SeqCst);
             rig.frame(&[abs(ABS_MT_POSITION_X, 900)]);
@@ -247,20 +240,34 @@ fn read_and_output_errors_give_the_pad_back() {
             let end = rig.step();
             assert_eq!(values(&end, ABS_MT_TRACKING_ID), [-1]);
         }
-        assert!(!rig.grabbed.load(Ordering::SeqCst), "output: {output}");
-        assert_eq!(health(&rig.proxy, false, STUCK_AFTER), Health::Ended);
+        assert!(!rig.grabbed(), "output: {output}");
+        assert_eq!(rig.health(false), Health::Ended);
     }
 }
 
 #[test]
-fn a_dead_or_hanging_pump_is_noticed() {
-    let rig = Rig::new(&l0_device(), "");
-    assert_eq!(health(&rig.proxy, true, STUCK_AFTER), Health::Stuck);
-    let held = rig.proxy.lock().unwrap();
-    let patience = Duration::from_millis(5);
-    assert_eq!(health(&rig.proxy, false, patience), Health::Stuck);
-    drop(held);
-    assert_eq!(health(&rig.proxy, false, patience), Health::Serving);
+fn a_dead_or_hanging_pump_gives_the_pad_back() {
+    for dead in [true, false] {
+        let rig = Rig::new(&l0_device(), "");
+        assert_eq!(rig.health(false), Health::Serving);
+        assert!(rig.grabbed());
+        let hanging = (!dead).then(|| rig.proxy.lock().unwrap());
+        assert_eq!(rig.health(dead), Health::Stuck);
+        assert!(!rig.grabbed(), "dead: {dead}");
+        drop(hanging);
+    }
+}
+
+#[test]
+fn a_touch_that_races_the_grab_stays_with_the_desktop() {
+    let node = Node::new();
+    let grab = PadGrab {
+        io: node.clone(),
+        grabbed: AtomicBool::new(false),
+    };
+    node.state.lock().unwrap().touched_on_grab = true;
+    assert!(grab.grab().is_err());
+    assert!(!grab.is_grabbed() && !node.state.lock().unwrap().grabbed);
 }
 
 #[test]
@@ -313,6 +320,7 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     assert!(defaults.selected && !defaults.failed);
     assert!(defaults.text.contains("tier L1") && defaults.text.contains("selected"));
     assert!(!defaults.text.contains("inactive"), "{}", defaults.text);
+    assert!(defaults.text.contains("not checked here"));
 
     cfg.haptics.haptic = 9;
     cfg.click.sensitivity = 64;
@@ -326,6 +334,12 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     cfg.touchpad.release_pressure = 200;
     let pressure = report(Some(&cfg), &class).text;
     assert!(pressure.contains("sensitivity") && !pressure.contains("[slide]"));
+
+    // Off means the service does not use it, so doctor must not count on it.
+    cfg.enhanced_clicks = false;
+    let off = report(Some(&cfg), &class);
+    assert!(!off.selected && off.text.contains("enhanced_clicks = false"));
+    cfg.enhanced_clicks = true;
 
     cfg.touchpad.device = "gone".to_string();
     let missing = report(Some(&cfg), &class);
