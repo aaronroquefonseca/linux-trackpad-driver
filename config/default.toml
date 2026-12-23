@@ -1,7 +1,7 @@
 # Default configuration for linux-trackpad-driver (v1 sectioned schema).
 #
 # Device tiers: L0 basic no-pressure (pointer speed + finger-count remapping);
-# L1 pressure no host buzz (+click/force/slide); L2 pressure+host buzz all
+# L1 pressure no host buzz (+click/force); L2 pressure+host buzz all
 # active (Apple proprietary today, ChromeOS standard planned). Implemented:
 # Apple Magic Trackpad 2, and built-in L0/L1 touchpads through [touchpad].
 # [device] stands alone (independent of enhanced_clicks); [pointer]/[click]/

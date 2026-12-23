@@ -45,7 +45,7 @@ impl Rig {
             toml::from_str(&format!("schema_version = 1\n{settings}")).expect(settings);
         cfg.validate().expect(settings);
         let (pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
-        let cfg = pad_config(&cfg, pad.pressure_active(), pad.force_active());
+        let cfg = pad_config(&cfg, pad.force_active());
         let grab = PadGrab {
             io: node.clone(),
             grabbed: AtomicBool::new(false),
@@ -142,14 +142,9 @@ fn l0_passes_motion_and_the_physical_click_and_scales_speed_once() {
 
 #[test]
 fn l0_remaps_finger_counts_for_touches_and_physical_clicks() {
-    let mut rig = Rig::new(
-        &l0_device(),
-        "[slide]\nslide_3 = \"super+left\"\n[spoof.slide]\n3 = 4\n[spoof.click]\n3 = 2",
-    );
+    let mut rig = Rig::new(&l0_device(), "[spoof.slide]\n3 = 4\n[spoof.click]\n3 = 2");
     let touch = rig.frame(&fingers(3));
     assert_eq!(values(&touch, BTN_TOOL_QUADTAP), [1]);
-    // Slides need pressure: the mapped action stays inactive.
-    assert!(values(&touch, BTN_LEFT).is_empty());
     let press = rig.frame(&[key(BTN_LEFT, 1)]);
     assert_eq!(values(&press, BTN_LEFT), [1]);
     assert_eq!(values(&press, BTN_TOOL_DOUBLETAP), [1]);
@@ -287,6 +282,43 @@ fn motion_is_smoothed_between_reports() {
     }
     // 330 Hz for 0.3 s, less the first report's delay.
     assert!((90..=100).contains(&updates[1]), "{updates:?}");
+}
+
+#[test]
+fn a_five_finger_drag_works_without_pressure() {
+    const KEY_LEFTMETA: u16 = 125;
+    const DRAG: &str = "[slide]\nslide_5 = \"super+left\"\n[spoof.slide]\n5 = 1\n";
+    // Alone, and with a gesture that could also begin with five fingers.
+    for settings in [DRAG.to_string(), format!("{DRAG}{GESTURES}")] {
+        for device in [l0_device(), l1_device()] {
+            let mut rig = Rig::new(&device, &settings);
+            rig.pace = Duration::from_millis(10);
+            let mut wire = rig.frame(&fingers(5));
+            // 40 mm to the side with all fingers.
+            for step in 1..=40 {
+                let moved: Vec<Event> = (0..5)
+                    .flat_map(|n| {
+                        let x = 500 + 300 * n + 31 * step;
+                        [abs(ABS_MT_SLOT, n), abs(ABS_MT_POSITION_X, x)]
+                    })
+                    .collect();
+                wire.extend(rig.frame(&moved));
+            }
+            assert_eq!(values(&wire, BTN_LEFT), [1], "held: {settings}");
+            assert_eq!(values(&wire, KEY_LEFTMETA), [1]);
+            assert_eq!(values(&wire, BTN_TOOL_FINGER).last(), Some(&1));
+            let x = values(&wire, ABS_X);
+            assert!(x[x.len() - 1] - x[0] > 30 * 31, "the window follows");
+
+            // The pad's own click ends the drag and is passed on.
+            let click = rig.frame(&[key(BTN_LEFT, 1)]);
+            assert_eq!(values(&click, KEY_LEFTMETA), [0]);
+            assert!(!values(&click, BTN_LEFT).ends_with(&[0]));
+            let wire = five_finger_lift(&mut rig);
+            assert!(!values(&wire, KEY_LEFTMETA).contains(&1));
+            assert_eq!(values(&rig.frame(&[key(BTN_LEFT, 0)]), BTN_LEFT), [0]);
+        }
+    }
 }
 
 #[test]
@@ -461,13 +493,14 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     cfg.click.click_4 = "super".into();
     cfg.slide.slide_5 = "super+left".into();
     let changed = report(Some(&cfg), &class).text;
-    for setting in ["[haptics]", "sensitivity", "click_1..5", "[slide]"] {
+    for setting in ["[haptics]", "sensitivity", "click_1..5"] {
         assert!(changed.contains(setting), "{setting} missing: {changed}");
     }
+    assert!(!changed.contains("[slide]"), "{changed}");
     cfg.touchpad.press_pressure = 300;
     cfg.touchpad.release_pressure = 200;
     let pressure = report(Some(&cfg), &class).text;
-    assert!(pressure.contains("sensitivity") && !pressure.contains("[slide]"));
+    assert!(pressure.contains("sensitivity") && !pressure.contains("click_1..5"));
 
     let mut four = l1_device();
     four.keys.retain(|&key| key != BTN_TOOL_QUINTTAP);

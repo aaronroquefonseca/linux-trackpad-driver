@@ -8,8 +8,8 @@ level), `src/init.rs` (`resolve_polling`), `src/daemon.rs` (startup snapshot,
 no live reload), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
 Shipped defaults: `config/default.toml` (= `Config::default()`).
 
-Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
-L1 pressure no host buzz (+`click`/`force`/`slide`); L2 pressure+host buzz all
+Device tiers: L0 basic no-pressure (pointer `speed`, gestures, `slide`, finger-count remapping);
+L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Implemented: Apple
 Magic Trackpad 2, and built-in L0/L1 touchpads through `[touchpad]` (see
 [Other touchpads](#other-touchpads-touchpad)).
@@ -216,7 +216,8 @@ What works:
 | `[spoof.slide]` | yes | yes | yes |
 | `[spoof.click]` | while the pad is physically clicked | same | while a pressure click holds |
 | physical click | passed through | passed through | see below |
-| `[click] click_1..5`, `[slide]` | inactive | inactive | yes |
+| `[slide]` | yes, until the pad is physically clicked | same | yes, until a pressure click |
+| `[click] click_1..5` | inactive | inactive | yes |
 | `[force]` actions, `[spoof.force]` | inactive | inactive | with `force_pressure` |
 | `[click] sensitivity`, `margin`, `[force] force_offset` | never used (Apple units) | same | same |
 | `[haptics]`, `[device]` | inactive | inactive | inactive |

@@ -400,6 +400,7 @@ USB mouse if you own one. Run with a separate config that sets
 | monitor faster than the pad reports; touch, move, touch again | log shows `automatic output rate`; motion has no lag or jump after a pause |
 | pad tracks five fingers, `tap_5`, `pinch_in_5`, `pinch_out_5` set | each fires once per touch; a physical click with five fingers fires none |
 | type while touching the pad; close the lid; tablet mode | same as before the driver |
+| `slide_5 = "super+left"` and `[spoof.slide] 5 = 1` | five fingers drag the window; the drag ends on a click or lift |
 | L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure, no second click from the switch |
 | Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |
 | suspend and resume | touchpad works; `touchpad: serving` again if the node was replaced |

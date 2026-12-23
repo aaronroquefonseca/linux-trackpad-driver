@@ -932,7 +932,9 @@ where
             // At most a press mapped to `none` is latched; it holds no keys.
             self.machine.cancel_pending_press_at(now);
         }
-        self.machine.slides_paused = self.gestures.is_candidate();
+        // Without pressure, the pad's own button is what ends a slide.
+        self.machine.slides_paused = self.gestures.is_candidate()
+            || (self.native_pad.is_some() && ClickMachine::physical_button(frame.clicks));
         let clickable: &[FingerContact] =
             if self.gestures.owns_touch() || self.gesture_press.is_some() {
                 &[]

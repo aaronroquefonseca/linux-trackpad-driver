@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 
 use crate::apple_parse::TouchSource;
-use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, SlideConfig};
+use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
 use crate::daemon::{lock_bounded, PumpManager};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
@@ -85,6 +85,8 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
     };
     let force_actions = ForceConfig {
         force_offset: default.force.force_offset,
+        // Also used by slides and gestures.
+        combo_stagger_ms: default.force.combo_stagger_ms,
         ..cfg.force.clone()
     };
     [
@@ -110,7 +112,6 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
             "[force] actions and timing",
             !force && force_actions != default.force,
         ),
-        ("[slide]", !click && cfg.slide != default.slide),
         (
             "[gesture] (it cannot track five fingers)",
             !pad.counts_five() && cfg.gesture != default.gesture,
@@ -128,7 +129,7 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
 
 /// The user's settings as they apply to this pad: no haptics, and pressure
 /// limits that match the codes [`EvdevPad`] reports instead of Apple's.
-fn pad_config(cfg: &Config, click: bool, force: bool) -> Config {
+fn pad_config(cfg: &Config, force: bool) -> Config {
     let mut cfg = cfg.clone();
     cfg.haptics = HapticsConfig {
         haptic: 0,
@@ -142,9 +143,6 @@ fn pad_config(cfg: &Config, click: bool, force: bool) -> Config {
     } else {
         0
     };
-    if !click {
-        cfg.slide = SlideConfig::default();
-    }
     cfg
 }
 
@@ -211,7 +209,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
             }
             if pad.has_pressure && !click {
                 report.text.push_str(
-                    "[..] pressure clicks are off: set [touchpad] press_pressure and release_pressure to use click, force and slide\n",
+                    "[..] pressure clicks are off: set [touchpad] press_pressure and release_pressure to use click and force\n",
                 );
             }
             // Reading these needs the device itself, which doctor leaves alone.
@@ -424,7 +422,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     }
     let (source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
     let (click, force) = (source.pressure_active(), source.force_active());
-    let cfg = pad_config(cfg, click, force);
+    let cfg = pad_config(cfg, force);
 
     let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let sink = DualSink::new(

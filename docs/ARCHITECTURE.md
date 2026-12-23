@@ -143,7 +143,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 ## Config schema (v1 sectioned)
 
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
-L1 pressure no host buzz (+`click`/`force`/`slide`); L2 pressure+host buzz all
+L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Apple Magic
 Trackpad 2 implemented, plus built-in L0/L1 touchpads through `[touchpad]`.
 `[device]` independent of

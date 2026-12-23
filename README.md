@@ -261,8 +261,9 @@ Full udev/systemd/permissions notes: [`INSTALL.md`](INSTALL.md).
 ## Other touchpads
 
 A laptop's own touchpad can use pointer speed, motion smoothing, five-finger
-gestures (if it tracks five fingers) and finger-count remapping, and
-click, force and slide actions if it reports pressure. It is off by default.
+gestures (if it tracks five fingers), slide actions such as a five-finger
+window drag, and finger-count remapping, plus click and force actions if it
+reports pressure. It is off by default.
 Run `ltd doctor` to see whether yours is supported, then:
 
 ```toml
@@ -281,7 +282,7 @@ Implemented today: Apple Magic Trackpad 2 (L2), and built-in L0 and L1
 touchpads through `[touchpad]`.
 
 - **L0** — basic trackpads without pressure detection: pointer speed, motion
-smoothing, five-finger gestures and finger-count remapping.
+smoothing, five-finger gestures, slide actions and finger-count remapping.
 - **L1** — pressure detection, no software-controlled haptic feedback:
 pressure clicks, force levels and touch actions work; haptic settings stay
 configured but inactive.
