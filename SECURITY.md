@@ -61,9 +61,10 @@ With `[touchpad] device` set (off by default), the daemon also grabs one
 built-in, non-Apple touchpad (`src/touchpad.rs`). It never picks a touchscreen,
 tablet, virtual device or USB/Bluetooth pad, and takes none when the setting is
 ambiguous. The grab ends on every read or output error, on shutdown, and in the
-kernel when the process dies. If the input thread hangs, the daemon loop
-releases the grab itself and exits. Killing the process gave the native
-touchpad back on one laptop; the other cases are tested with fakes only.
+kernel when the process dies. If the input thread hangs while handling
+input, the daemon loop releases the grab itself and exits. Killing the process
+gave the native touchpad back on one laptop; the other cases are tested with
+fakes only.
 
 ## Privileges and attack surface
 

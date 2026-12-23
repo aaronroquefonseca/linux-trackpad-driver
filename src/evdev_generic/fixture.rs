@@ -17,6 +17,7 @@ pub(crate) struct Device {
     pub keys: Vec<u16>,
     pub abs: Vec<u16>,
     pub props: Vec<u16>,
+    pub driver: &'static str,
 }
 
 /// I2C clickpad without pressure, five slots.
@@ -44,6 +45,7 @@ pub(crate) fn l0_device() -> Device {
             ABS_MT_TRACKING_ID,
         ],
         props: vec![INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD],
+        driver: "hid-multitouch",
     }
 }
 
@@ -85,6 +87,9 @@ pub(crate) fn sysfs(root: &Path, devices: &[Device]) -> String {
         {
             write(&format!("id/{field}"), format!("{value:04x}\n"));
         }
+        std::fs::create_dir(dir.join("device")).unwrap();
+        let driver = Path::new("../../bus/hid/drivers").join(device.driver);
+        std::os::unix::fs::symlink(driver, dir.join("device/driver")).unwrap();
         let event = class.join(format!("event{n}"));
         std::fs::create_dir_all(&event).unwrap();
         std::os::unix::fs::symlink(&dir, event.join("device")).unwrap();

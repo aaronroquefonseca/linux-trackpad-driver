@@ -453,7 +453,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     };
     sink.create_pointer()?;
     if let Err(e) = sink.create_extras() {
-        log::warn!("touchpad: no virtual keyboard, key actions are dropped: {e:#}");
+        log::warn!("touchpad: no virtual keyboard and mouse, their actions are dropped: {e:#}");
     }
     let mut proxy = ClickProxy::new(
         ProxySettings::from(&cfg),
@@ -465,7 +465,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         LogHaptic,
         PumpSource::Idle,
     )
-    .with_native_pad(source.geometry());
+    .with_native_pad(source.geometry(), pad.kernel_lifts_late);
     proxy.set_display(Arc::clone(display));
     let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));

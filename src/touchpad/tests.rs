@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::TouchpadConfig;
 use crate::evdev_generic::fixture::*;
-use crate::evdev_generic::Event;
+use crate::evdev_generic::{Event, ABS_MT_TOOL_TYPE};
 use crate::proxy::*;
 use std::sync::atomic::Ordering;
 
@@ -72,7 +72,7 @@ impl Rig {
         }
         let geometry = pad.geometry();
         let mut proxy = TestProxy::new(ProxySettings::from(&cfg), grab, sink, LogHaptic, pad)
-            .with_native_pad(geometry);
+            .with_native_pad(geometry, info.kernel_lifts_late);
         proxy.set_pump_ready(true);
         proxy.attach(&DeviceReadyEvent {
             devnode: "/dev/input/event0".to_string(),
@@ -254,8 +254,15 @@ fn a_physical_click_is_not_a_five_finger_tap() {
 fn a_tap_does_not_include_the_kernels_lift_delay() {
     // Recorded on a Dell Inspiron 5406: the last fingers lift without a
     // report, so the kernel ends the touch 100 ms later, here after 320 ms.
-    for (hold_ms, taps) in [(220, 1), (420, 0)] {
-        let mut rig = Rig::new(&l0_device(), "[gesture]\ntap_5 = \"right\"");
+    // Other drivers add no delay, so there the touch really was that long.
+    for (driver, hold_ms, taps) in [
+        ("hid-multitouch", 220, 1),
+        ("hid-multitouch", 420, 0),
+        ("psmouse", 220, 0),
+    ] {
+        let mut device = l0_device();
+        device.driver = driver;
+        let mut rig = Rig::new(&device, "[gesture]\ntap_5 = \"right\"");
         rig.pace = Duration::from_millis(10);
         rig.frame(&fingers(5));
         let mut wire = Vec::new();
@@ -267,7 +274,7 @@ fn a_tap_does_not_include_the_kernels_lift_delay() {
         }
         wire.extend(five_finger_lift(&mut rig));
         let presses = values(&wire, BTN_RIGHT).iter().filter(|&&v| v == 1).count();
-        assert_eq!(presses, taps, "held {hold_ms} ms");
+        assert_eq!(presses, taps, "{driver}, held {hold_ms} ms");
     }
 }
 
@@ -465,6 +472,17 @@ fn l1_clicks_forces_and_slides_at_the_users_pressures() {
     // One light finger holds the slide action.
     let slide = rig.frame(&[abs(ABS_MT_SLOT, 1), abs(ABS_MT_TRACKING_ID, -1)]);
     assert_eq!(values(&slide, BTN_LEFT), [1]);
+}
+
+#[test]
+fn a_touch_that_becomes_a_palm_does_not_click() {
+    let settings = "[touchpad]\npress_pressure = 300\nrelease_pressure = 200";
+    for (tool, clicks) in [(0, 1), (2, 0)] {
+        let mut rig = Rig::new(&l1_device(), settings);
+        rig.frame(&fingers(1));
+        let press = rig.frame(&[abs(ABS_MT_TOOL_TYPE, tool), abs(ABS_MT_PRESSURE, 900)]);
+        assert_eq!(values(&press, BTN_LEFT).len(), clicks, "tool {tool}");
+    }
 }
 
 #[test]

@@ -355,8 +355,6 @@ pub struct ClickProxy<G, U, H, S> {
     /// Bare physical left hold from the last accepted report (no contacts).
     /// Idle release processing preserves it without replaying touch data.
     physical_left_down: bool,
-    /// Last `BTN_LEFT` value on [`UinputSink::clickpad_button`].
-    clickpad_down: bool,
     /// A down pulse fired for the live first-level latch (old-service
     /// `pressed_haptic_triggered` parity): the release edge owes the
     /// actuator its up-pulse. Silent presses (`haptic == 0`, `none`
@@ -384,6 +382,7 @@ pub struct ClickProxy<G, U, H, S> {
     pending_buttons: Option<PendingButtons>,
     /// Coordinate space of a non-Apple pad. `None` = Apple.
     native_pad: Option<PadGeometry>,
+    kernel_lifts_late: bool,
     /// When the last report was handled.
     last_report: Option<std::time::Instant>,
     /// Right/middle bits of a non-Apple pad's own buttons on the wire.
@@ -471,12 +470,12 @@ where
             max_slot: 0,
             btn_left_down: false,
             physical_left_down: false,
-            clickpad_down: false,
             pressed_haptic: false,
             force_haptic: false,
             pending_force: None,
             pending_buttons: None,
             native_pad: None,
+            kernel_lifts_late: false,
             last_report: None,
             native_buttons: 0,
             gestures: GestureTracker::default(),
@@ -491,8 +490,10 @@ where
 
     /// Serve a non-Apple pad: use its coordinate space and pass on the
     /// buttons its source reports, also while fingers rest on it.
-    pub fn with_native_pad(mut self, geometry: PadGeometry) -> Self {
+    /// `kernel_lifts_late`: see [`KERNEL_LIFT_DELAY`].
+    pub fn with_native_pad(mut self, geometry: PadGeometry, kernel_lifts_late: bool) -> Self {
         self.native_pad = Some(geometry);
+        self.kernel_lifts_late = kernel_lifts_late;
         self
     }
 
@@ -727,7 +728,6 @@ where
             || !self.held_slide.is_empty()
             || self.btn_left_down
             || self.physical_left_down
-            || self.clickpad_down
             || self.max_slot > 0
             || !self.last_pos.is_empty()
             || self.pending_force.is_some()
@@ -742,7 +742,6 @@ where
             let wire = self
                 .emit_gesture_keys(&gesture_keys, 0)
                 .and_then(|()| self.emit_native_buttons(0))
-                .and_then(|()| self.emit_clickpad_button(false))
                 .and_then(|()| self.release_held(false))
                 .and_then(|()| self.release_contacts())
                 .and_then(|()| self.uinput.sync());
@@ -764,7 +763,6 @@ where
         self.held_slide.clear();
         self.btn_left_down = false;
         self.physical_left_down = false;
-        self.clickpad_down = false;
         self.pressed_haptic = false;
         self.force_haptic = false;
         // Owned detach ends the session: retire queued pulses (tagged with
@@ -923,12 +921,11 @@ where
         };
         self.advance_gesture_press(now)?;
         // Or a quick tap would count as `KERNEL_LIFT_DELAY` longer than it was.
-        // On a pad without that delay, a touch at rest gets as much extra time.
         let silence = self
             .last_report
             .replace(now)
             .map_or(std::time::Duration::ZERO, |last| now - last);
-        let late_lift = self.native_pad.is_some()
+        let late_lift = self.kernel_lifts_late
             && frame.fingers.is_empty()
             // The timer starts a little before the driver reads the report.
             && silence >= KERNEL_LIFT_DELAY * 9 / 10;
@@ -987,7 +984,6 @@ where
         self.emit_touch_frame(&frame, cfg, now, new_click)?;
         if self.native_pad.is_some() {
             self.emit_native_buttons(frame.clicks)?;
-            self.emit_clickpad_button(pad_pressed)?;
         }
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
@@ -1291,28 +1287,23 @@ where
         Ok(())
     }
 
-    /// A clickpad's own press, on change only.
-    fn emit_clickpad_button(&mut self, down: bool) -> Result<()> {
-        if let Some(node) = self.uinput.clickpad_button() {
-            if down != self.clickpad_down {
-                node.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
-                self.clickpad_down = down;
-            }
-        }
-        Ok(())
-    }
-
-    /// Right and middle buttons of a non-Apple pad, on change only. A code a
-    /// pressure action holds is left to that action.
+    /// Right and middle buttons of a non-Apple pad, and the press of a
+    /// clickpad with a node of its own, on change only. A code a pressure
+    /// action holds is left to that action.
     fn emit_native_buttons(&mut self, buttons: u8) -> Result<()> {
-        use crate::evdev_generic::{BUTTON_MIDDLE, BUTTON_RIGHT};
+        use crate::evdev_generic::{BUTTON_LEFT, BUTTON_MIDDLE, BUTTON_RIGHT};
         for (bit, code) in [(BUTTON_RIGHT, BTN_RIGHT), (BUTTON_MIDDLE, BTN_MIDDLE)] {
             if (self.native_buttons ^ buttons) & bit != 0 && !self.is_down((EV_KEY, code)) {
                 self.uinput
                     .emit(EV_KEY, code, i32::from(buttons & bit != 0))?;
             }
         }
-        self.native_buttons = buttons & (BUTTON_RIGHT | BUTTON_MIDDLE);
+        if let Some(pad) = self.uinput.clickpad_button() {
+            if (self.native_buttons ^ buttons) & BUTTON_LEFT != 0 {
+                pad.emit(EV_KEY, BTN_LEFT, i32::from(buttons & BUTTON_LEFT != 0))?;
+            }
+        }
+        self.native_buttons = buttons;
         Ok(())
     }
 

@@ -39,7 +39,7 @@ const SYN_DROPPED: u16 = 3;
 const BTN_TOOL_PEN: u16 = 0x140;
 const ABS_MT_WIDTH_MAJOR: u16 = 50;
 const ABS_MT_WIDTH_MINOR: u16 = 51;
-const ABS_MT_TOOL_TYPE: u16 = 55;
+pub(crate) const ABS_MT_TOOL_TYPE: u16 = 55;
 const ABS_MT_DISTANCE: u16 = 59;
 const MT_TOOL_PALM: i32 = 2;
 const INPUT_PROP_DIRECT: u16 = 1;
@@ -82,6 +82,8 @@ pub struct PadInfo {
     /// Bus, vendor, product, version.
     pub id: [u16; 4],
     pub has_pressure: bool,
+    /// `hid-multitouch` ends touches the pad stopped reporting, a while later.
+    pub kernel_lifts_late: bool,
     /// Why this driver cannot serve the pad.
     pub unsupported: Option<String>,
     keys: Bitmap,
@@ -201,6 +203,8 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
             .to_string(),
         id,
         has_pressure: abs.has(ABS_MT_PRESSURE),
+        kernel_lifts_late: std::fs::read_link(device.join("device/driver"))
+            .is_ok_and(|driver| driver.ends_with("hid-multitouch")),
         unsupported,
         keys,
         abs,
@@ -726,8 +730,10 @@ impl<I: PadIo> EvdevPad<I> {
                 orientation: 0,
                 touch_major: 0,
                 touch_minor: 0,
+                // A palm must not click.
                 pressure: self
                     .thresholds
+                    .filter(|_| !slot.palm)
                     .map_or(0, |t| t.code(slot.get(ABS_MT_PRESSURE))),
                 contact: true,
             });
