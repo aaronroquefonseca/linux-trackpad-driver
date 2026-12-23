@@ -2,6 +2,7 @@
 
 Source truth: `src/config.rs` (`Config`, `DeviceConfig`, `PointerConfig`,
 `ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `GestureConfig`, `SpoofConfig`,
+`TouchpadConfig`,
 `Config::validate`, `parse_click_action`), `src/clicks.rs` (thresholds, force
 level), `src/init.rs` (`resolve_polling`), `src/daemon.rs` (startup snapshot,
 no live reload), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
@@ -9,8 +10,9 @@ Shipped defaults: `config/default.toml` (= `Config::default()`).
 
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`/`slide`); L2 pressure+host buzz all
-active (Apple proprietary today, ChromeOS standard planned). Only Apple Magic
-Trackpad 2 implemented; others planned.
+active (Apple proprietary today, ChromeOS standard planned). Implemented: Apple
+Magic Trackpad 2, and built-in L0/L1 touchpads through `[touchpad]` (see
+[Other touchpads](#other-touchpads-touchpad)).
 
 ## Loading
 
@@ -89,6 +91,11 @@ restart (live reload planned).
 | `spoof.slide` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while sliding. Omitted = real. |
 | `spoof.click` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count under a standard press. Omitted = real. |
 | `spoof.force` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while the force level holds. Omitted = real. |
+| `touchpad` | table | — | — | `enhanced_clicks` | Opt-in for a laptop's own, non-Apple touchpad. No effect on Apple trackpads. |
+| `touchpad.device` | string | `""`, `"auto"` or a device name | `""` | `enhanced_clicks` | `""` = off. `"auto"` = the only supported touchpad; with several, none is used. Otherwise the exact name `ltd doctor` prints. |
+| `touchpad.press_pressure` | integer | `0`, or the pad's own range | `0` | `touchpad.device` | Pressure that counts as a click, in the pad's units. `0` = off: the physical click is used. |
+| `touchpad.release_pressure` | integer | `1` to below `press_pressure` | `0` | `touchpad.press_pressure` | A click ends at or below this pressure. |
+| `touchpad.force_pressure` | integer | `0`, or above `press_pressure` | `0` | `touchpad.press_pressure` | Pressure of the force level. `0` = off. It ends as far below its threshold as a click does, but not below `press_pressure`. |
 
 For a silent five-finger window drag, use `slide_5 = "super+left"` under
 `[slide]`, `[spoof.slide]` with `5 = 1`, `[spoof] actions_follow_spoof = false`,
@@ -127,7 +134,7 @@ haptic feedback. All fingers must lift before the next gesture.
 
 - `false`: device works via init alone — plain kernel/libinput passthrough.
   The proxy still subscribes but short-circuits to passthrough; all `[pointer]` /
-  `[click]` / `[haptics]` / `[force]` / `[slide]` / `[gesture]` / `[spoof]` tuning is parsed
+  `[click]` / `[haptics]` / `[force]` / `[slide]` / `[gesture]` / `[spoof]` / `[touchpad]` tuning is parsed
   but **not acted on**. `[device]` still acts.
 - `true` (default): proxy grabs the physical node once the pump is ready and
   emits the click/button/key pipeline. Grab failure degrades to passthrough
@@ -177,6 +184,78 @@ and coordinate changes.
 
 Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
 [amt-raw technical notes](https://github.com/Infinality/amt-raw/blob/main/docs/TECHNICAL.md#preferred-pointer-resampling-delayed-interpolation)
+
+## Other touchpads (`[touchpad]`)
+
+The driver can also serve a laptop's own touchpad, next to an Apple trackpad
+or without one. It is off until you name the pad, so installing or upgrading
+never takes over a touchpad.
+
+1. Run `ltd doctor`. It lists the touchpads it found, their tier, and why any
+   of them is not supported.
+2. Set the name (or `"auto"` if there is only one) and restart the service:
+
+```toml
+schema_version = 1
+[pointer]
+speed = 120
+[spoof.slide]
+3 = 4                    # three resting fingers look like four
+[touchpad]
+device = "auto"
+```
+
+What works:
+
+| Setting | L0 (no pressure) | L1 (pressure), no thresholds set | L1 with `press_pressure` |
+| --- | --- | --- | --- |
+| `[pointer] speed` | yes | yes | yes |
+| `[spoof.slide]` | yes | yes | yes |
+| `[spoof.click]` | while the pad is physically clicked | same | while a pressure click holds |
+| physical click | passed through | passed through | see below |
+| `[click] click_1..5`, `[slide]` | inactive | inactive | yes |
+| `[force]` actions, `[spoof.force]` | inactive | inactive | with `force_pressure` |
+| `[click] sensitivity`, `margin`, `[force] force_offset` | never used (Apple units) | same | same |
+| `[haptics]`, `[device]` | inactive | inactive | inactive |
+
+`[pointer]`, `[click]`, `[slide]`, `[force]` and `[spoof]` are shared with an
+Apple trackpad if you use both. Tap to click, natural scrolling and similar
+desktop settings keep working, because the virtual touchpad has the same name,
+IDs, size and properties as the real one.
+
+**Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
+another 0 to 1023, and most report how much finger touches the pad, not force.
+The driver therefore has no default and does not reuse Apple's numbers. Stop
+the service and watch the pressure while you rest and press a finger, for
+example with `sudo libinput measure touchpad-pressure` or the
+`ABS_MT_PRESSURE` lines of `sudo evtest`. Set `press_pressure` above what a
+resting or moving finger reaches and `release_pressure` below that press but
+still above a light touch:
+
+```toml
+schema_version = 1
+[touchpad]
+device = "auto"
+press_pressure = 90      # example only, measure your own pad
+release_pressure = 70
+force_pressure = 150
+```
+
+With pressure clicks on, a clickpad's own switch no longer clicks, since one
+press would click twice; separate buttons still work. Values outside the pad's
+range turn pressure clicks off with a warning in the log, and the physical
+click works.
+
+**Not supported:** USB and Bluetooth touchpads, Apple's built-in trackpads,
+pads with driver-controlled haptics (tier L2s), and pads that do not track each
+finger (semi-mt, single-touch, or fewer slots than the fingers they count).
+Touchscreens, tablets and virtual devices are never considered.
+
+**If something goes wrong** the native touchpad comes back: when the service
+stops, crashes or is killed, on any read or output error, and within about
+three seconds if its input thread hangs. The driver takes the pad over only
+while nothing touches it. Without a working pointer, press Ctrl+Alt+F3, log in
+and run `sudo systemctl stop linux-trackpad-driver`.
 
 ## Evdev override (`LTD_EVDEV_NODE`)
 

@@ -260,6 +260,19 @@ pub struct UinputAbsSetup {
     absinfo: InputAbsinfo,
 }
 
+/// Description of a non-Apple pad's own node, repeated on the virtual one so
+/// libinput and the desktop treat it like the original.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadMirror {
+    pub name: String,
+    /// Bus, vendor, product, version.
+    pub id: [u16; 4],
+    pub keys: Vec<u16>,
+    /// Code, minimum, maximum, resolution.
+    pub axes: Vec<(u16, i32, i32, i32)>,
+    pub props: Vec<u16>,
+}
+
 /// Best-effort uinput sink with real device creation (`UI_DEV_SETUP` +
 /// `UI_SET_EVBIT/KEYBIT/ABSBIT` + `UI_ABS_SETUP` + `UI_DEV_CREATE`).
 /// One instance drives ONE virtual node ([`UinputRole`]); the daemon owns
@@ -270,6 +283,7 @@ pub struct UinputAbsSetup {
 pub struct RealUinput {
     node: String,
     role: UinputRole,
+    mirror: Option<PadMirror>,
     pub(super) fd: Mutex<Option<std::fs::File>>,
     pub(super) created: std::sync::atomic::AtomicBool,
     /// Staged `input_event` bytes, flushed as one `write(2)` per `sync()`
@@ -299,10 +313,19 @@ impl RealUinput {
         Self::with_role(node, UinputRole::Extras)
     }
 
+    /// Pointer-node instance that repeats a non-Apple pad's description.
+    pub fn new_mirror(node: &str, mirror: PadMirror) -> Self {
+        Self {
+            mirror: Some(mirror),
+            ..Self::new(node)
+        }
+    }
+
     fn with_role(node: &str, role: UinputRole) -> Self {
         Self {
             node: node.to_string(),
             role,
+            mirror: None,
             fd: Mutex::new(None),
             created: std::sync::atomic::AtomicBool::new(false),
             staging: Mutex::new(Vec::new()),
@@ -391,30 +414,36 @@ impl RealUinput {
     /// each role independently and continues pointer-only when extras
     /// fails (and vice versa on teardown, where both destroys always run).
     pub(super) fn create_plan_for(role: UinputRole) -> Vec<CreateOp> {
+        match role {
+            UinputRole::Pointer => Self::create_plan(
+                pointer_evbits(),
+                &pointer_keybits(),
+                &uinput_abs_setup(),
+                &[INPUT_PROP_POINTER],
+            ),
+            UinputRole::Extras => Self::create_plan(extras_evbits(), &extras_keybits(), &[], &[]),
+        }
+    }
+
+    pub(super) fn create_plan(
+        evbits: Vec<u16>,
+        keybits: &[u16],
+        axes: &[(u16, i32, i32, i32)],
+        props: &[u16],
+    ) -> Vec<CreateOp> {
         let mut plan = Vec::new();
-        let evbits = match role {
-            UinputRole::Pointer => pointer_evbits(),
-            UinputRole::Extras => extras_evbits(),
-        };
         for ev in evbits {
             plan.push(CreateOp::Bit(ui_set_evbit(), ev as libc::c_int));
         }
-        let keybits = match role {
-            UinputRole::Pointer => pointer_keybits(),
-            UinputRole::Extras => extras_keybits(),
-        };
-        for key in keybits {
+        for &key in keybits {
             plan.push(CreateOp::Bit(ui_set_keybit(), key as libc::c_int));
         }
-        if role == UinputRole::Pointer {
-            for (code, mn, mx, res) in uinput_abs_setup() {
-                plan.push(CreateOp::Bit(ui_set_absbit(), code as libc::c_int));
-                plan.push(CreateOp::Abs(code, mn, mx, res));
-            }
-            plan.push(CreateOp::Bit(
-                ui_set_propbit(),
-                INPUT_PROP_POINTER as libc::c_int,
-            ));
+        for &(code, mn, mx, res) in axes {
+            plan.push(CreateOp::Bit(ui_set_absbit(), code as libc::c_int));
+            plan.push(CreateOp::Abs(code, mn, mx, res));
+        }
+        for &prop in props {
+            plan.push(CreateOp::Bit(ui_set_propbit(), prop as libc::c_int));
         }
         plan.push(CreateOp::DevSetup);
         plan.push(CreateOp::DevCreate);
@@ -469,17 +498,17 @@ impl RealUinput {
         }
         let mut guard = self.fd.lock().unwrap_or_else(|e| e.into_inner());
         let fd = Self::open_locked(&mut guard, &self.node)?;
-        let r = Self::create_on(fd, self.role);
+        let r = self.create_on(fd);
         if r.is_err() {
             *guard = None;
         } else {
             self.created
                 .store(true, std::sync::atomic::Ordering::SeqCst);
-            let dev_name = match self.role {
-                UinputRole::Pointer => UINPUT_NAME,
-                UinputRole::Extras => UINPUT_EXTRAS_NAME,
-            };
-            log::info!("proxy: uinput node {} created ({dev_name})", self.node);
+            log::info!(
+                "proxy: uinput node {} created ({})",
+                self.node,
+                self.device_name()
+            );
         }
         r
     }
@@ -489,25 +518,44 @@ impl RealUinput {
         self.fd.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
-    fn create_on(fd: std::os::unix::io::RawFd, role: UinputRole) -> Result<()> {
+    fn device_name(&self) -> &str {
+        match (&self.mirror, self.role) {
+            (Some(mirror), _) => &mirror.name,
+            (None, UinputRole::Pointer) => UINPUT_NAME,
+            (None, UinputRole::Extras) => UINPUT_EXTRAS_NAME,
+        }
+    }
+
+    fn create_on(&self, fd: std::os::unix::io::RawFd) -> Result<()> {
+        let [bustype, vendor, product, version] = self.mirror.as_ref().map_or(
+            [
+                UINPUT_BUSTYPE,
+                UINPUT_VENDOR,
+                UINPUT_PRODUCT,
+                UINPUT_VERSION,
+            ],
+            |mirror| mirror.id,
+        );
         let mut setup = UinputSetup {
             id: InputId {
-                bustype: UINPUT_BUSTYPE,
-                vendor: UINPUT_VENDOR,
-                product: UINPUT_PRODUCT,
-                version: UINPUT_VERSION,
+                bustype,
+                vendor,
+                product,
+                version,
             },
             name: [0u8; 80],
             ff_effects_max: 0,
         };
-        let dev_name = match role {
-            UinputRole::Pointer => UINPUT_NAME,
-            UinputRole::Extras => UINPUT_EXTRAS_NAME,
-        };
-        let name = dev_name.as_bytes();
+        let name = self.device_name().as_bytes();
         let n = name.len().min(79);
         setup.name[..n].copy_from_slice(&name[..n]);
-        Self::run_plan(fd, &Self::create_plan_for(role), &setup)
+        let plan = match &self.mirror {
+            Some(mirror) => {
+                Self::create_plan(pointer_evbits(), &mirror.keys, &mirror.axes, &mirror.props)
+            }
+            None => Self::create_plan_for(self.role),
+        };
+        Self::run_plan(fd, &plan, &setup)
     }
 
     /// `write_all` completes partial writes, retries EINTR, and treats zero

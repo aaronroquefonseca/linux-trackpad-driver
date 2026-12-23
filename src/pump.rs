@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::apple_parse::{TouchFrame, TouchSource, DOUBLE_REPORT_ID};
+use crate::evdev_generic::EvdevPad;
 use crate::proxy::PumpActivity;
 
 /// Max hidraw report size (matches old service buffer reuse).
@@ -419,11 +420,16 @@ fn is_transport_short(id: u8, n: usize) -> bool {
 pub enum PumpSource {
     Idle,
     Live(HidrawSource<FileReader>),
+    /// Non-Apple touchpad.
+    Touchpad(EvdevPad<std::fs::File>),
 }
 
 impl TouchSource for PumpSource {
     fn tier(&self) -> crate::apple_parse::CapabilityTier {
-        crate::apple_parse::CapabilityTier::L2p
+        match self {
+            PumpSource::Touchpad(s) => s.tier(),
+            _ => crate::apple_parse::CapabilityTier::L2p,
+        }
     }
     fn pressure_units(&self) -> crate::apple_parse::PressureUnits {
         crate::apple_parse::PressureUnits::Arbitrary
@@ -432,18 +438,27 @@ impl TouchSource for PumpSource {
         match self {
             PumpSource::Idle => None,
             PumpSource::Live(s) => s.poll_fd(),
+            PumpSource::Touchpad(s) => s.poll_fd(),
         }
     }
     fn has_pending_frame(&self) -> bool {
         match self {
             PumpSource::Idle => false,
             PumpSource::Live(s) => s.has_pending_frame(),
+            PumpSource::Touchpad(s) => s.has_pending_frame(),
         }
     }
     fn poll_frame(&mut self) -> Result<Option<TouchFrame>> {
         match self {
             PumpSource::Idle => Ok(None),
             PumpSource::Live(s) => s.poll_frame(),
+            PumpSource::Touchpad(s) => s.poll_frame(),
+        }
+    }
+    fn native_axes(&self, contact: u8) -> Option<Vec<(u16, i32)>> {
+        match self {
+            PumpSource::Touchpad(s) => s.native_axes(contact),
+            _ => None,
         }
     }
 }

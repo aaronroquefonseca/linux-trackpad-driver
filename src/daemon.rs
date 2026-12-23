@@ -128,8 +128,7 @@ where
         }
     }
 
-    /// Borrow the managed proxy (tests drive frames / assert wire through this).
-    #[cfg(test)]
+    /// Borrow the managed proxy.
     pub(crate) fn proxy(&self) -> &std::sync::Arc<std::sync::Mutex<ClickProxy<G, U, H, S>>> {
         &self.proxy
     }
@@ -441,7 +440,7 @@ impl ShutdownOutcome {
 /// until `timeout`, recovering poison immediately. Returns `None` on
 /// timeout so the caller reports incomplete cleanup instead of hanging.
 /// The 1 ms poll keeps latency low without busy-spinning.
-fn lock_bounded<'a, T>(
+pub(crate) fn lock_bounded<'a, T>(
     mutex: &'a std::sync::Mutex<T>,
     timeout: std::time::Duration,
 ) -> Option<std::sync::MutexGuard<'a, T>> {
@@ -1285,6 +1284,8 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     }
     let mut overflow_reported = false;
     let mut display_due = std::time::Instant::now();
+    let mut touchpad = crate::touchpad::TouchpadSession::new(cfg);
+    let mut touchpad_failure = None;
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);
         if session.worker_died() {
@@ -1296,6 +1297,11 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
         if now >= display_due && session.display.take_request() {
             session.display.set(crate::display::fastest_refresh_hz());
             display_due = now + crate::display::CHECK_INTERVAL;
+        }
+        if let Err(e) = touchpad.tick(now) {
+            log::error!("{e:#}; shutting down");
+            touchpad_failure = Some(e);
+            break;
         }
         if let Some(source) = &monitor {
             match source.drain() {
@@ -1337,6 +1343,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
         }
     }
     log::info!("shutdown requested; detaching session and stopping pump...");
+    touchpad.shutdown();
     let outcome = session.shutdown(&ready_hub);
     log::info!(
         "shutdown complete (had_session={}, worker_panicked={}, pump_join_timed_out={}, cleanup_incomplete={})",
@@ -1357,7 +1364,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
              process exit reclaims the grab"
         );
     }
-    Ok(())
+    touchpad_failure.map_or(Ok(()), Err)
 }
 
 /// Classify a devnode against a scanned device list. Fails closed: an

@@ -154,13 +154,48 @@ pub fn release_threshold(cfg: &Config) -> u8 {
 /// for tests and downstream classifiers.
 pub const SPOOF_PAIR_DX: i32 = 18;
 pub const SPOOF_RING_RADIUS: i32 = 24;
-/// Axis clamps for synthesized contacts (pointer-node ranges, see
-/// [`crate::proxy::uinput_abs_setup`]): the centroid ± pattern stays
-/// inside the ranges except for pathological edge touches.
-pub const SPOOF_X_MIN: i32 = -3678;
-pub const SPOOF_X_MAX: i32 = 3934;
-pub const SPOOF_Y_MIN: i32 = -2478;
-pub const SPOOF_Y_MAX: i32 = 2587;
+
+/// Position range and density (units/mm) of one pad axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AxisRange {
+    pub min: i32,
+    pub max: i32,
+    pub resolution: i32,
+}
+
+/// Coordinate space of the pad behind the proxy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PadGeometry {
+    pub x: AxisRange,
+    pub y: AxisRange,
+}
+
+impl PadGeometry {
+    pub const APPLE: Self = Self {
+        x: AxisRange {
+            min: crate::proxy::POSITION_MIN_X,
+            max: crate::proxy::POSITION_MAX_X,
+            resolution: crate::proxy::POSITION_RES_X,
+        },
+        y: AxisRange {
+            min: crate::proxy::POSITION_MIN_Y,
+            max: crate::proxy::POSITION_MAX_Y,
+            resolution: crate::proxy::POSITION_RES_Y,
+        },
+    };
+
+    /// Convert a spoof pattern distance from Apple units, keeping its physical
+    /// size and never collapsing two contacts onto one point.
+    fn pattern(&self, dx: i32, dy: i32) -> (f64, f64) {
+        let scale = |d: i32, own: AxisRange, apple: AxisRange| {
+            (f64::from(d) * f64::from(own.resolution) / f64::from(apple.resolution)).max(1.0)
+        };
+        (
+            scale(dx, self.x, Self::APPLE.x),
+            scale(dy, self.y, Self::APPLE.y),
+        )
+    }
+}
 
 /// First synthetic contact id. Physical ids are 4-bit (`0..=15`), so
 /// synthetic contacts never share a slot or motion history with a real one.
@@ -178,7 +213,11 @@ pub const SPOOF_ID_BASE: u8 = 0x10;
 /// count the input slice is returned unchanged (ids and positions
 /// preserved — no synthetic jitter). Empty input (or `virtual_n == 0`)
 /// yields no contacts.
-pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8) -> Vec<FingerContact> {
+pub fn spoof_contacts(
+    real: &[FingerContact],
+    virtual_n: u8,
+    pad: &PadGeometry,
+) -> Vec<FingerContact> {
     let touching: Vec<&FingerContact> = real.iter().filter(|f| touch_present(f)).collect();
     let want = virtual_n.clamp(1, 5) as usize;
     if touching.is_empty() || virtual_n == 0 {
@@ -194,14 +233,16 @@ pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8) -> Vec<FingerContac
     if want == 1 {
         pts.push((cx, cy));
     } else if want == 2 {
-        pts.push((cx - i64::from(SPOOF_PAIR_DX), cy));
-        pts.push((cx + i64::from(SPOOF_PAIR_DX), cy));
+        let dx = pad.pattern(SPOOF_PAIR_DX, 0).0.round() as i64;
+        pts.push((cx - dx, cy));
+        pts.push((cx + dx, cy));
     } else {
+        let (radius_x, radius_y) = pad.pattern(SPOOF_RING_RADIUS, SPOOF_RING_RADIUS);
         for k in 0..want {
             let ang =
                 -std::f64::consts::FRAC_PI_2 + 2.0 * std::f64::consts::PI * k as f64 / want as f64;
-            let dx = (f64::from(SPOOF_RING_RADIUS) * ang.cos()).round() as i64;
-            let dy = (f64::from(SPOOF_RING_RADIUS) * ang.sin()).round() as i64;
+            let dx = (radius_x * ang.cos()).round() as i64;
+            let dy = (radius_y * ang.sin()).round() as i64;
             pts.push((cx + dx, cy + dy));
         }
     }
@@ -209,8 +250,8 @@ pub fn spoof_contacts(real: &[FingerContact], virtual_n: u8) -> Vec<FingerContac
         .enumerate()
         .map(|(i, (x, y))| FingerContact {
             id: SPOOF_ID_BASE + i as u8,
-            x: x.clamp(i64::from(SPOOF_X_MIN), i64::from(SPOOF_X_MAX)) as i32,
-            y: y.clamp(i64::from(SPOOF_Y_MIN), i64::from(SPOOF_Y_MAX)) as i32,
+            x: x.clamp(i64::from(pad.x.min), i64::from(pad.x.max)) as i32,
+            y: y.clamp(i64::from(pad.y.min), i64::from(pad.y.max)) as i32,
             contact: true,
             ..template
         })
@@ -2320,14 +2361,14 @@ mod tests {
     #[test]
     fn spoof_contacts_identity_on_equal_count() {
         let real = vec![finger(7, 200), finger(3, 200)];
-        let out = spoof_contacts(&real, 2);
+        let out = spoof_contacts(&real, 2, &PadGeometry::APPLE);
         assert_eq!(out, real, "equal counts preserve ids/positions");
     }
 
     #[test]
     fn spoof_contacts_empty_and_zero() {
-        assert!(spoof_contacts(&[], 3).is_empty());
-        assert!(spoof_contacts(&[finger(1, 200)], 0).is_empty());
+        assert!(spoof_contacts(&[], 3, &PadGeometry::APPLE).is_empty());
+        assert!(spoof_contacts(&[finger(1, 200)], 0, &PadGeometry::APPLE).is_empty());
     }
 
     #[test]
@@ -2335,7 +2376,7 @@ mod tests {
         let mut a = finger(1, 200);
         a.x = 1000;
         a.y = 500;
-        let out = spoof_contacts(&[a], 2);
+        let out = spoof_contacts(&[a], 2, &PadGeometry::APPLE);
         assert_eq!(out.len(), 2);
         let cx = (out[0].x as i64 + out[1].x as i64) / 2;
         let cy = (out[0].y as i64 + out[1].y as i64) / 2;
@@ -2353,7 +2394,7 @@ mod tests {
         a.x = 0;
         a.y = 0;
         for want in [3u8, 4, 5] {
-            let out = spoof_contacts(&[a], want);
+            let out = spoof_contacts(&[a], want, &PadGeometry::APPLE);
             assert_eq!(out.len(), want as usize);
             let cx = out.iter().map(|f| i64::from(f.x)).sum::<i64>() / want as i64;
             let cy = out.iter().map(|f| i64::from(f.y)).sum::<i64>() / want as i64;
@@ -2370,19 +2411,20 @@ mod tests {
             }
         }
         // Single: exactly the centroid.
-        let out = spoof_contacts(&[a], 1);
+        let out = spoof_contacts(&[a], 1, &PadGeometry::APPLE);
         assert_eq!((out[0].x, out[0].y), (0, 0));
     }
 
     #[test]
     fn spoof_contacts_clamp_to_axes() {
         let mut a = finger(1, 200);
-        a.x = SPOOF_X_MAX;
-        a.y = SPOOF_Y_MAX;
-        let out = spoof_contacts(&[a], 3);
+        let pad = PadGeometry::APPLE;
+        a.x = pad.x.max;
+        a.y = pad.y.max;
+        let out = spoof_contacts(&[a], 3, &PadGeometry::APPLE);
         for f in &out {
-            assert!((SPOOF_X_MIN..=SPOOF_X_MAX).contains(&f.x));
-            assert!((SPOOF_Y_MIN..=SPOOF_Y_MAX).contains(&f.y));
+            assert!((pad.x.min..=pad.x.max).contains(&f.x));
+            assert!((pad.y.min..=pad.y.max).contains(&f.y));
         }
     }
 }

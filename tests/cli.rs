@@ -16,6 +16,7 @@ fn version_succeeds_without_loading_config() {
                 .env("LTD_BUILD_CHANNEL", "ignored-at-runtime")
                 .env("LTD_BUILD_COMMIT", "ignored-at-runtime")
                 .env("LTD_CONFIG", config)
+                .env("LTD_INPUT_SYSFS", "/nonexistent") // no host touchpads
                 .output()
                 .unwrap();
 
@@ -98,6 +99,7 @@ fn doctor_output(
         .arg("doctor")
         .args(args)
         .env("LTD_CONFIG", config)
+        .env("LTD_INPUT_SYSFS", "/nonexistent") // no host touchpads
         .env("LTD_SOCKET", socket)
         .env("PATH", "") // doctor requires no systemctl or other command
         .stdout(Stdio::piped())

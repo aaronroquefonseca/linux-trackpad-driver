@@ -123,7 +123,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::{FingerContact, TouchFrame, TouchSource};
-use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome};
+use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry};
 use crate::config::{ClickAction, Config, Gesture};
 use crate::gestures::GestureTracker;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
@@ -371,6 +371,10 @@ pub struct ClickProxy<G, U, H, S> {
     /// keys live in `held_*`; pending keys carry separate ownership so cancellation
     /// cannot release a never-pressed button or revive an old action.
     pending_buttons: Option<PendingButtons>,
+    /// Coordinate space of a non-Apple pad. `None` = Apple.
+    native_pad: Option<PadGeometry>,
+    /// Right/middle bits of a non-Apple pad's own buttons on the wire.
+    native_buttons: u8,
     gestures: GestureTracker,
     /// Gesture action on its way down and up again. The click machine sees no
     /// contacts meanwhile, so its keys never overlap another level's.
@@ -458,6 +462,8 @@ where
             force_haptic: false,
             pending_force: None,
             pending_buttons: None,
+            native_pad: None,
+            native_buttons: 0,
             gestures: GestureTracker::default(),
             gesture_press: None,
         }
@@ -466,6 +472,17 @@ where
     /// Share the display rate the daemon loop keeps up to date.
     pub fn set_display(&mut self, display: std::sync::Arc<crate::display::DisplayRate>) {
         self.display = display;
+    }
+
+    /// Serve a non-Apple pad: use its coordinate space and pass on the
+    /// buttons its source reports, also while fingers rest on it.
+    pub fn with_native_pad(mut self, geometry: PadGeometry) -> Self {
+        self.native_pad = Some(geometry);
+        self
+    }
+
+    fn geometry(&self) -> PadGeometry {
+        self.native_pad.unwrap_or(PadGeometry::APPLE)
     }
 
     pub fn is_attached(&self) -> bool {
@@ -708,6 +725,7 @@ where
             log::info!("proxy: tearing down session ({reason})");
             let wire = self
                 .emit_gesture_keys(&gesture_keys, 0)
+                .and_then(|()| self.emit_native_buttons(0))
                 .and_then(|()| self.release_held(false))
                 .and_then(|()| self.release_contacts())
                 .and_then(|()| self.uinput.sync());
@@ -736,6 +754,7 @@ where
         self.haptic.retire_session();
         self.pending_force = None;
         self.pending_buttons = None;
+        self.native_buttons = 0;
         self.last_pos.clear();
         self.motion = None;
         // The next connection may report at another rate.
@@ -915,8 +934,8 @@ where
         {
             self.gestures.cancel();
         }
-        self.physical_left_down =
-            frame.fingers.is_empty() && ClickMachine::physical_button(frame.clicks);
+        self.physical_left_down = (self.native_pad.is_some() || frame.fingers.is_empty())
+            && ClickMachine::physical_button(frame.clicks);
         // Haptic pressure byte = the press threshold (old-service parity:
         // `pressure=sensitivity`, `intensity=haptic`; never the strength
         // echoed as pressure).
@@ -924,6 +943,9 @@ where
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
         self.emit_touch_frame(&frame, cfg, now)?;
+        if self.native_pad.is_some() {
+            self.emit_native_buttons(frame.clicks)?;
+        }
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
         // idle polls must never turn that stale latch into a late down.
@@ -1233,6 +1255,20 @@ where
             self.uinput.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
             self.btn_left_down = down;
         }
+        Ok(())
+    }
+
+    /// Right and middle buttons of a non-Apple pad, on change only. A code a
+    /// pressure action holds is left to that action.
+    fn emit_native_buttons(&mut self, buttons: u8) -> Result<()> {
+        use crate::evdev_generic::{BUTTON_MIDDLE, BUTTON_RIGHT};
+        for (bit, code) in [(BUTTON_RIGHT, BTN_RIGHT), (BUTTON_MIDDLE, BTN_MIDDLE)] {
+            if (self.native_buttons ^ buttons) & bit != 0 && !self.is_down((EV_KEY, code)) {
+                self.uinput
+                    .emit(EV_KEY, code, i32::from(buttons & bit != 0))?;
+            }
+        }
+        self.native_buttons = buttons & (BUTTON_RIGHT | BUTTON_MIDDLE);
         Ok(())
     }
 
@@ -1826,11 +1862,14 @@ where
             .count();
         let status = if self.machine.force_active().is_some() {
             "force"
-        } else if self.machine.active().is_some() {
+        } else if self.machine.active().is_some()
+            || (self.native_pad.is_some() && self.physical_left_down)
+        {
             "click"
         } else {
             "slide"
         };
+        let geometry = self.geometry();
         // A possible gesture shows its real contacts at rest: only their raw
         // anchors advance, so motion resumes without a jump if it was none.
         let quiet = self.gestures.is_quiet();
@@ -1846,7 +1885,7 @@ where
         let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
         let fingers: Cow<'_, [FingerContact]> = match spoof {
             None => Cow::Borrowed(&frame.fingers),
-            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
+            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &geometry)),
         };
         let real_mask = frame
             .fingers
@@ -1994,6 +2033,12 @@ where
                 self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, sx)?;
                 self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, sy)?;
             }
+            if let Some(axes) = self.source.native_axes(f.id) {
+                for (code, value) in axes {
+                    self.uinput.emit(EV_ABS, code, value)?;
+                }
+                continue;
+            }
             self.uinput
                 .emit(EV_ABS, ABS_MT_PRESSURE, TOUCH_PRESSURE_NORM)?;
             self.uinput
@@ -2047,7 +2092,10 @@ where
         self.uinput.emit(
             EV_KEY,
             BTN_TOUCH,
-            i32::from(any_touch || ClickMachine::physical_button(frame.clicks)),
+            i32::from(
+                any_touch
+                    || (self.native_pad.is_none() && ClickMachine::physical_button(frame.clicks)),
+            ),
         )?;
         self.emit_tool_bits(present_count)?;
         self.emit_motion_tick(now)?;
@@ -2197,6 +2245,7 @@ where
     /// an edge. Only on a touch-count change, where consumers reset motion
     /// history, so the step to the new pattern is not read as motion.
     fn regroup(&mut self, fingers: &[FingerContact]) {
+        let PadGeometry { x, y } = self.geometry();
         let touching: Vec<&FingerContact> = fingers
             .iter()
             .filter(|f| clicks::touch_present(f))
@@ -2220,19 +2269,19 @@ where
         };
         let shift_x = inward(
             &mut touching.iter().map(|f| i64::from(f.x) + offset.0),
-            POSITION_MIN_X,
-            POSITION_MAX_X,
+            x.min,
+            x.max,
         );
         let shift_y = inward(
             &mut touching.iter().map(|f| i64::from(f.y) + offset.1),
-            POSITION_MIN_Y,
-            POSITION_MAX_Y,
+            y.min,
+            y.max,
         );
         for f in touching {
-            let ex = (i64::from(f.x) + offset.0 + shift_x)
-                .clamp(i64::from(POSITION_MIN_X), i64::from(POSITION_MAX_X));
-            let ey = (i64::from(f.y) + offset.1 + shift_y)
-                .clamp(i64::from(POSITION_MIN_Y), i64::from(POSITION_MAX_Y));
+            let ex =
+                (i64::from(f.x) + offset.0 + shift_x).clamp(i64::from(x.min), i64::from(x.max));
+            let ey =
+                (i64::from(f.y) + offset.1 + shift_y).clamp(i64::from(y.min), i64::from(y.max));
             self.last_pos.insert(
                 f.id,
                 PointerAnchor {
@@ -2248,13 +2297,14 @@ where
     /// with fractional-remainder carry. `speed` comes from the per-frame
     /// `&Config` (single source), never a frozen snapshot.
     fn scaled_pos(&mut self, id: u8, x: i32, y: i32, speed: u32) -> (i32, i32) {
+        let pad = self.geometry();
         match self.last_pos.entry(id) {
             Entry::Vacant(vacant) => {
                 // Clamp the first EMITTED report to the advertised bounds so
                 // a stationary out-of-range contact cannot step on its second
                 // frame; raw stays unclamped as the delta origin.
-                let ex = x.clamp(POSITION_MIN_X, POSITION_MAX_X);
-                let ey = y.clamp(POSITION_MIN_Y, POSITION_MAX_Y);
+                let ex = x.clamp(pad.x.min, pad.x.max);
+                let ey = y.clamp(pad.y.min, pad.y.max);
                 vacant.insert(PointerAnchor {
                     raw: (x, y),
                     emitted: (ex, ey),
@@ -2277,10 +2327,10 @@ where
                 anchor.rem = (num_x % 100, num_y % 100);
                 anchor.raw = (x, y);
                 let nx = (i64::from(anchor.emitted.0) + step_x)
-                    .clamp(i64::from(POSITION_MIN_X), i64::from(POSITION_MAX_X))
+                    .clamp(i64::from(pad.x.min), i64::from(pad.x.max))
                     as i32;
                 let ny = (i64::from(anchor.emitted.1) + step_y)
-                    .clamp(i64::from(POSITION_MIN_Y), i64::from(POSITION_MAX_Y))
+                    .clamp(i64::from(pad.y.min), i64::from(pad.y.max))
                     as i32;
                 anchor.emitted = (nx, ny);
                 (nx, ny)
@@ -2348,6 +2398,8 @@ use std::os::unix::io::AsRawFd;
 /// `EVIOCGRAB` grabber for a physical evdev node. Opens lazily on `grab()`.
 pub struct RealGrab {
     node: Mutex<String>,
+    /// Already open node to grab instead of opening `node`.
+    open_node: Mutex<Option<std::fs::File>>,
     fd: Mutex<Option<std::fs::File>>,
     grabbed: std::sync::atomic::AtomicBool,
 }
@@ -2356,9 +2408,19 @@ impl RealGrab {
     pub fn new(node: &str) -> Self {
         Self {
             node: Mutex::new(node.to_string()),
+            open_node: Mutex::new(None),
             fd: Mutex::new(None),
             grabbed: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Grab an evdev node that is also read through a clone of `file`: the
+    /// kernel delivers a grabbed node's events only to the open file that
+    /// holds the grab. Good for one grab, and refused while the pad is in use.
+    pub fn for_open_node(node: &str, file: std::fs::File) -> Self {
+        let grab = Self::new(node);
+        *grab.open_node.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+        grab
     }
 
     /// Point at a (re-)resolved node. Never retargets a live grab: if
@@ -2370,6 +2432,14 @@ impl RealGrab {
             self.ungrab();
         }
         *self.node.lock().unwrap_or_else(|e| e.into_inner()) = node.to_string();
+    }
+
+    fn held_node_is_idle(&self) -> bool {
+        self.fd
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|file| crate::evdev_generic::is_idle(file).unwrap_or(false))
     }
 
     /// Test hook: install an open fd as a live grab.
@@ -2388,11 +2458,20 @@ impl GrabDevice for RealGrab {
             return Ok(());
         }
         let node = self.node.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let file = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(&node)
-            .map_err(|e| anyhow::anyhow!("opening evdev '{node}': {e}"))?;
+        let open_node = self
+            .open_node
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        let must_be_idle = open_node.is_some();
+        let file = match open_node {
+            Some(file) => file,
+            None => std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&node)
+                .map_err(|e| anyhow::anyhow!("opening evdev '{node}': {e}"))?,
+        };
         let ret = unsafe { libc::ioctl(file.as_raw_fd(), eviocgrab_request() as libc::c_ulong, 1) };
         if ret < 0 {
             return Err(anyhow::anyhow!(
@@ -2403,6 +2482,11 @@ impl GrabDevice for RealGrab {
         *self.fd.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
         self.grabbed
             .store(true, std::sync::atomic::Ordering::SeqCst);
+        // A touch the desktop saw begin must also be seen ending there.
+        if must_be_idle && !self.held_node_is_idle() {
+            self.ungrab();
+            anyhow::bail!("'{node}' is being touched");
+        }
         Ok(())
     }
 
