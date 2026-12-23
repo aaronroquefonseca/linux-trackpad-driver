@@ -114,7 +114,8 @@ reports, for the pointer, scrolling and gestures:
   recent. The trackpad's rate is measured while a finger moves, so the first
   touch after connecting starts without interpolation. The monitor's rate is
   read again when a touch starts, at most every 5 seconds, and applies from a
-  following touch, so monitor changes need no restart. If it cannot be read, interpolation stays off.
+  following touch, so monitor changes need no restart. If it cannot be read,
+  interpolation stays off.
 - `0`: always off.
 - `60..=500`: always this rate.
 
@@ -123,19 +124,21 @@ report rate. The log shows the rate `"auto"` picks (`automatic output rate`).
 
 The proxy scales each measured position with `pointer.speed`, then interpolates
 between those positions. The delay is the longest of the last eight usable
-host-arrival intervals, so the proxy can interpolate between known samples.
-It skips missed ticks and stops scheduling once the last motion
-has been emitted. The curve reaches every measured segment endpoint and uses
-linear interpolation on starts, stops, or reversals along an axis. A sample gap
-over 75 ms starts a fresh trajectory. Bluetooth reports arriving in a burst
-can have closer host timestamps than their hardware sample times.
+host-arrival intervals, so the proxy can interpolate between known samples. It
+shrinks gradually after a late report. It skips missed ticks and stops
+scheduling once the last motion has been emitted. The curve reaches every
+measured segment endpoint and uses linear interpolation on starts, stops, or
+reversals along an axis. A sample gap over 75 ms starts a fresh trajectory.
+Bluetooth reports arriving in a burst can have closer host timestamps than
+their hardware sample times.
 
 All touches, including remapped finger counts, share one clock and move
 together. When a finger lands or lifts, every touch first reaches its last
-measured position. A click acts where the cursor is shown. Pressure actions and haptics still use the physical reports
-and existing action timers. The compositor still handles pointer acceleration,
-tap recognition, scrolling, and gestures on the virtual touchpad. Actual event
-spacing depends on OS scheduling and coordinate changes.
+measured position. A click acts where the cursor is shown. Pressure actions and
+haptics still use the physical reports and existing action timers. The
+compositor still handles pointer acceleration, tap recognition, scrolling, and
+gestures on the virtual touchpad. Actual event spacing depends on OS scheduling
+and coordinate changes.
 
 Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
 [amt-raw technical notes](https://github.com/Infinality/amt-raw/blob/main/docs/TECHNICAL.md#preferred-pointer-resampling-delayed-interpolation)

@@ -108,6 +108,10 @@ impl MotionResampler {
             }
             self.intervals.push_back(interval);
         }
+        if self.deadline().is_none() {
+            // Nothing is moving, so an old late report's delay can go at once.
+            self.delay = Duration::ZERO;
+        }
         if positions != last.positions {
             self.motion_until = at;
         }
@@ -338,5 +342,25 @@ mod tests {
             }
         }
         assert_eq!(shown, 39_000, "back to one report behind");
+    }
+
+    #[test]
+    fn a_rest_clears_the_delay_of_a_late_report() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        // Move with one 60 ms gap, rest from 100 ms, move again after 300 ms.
+        let x = |ms: u64| ms.min(100).max(ms.saturating_sub(200)) as i32;
+        let mut restarted = None;
+        for ms in 1..=340 {
+            if ms % 10 == 0 && !(30..80).contains(&ms) {
+                assert!(motion.observe(at(ms), slot0(x(ms) * 100, 0)));
+            }
+            if !motion.advance(at(ms)).is_empty() && ms > 300 {
+                restarted = restarted.or(Some(ms));
+            }
+        }
+        // One 10 ms report behind, plus at most two ticks.
+        assert!(restarted.is_some_and(|ms| ms <= 318), "{restarted:?}");
     }
 }

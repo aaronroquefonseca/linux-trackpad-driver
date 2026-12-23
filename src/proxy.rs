@@ -1874,9 +1874,13 @@ where
         if !delayed {
             // Everything above went out as measured: anchor a new run on it.
             let primary = touching.first().and_then(|(f, _)| self.contact_slot(f.id));
-            let positions = self.slot_positions(&touching);
             self.motion = match (primary, self.output_rate_hz(cfg)) {
-                (Some(slot), hz) if hz != 0 => Some(MotionResampler::new(slot, hz, now, positions)),
+                (Some(slot), hz) if hz != 0 => Some(MotionResampler::new(
+                    slot,
+                    hz,
+                    now,
+                    self.slot_positions(&touching),
+                )),
                 _ => None,
             };
         }
