@@ -25,7 +25,8 @@ Wants=systemd-udevd.service
 
 [Service]
 Type=oneshot
-# System config for resume re-inits (the hook passes no -c): explicit -c on
+# System config for resume re-inits (the hook passes no -c). They only use
+# the polling rate, which user files cannot change. Explicit -c on
 # the command line still wins. A missing file falls back to defaults.
 Environment=LTD_CONFIG=/etc/linux-trackpad-driver/config.toml
 ExecStart=/usr/bin/ltd resume

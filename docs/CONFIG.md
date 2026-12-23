@@ -4,8 +4,8 @@ Source truth: `src/config.rs` (`Config`, `DeviceConfig`, `PointerConfig`,
 `ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `GestureConfig`, `SpoofConfig`,
 `TouchpadConfig`,
 `Config::validate`, `parse_click_action`), `src/clicks.rs` (thresholds, force
-level), `src/init.rs` (`resolve_polling`), `src/daemon.rs` (startup snapshot,
-no live reload), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
+level), `src/init.rs` (`resolve_polling`), `src/reload.rs` (user file, live
+changes), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
 Shipped defaults: `config/default.toml` (= `Config::default()`).
 
 Device tiers: L0 basic no-pressure (pointer `speed`, gestures, `slide`, finger-count remapping);
@@ -18,10 +18,12 @@ Magic Trackpad 2, and built-in L0/L1/L2s touchpads through `[touchpad]` (see
 
 - Explicit `-c <path>` wins, else `$LTD_CONFIG`, else the installed
   `/etc/linux-trackpad-driver/config.toml`, else built-in defaults
-  (shared `select_config_source_with_installed`; every command reports the selected
-  source — startup entries log it as the live settings, doctor prints the
-  on-disk file it validated; a missing env/installed file falls back to
-  defaults, a missing explicit `-c` file errors).
+  (shared `select_config_source_with_installed`; every command reports the
+  selected source; a missing env/installed file falls back to defaults, a
+  missing explicit `-c` file errors).
+- When the installed file (or the defaults) is selected, the daemon layers the
+  active user's file on top, key by key: see [User file](#user-file). `-c` and
+  `$LTD_CONFIG` select exactly one file and turn user files off.
 - `schema_version = 1` is required; unknown `schema_version` fails.
 - Omitted keys take their defaults; omitted tables fall back wholesale.
   **Unknown keys are rejected at every level** (`deny_unknown_fields` —
@@ -29,15 +31,71 @@ Magic Trackpad 2, and built-in L0/L1/L2s touchpads through `[touchpad]` (see
 - Present-but-invalid values fail load with the key + accepted range named.
 - Device-specific pressure values, not portable.
 
-## Live vs restart
+## User file
 
-**All keys need a restart** (`sudo systemctl restart linux-trackpad-driver`, or
-restart `ltd run`). There is no live reload: the `enhanced_clicks` gate is
-evaluated from the startup config (`src/daemon.rs`, `subscribe_click_proxy`),
-and the proxy carries a `ProxySettings` snapshot taken at startup
-(`src/proxy.rs`). Per-frame tuning reads (e.g. `speed`) read the startup
-snapshot, not the file — editing the TOML mid-run changes nothing until
-restart (live reload planned).
+`~/.config/linux-trackpad-driver/config.toml` overrides the system file for one
+user. It uses the same schema (including `schema_version = 1`) and only needs
+the keys you want to change:
+
+```toml
+schema_version = 1
+[pointer]
+speed = 140
+[click]
+click_3 = "super+left"
+```
+
+- **Whose file applies:** the file of the user who is active on `seat0`, as
+  tracked by logind. The rest get the system file: nobody logged in, the login
+  screen, a text console without a login, SSH-only sessions, and root. With
+  several users logged in, only the one on screen counts; switching users
+  switches the settings, and logging out drops them. A locked screen still
+  belongs to its user. Without logind (or elogind) only the system file is used.
+- The path is fixed: the daemon cannot see your `$XDG_CONFIG_HOME`.
+- **Per key:** a key you set wins, everything else comes from the system file.
+  An action such as `{ action = "...", stagger_ms = 50 }` is one key and is
+  replaced as a whole; `[spoof.*]` rows are separate keys (`0` undoes a system
+  row). A key can be changed but not removed, so to undo a system
+  `force_haptic`, set the number you want.
+- **`[device]` is ignored** (with a warning): the polling rate configures the
+  hardware for everyone, and the hotplug and resume helpers only read the
+  system file.
+- The daemon opens the file with your permissions, so symlinks work if you can
+  read the target. It must be a regular file of at most 64 KiB.
+
+`ltd doctor`, run as yourself, checks your file and says whether it is in use.
+
+## Live changes
+
+Saving the system file, your own file, or the file given with `-c` or
+`$LTD_CONFIG` applies the change at once, normally in under a tenth of a second.
+On network homes it can take half a second. **No key needs a restart.**
+
+- A change waits until the trackpad is untouched, so a held click, force, slide
+  or spoof ends with the settings it started with. With several trackpads, each
+  changes as soon as it is free.
+- `enhanced_clicks` attaches or releases the virtual trackpad live.
+- A change in `[touchpad]` takes the touchpad over again, so the desktop sees it
+  disconnect and reconnect once. Other settings change without that.
+- `[device] polling_rate` (system file) re-initializes USB trackpads that report
+  a different rate; firmware that does not report its rate picks the new one up
+  when it is next plugged in or the service restarts. Values below 16 are
+  applied but fail USB initialization; `ltd doctor` reports them.
+- An invalid or unreadable file changes nothing: the daemon keeps the settings
+  in use, logs one line, and applies the next valid save. For a user file the
+  log names only the line number; `ltd doctor` shows the details.
+- A file counts as a whole. If one key is wrong, none of that save applies. If
+  the file is already invalid when its user logs in or switches in, that user
+  gets the system settings until it is fixed.
+- **Editors that save while you type** (VS Code's `files.autoSave`) are fine: an
+  unfinished line is invalid, so nothing changes until it is complete. An
+  unfinished number can be valid, though: on the way to `speed = 150` the pointer
+  may briefly run at `1` or `15`, until the next save.
+- Deleting your file returns to the system file; deleting the system file
+  returns to the defaults. A deleted `-c` file keeps the settings in use.
+- A service that starts with an invalid system file leaves the trackpad native,
+  and starts working when the file is fixed. With `-c` it exits instead.
+- A new `-c` path or a changed environment does need a restart.
 
 ## Key reference
 
@@ -141,8 +199,7 @@ haptic feedback. All fingers must lift before the next gesture.
   emits the click/button/key pipeline. Grab failure degrades to passthrough
   with a log.
 - Symptom of gate-off: custom `[click]` `click_2 = "ctrl+c"` does nothing, no
-  haptic fires, pointer still moves fine. Fix: set `enhanced_clicks = true` and
-  **restart**.
+  haptic fires, pointer still moves fine. Fix: set `enhanced_clicks = true`.
 
 ## Pointer output cadence
 
@@ -194,9 +251,9 @@ never takes over a touchpad.
 
 1. Run `ltd doctor`. It lists the touchpads it found, their tier, and why any
    of them is not supported. It does not open the touchpad, so the finger slots
-   and the pressure range are checked only when the service starts: look at
+   and the pressure range are checked only when the service takes the touchpad over: look at
    `journalctl -u linux-trackpad-driver` if nothing changes.
-2. Set the name (or `"auto"` if there is only one) and restart the service:
+2. Set the name (or `"auto"` if there is only one):
 
 ```toml
 schema_version = 1
@@ -543,15 +600,14 @@ actions_follow_spoof = false
 ## Troubleshooting
 
 - **Custom clicks do nothing, pointer fine** → gate off. Set
-  `enhanced_clicks = true` + restart. (Also check you restarted at all —
-  no live reload.)
+  `enhanced_clicks = true`.
 - **Clicks don't fire under firm press** → threshold too high: **lower
-  `[click]` `sensitivity`** (e.g. 64 → 30) + restart.
+  `[click]` `sensitivity`** (e.g. 64 → 30).
 - **Clicks flap / double-fire / release too early** → **raise `[click]` `margin`**
-  (e.g. 5 → 8) + restart.
-- **Clicks fire too easily** → raise `[click]` `sensitivity` + restart.
+  (e.g. 5 → 8).
+- **Clicks fire too easily** → raise `[click]` `sensitivity`.
 - **Force level never fires** → `[force]` `force_offset = 0` disables it (set > 0),
-  or `sensitivity + force_offset > 253` can never fire + restart.
+  or `sensitivity + force_offset > 253` can never fire.
 - **No haptic but buttons work** → `[haptics]` `haptic = 0` = silent (same for
   `force_haptic = Some(0)`), or the action is `none` (use `empty` for
   haptic-without-keys).
@@ -563,9 +619,29 @@ actions_follow_spoof = false
   `16..=110` at init, `1..=110` at parse with `> 110` rejected; stay in `16..=110`.
 - **`unknown field` on load** → typo (`deny_unknown_fields` at every level);
   compare spelling against the table above.
-- **Edited config, nothing changed** → restart required for every key
-  (no live reload). Check precedence: `-c` beats `$LTD_CONFIG` beats the
-  installed file beats defaults; compare the `config source` line in the
-  logs against the source `ltd doctor` validated.
+- **Edited config, nothing changed** → lift all fingers, then look for a
+  `config:` line in `journalctl -u linux-trackpad-driver`: `applied` names the
+  files in use, `not applied` says why a file was rejected. Check precedence:
+  `-c` beats `$LTD_CONFIG` beats your file beats the installed file beats
+  defaults. If the log says user files are not used, the service sets
+  `LTD_CONFIG` (`systemctl show -p Environment linux-trackpad-driver`).
 - **`unsupported schema_version`** → file is pre-v1 or future; set
   `schema_version = 1`.
+
+## Migrating from `magic-trackpad.conf`
+
+The old driver read `~/.config/magic-trackpad/magic-trackpad.conf`. Its key
+names and values carry over, but not its flat layout: every key now belongs to a
+section, and `schema_version = 1` is required. The old file is never read; write
+the keys you want to keep to `~/.config/linux-trackpad-driver/config.toml`:
+
+| old key | new place |
+| --- | --- |
+| `log_level` | top level |
+| `polling_rate` | `[device]`, system file only. Values above 110 are rejected: 110 is what the hardware reaches, so old `500` becomes `110` (the default) |
+| `speed` | `[pointer]` |
+| `sensitivity`, `margin`, `click_1` … `click_5` | `[click]` |
+| `haptic`, `quiet_click`, `force_haptic`, `force_quiet_click` | `[haptics]` |
+| `force_offset`, `force_1` … `force_5` | `[force]` |
+
+Leave out keys that equal the defaults above. `ltd doctor` names any key that is misplaced or out of range.

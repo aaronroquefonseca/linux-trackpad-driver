@@ -34,8 +34,8 @@ The driver reads its log level from the config file
 (`config::init_logging` in `src/config.rs`); `RUST_LOG` is ignored.
 
 1. Set in `/etc/linux-trackpad-driver/config.toml`:
-   `log_level = "debug"`
-2. `sudo systemctl restart linux-trackpad-driver`
+   `log_level = "debug"` (applies live; a user file can override it)
+2. To include startup: `sudo systemctl restart linux-trackpad-driver`
 3. `journalctl -u linux-trackpad-driver.service`
 
 Redact sensitive info before sending, and send logs via the private
@@ -79,7 +79,9 @@ pinned by `tests/packaging.rs`:
   stay usable, so hidraw/evdev/uinput reads+writes, sysfs discovery
   reads, and the `/etc` config read are unchanged; the writable `/run`
   socket dir comes from `RuntimeDirectory=linux-trackpad-driver`, not
-  from a general `/run` exemption), `ProtectHome=yes`, `PrivateTmp=yes`,
+  from a general `/run` exemption), `ProtectHome=yes` on the one-shots,
+  `ProtectHome=read-only` with `/root` and `/run/user` inaccessible on the
+  daemon (it reads the active user's config), `PrivateTmp=yes`,
   `ProtectKernelTunables=yes`, `ProtectKernelModules=yes`,
   `ProtectControlGroups=yes`, `ProtectHostname=yes`, `ProtectKernelLogs=yes`.
   `ProtectClock` is deliberately deferred (all three units): on pre-v252
@@ -98,10 +100,33 @@ pinned by `tests/packaging.rs`:
   reconnect/resume one-shots, which never open the netlink monitor.
 - `[touchpad]` needs no sandbox or udev change: it uses the same evdev, uinput
   and sysfs access as the Apple path.
-- No new config surface was added: the privileged path still reads only the
-  single system config (`LTD_CONFIG`, default
-  `/etc/linux-trackpad-driver/config.toml`). Arbitrary per-user
-  configuration and live reload stay out of the privileged path.
+- The one-shots read only the system config (`LTD_CONFIG`, default
+  `/etc/linux-trackpad-driver/config.toml`). The daemon also reads one user
+  file, see below.
+
+### The user config file is untrusted input
+
+The daemon reads `~/.config/linux-trackpad-driver/config.toml` of the user who
+is active on `seat0` (`src/reload.rs`), and only that user's:
+
+- The reader thread switches its file permissions to that user (`setfsuid`,
+  `setfsgid`, no supplementary groups) before it opens anything, and reads
+  nothing if the switch fails. A symlink therefore reaches only what the user
+  could read anyway.
+- Only regular files up to 64 KiB are read, opened without blocking, on a
+  thread of their own: a FIFO, device, huge file or hung network home cannot
+  stall input or shutdown.
+- Errors in the journal name the file and line, never its content.
+- Values go through the same strict parser and range checks as the system file.
+  No key names a path, command or host. `[device]`, the only section that
+  writes to the hardware for everyone, is ignored. What remains is that user's
+  own click map, feel and log level. A program running as that user can thus
+  change which keys their clicks send, on that seat only.
+- The settings stop applying when another user, or nobody, becomes active. A
+  gesture in progress at that moment ends first.
+
+Setting `LTD_CONFIG` on the unit (`systemctl edit linux-trackpad-driver`) turns
+user files off; `ProtectHome=yes` can then be restored there as well.
 
 Verification so far: `systemd-analyze verify` on all three units, the full
 cargo gates (`fmt --check`, `clippy -D warnings`, `cargo test`), and a

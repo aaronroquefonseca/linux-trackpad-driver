@@ -4,14 +4,15 @@
 //! ([`crate::config::select_config_source_with_installed`]): explicit `-c` wins, else
 //! nonempty `$LTD_CONFIG`, else the installed system file. Doctor always
 //! reports the selected on-disk file (or the missing path it fell back
-//! from), never the daemon's in-memory config.
+//! from), never the daemon's in-memory config. The per-user file that the
+//! daemon layers on top is checked separately ([`user_config_report`]).
 
 use std::{io, path::Path};
 
 use anyhow::{Context, Result};
 
 use crate::config::{self, Config};
-use crate::init;
+use crate::{init, reload};
 
 const UNIX_TABLE: &str = "/proc/net/unix";
 
@@ -65,6 +66,73 @@ fn check_config_with(
             })();
             (config::loaded_config_source(path), result)
         }
+    }
+}
+
+/// Report the per-user file: which one applies, whether it is valid, and
+/// warnings about the settings it produces together with the system file.
+/// An ordinary user checks their own file; root checks the active user's.
+/// Also returns the combined settings when that file is valid.
+pub fn user_config_report(explicit: Option<&str>) -> (String, bool, Option<Config>) {
+    if config::selected_config_source(explicit).kind != config::ConfigSourceKind::Installed {
+        let line = "[..] user config not used: -c or LTD_CONFIG selects a single file\n";
+        return (line.into(), true, None);
+    }
+    let active = reload::active_uid();
+    let own = unsafe { libc::geteuid() };
+    let Some(uid) = (if own == 0 { active } else { Some(own) }) else {
+        let line = "[..] user config not used: no ordinary user is active on seat0\n";
+        return (line.into(), true, None);
+    };
+    let (wake, _) = std::sync::mpsc::sync_channel(1);
+    let read = reload::watch_user(uid, wake)
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap_or_else(|_| Err("no answer from the home directory".into()));
+    let system = config::read_config_text(config::SYSTEM_CONFIG_PATH);
+    let system = system
+        .ok()
+        .flatten()
+        .and_then(|text| reload::parse_layer(&text).ok());
+    render_user_config(uid, active == Some(uid), read, system.as_ref())
+}
+
+fn render_user_config(
+    uid: u32,
+    in_use: bool,
+    read: reload::FileRead,
+    system: Option<&toml::Table>,
+) -> (String, bool, Option<Config>) {
+    let label = reload::user_label(uid);
+    let checked = match read {
+        Ok(None) => return (format!("[..] no user config: {label}\n"), true, None),
+        Ok(Some(text)) => reload::parse_layer(&text).and_then(|user| {
+            let merged = reload::merge_layers(system, Some(&user))?;
+            let mut warnings = init::usb_applicability_warnings(&merged);
+            if user.contains_key("device") {
+                warnings.push("[device] is ignored, set it in the system file".into());
+            }
+            Ok((warnings, merged))
+        }),
+        Err(reason) => Err(anyhow::Error::msg(reason)),
+    };
+    match checked {
+        Ok((warnings, merged)) => {
+            let state = if in_use {
+                "overrides the system file, unless the service sets LTD_CONFIG"
+            } else {
+                "applies only while this user is active on seat0"
+            };
+            let mut report = format!("[ok] user config valid ({label}); {state}\n");
+            for warning in warnings {
+                report.push_str(&format!("[warn] user config: {warning}\n"));
+            }
+            (report, true, Some(merged))
+        }
+        Err(e) => (
+            format!("[FAIL] user config invalid ({label}): {e:#}\n"),
+            false,
+            None,
+        ),
     }
 }
 
@@ -433,6 +501,35 @@ mod tests {
         // Built-in defaults stay silent.
         let (_, result) = check_config_with(None, None, "installed", |_| Ok(None));
         assert!(result.unwrap().is_empty());
+    }
+
+    #[test]
+    fn doctor_reports_the_user_file() {
+        let system = reload::parse_layer("schema_version = 1\n[click]\nsensitivity = 60\n").ok();
+        let render = |in_use, read| {
+            let (report, ok, merged) = render_user_config(1000, in_use, read, system.as_ref());
+            assert!(merged.is_none_or(|cfg| ok && cfg.click.sensitivity == 60));
+            (report, ok)
+        };
+        let text = |body: &str| Ok(Some(format!("schema_version = 1\n{body}")));
+
+        let (report, ok) = render(true, Ok(None));
+        assert!(ok && report.starts_with("[..] no user config: ~/.config/"));
+        let (report, ok) = render(true, text(""));
+        assert!(
+            ok && report.contains("overrides the system file, unless the service sets LTD_CONFIG")
+        );
+        let (report, ok) = render(false, text("[device]\npolling_rate = 90"));
+        assert!(ok && report.contains("only while this user is active"));
+        assert!(report.contains("[warn] user config: [device] is ignored"));
+        // Warnings judge both files together: 60 + 200 can never fire.
+        let (report, ok) = render(true, text("[force]\nforce_offset = 200"));
+        assert!(ok && report.contains("[warn] user config: [force] threshold 260"));
+        // The user sees the details the journal leaves out.
+        let (report, ok) = render(true, text("[pointer]\nsped = 5"));
+        assert!(!ok && report.contains("sped"), "{report}");
+        let (report, ok) = render(true, Err("Permission denied".into()));
+        assert!(!ok && report.contains("Permission denied"));
     }
 
     #[test]

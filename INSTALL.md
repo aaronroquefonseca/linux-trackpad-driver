@@ -127,7 +127,15 @@ without touching hardware — use `-f` to force while stopped.
 Switching between `-git`/stable/`-bin` removes the old package first, so pacman
 parks your config at `config.toml.pacsave` and installs a fresh default. Copy it
 back (`sudo cp /etc/linux-trackpad-driver/config.toml.pacsave /etc/linux-trackpad-driver/config.toml`)
-and restart (`sudo systemctl restart linux-trackpad-driver.service`).
+and restart to run the new binary (`sudo systemctl restart linux-trackpad-driver.service`).
+Later edits apply live. Users can override single keys in
+`~/.config/linux-trackpad-driver/config.toml`; see
+[`docs/CONFIG.md`](docs/CONFIG.md#user-file).
+
+The main unit no longer sets `LTD_CONFIG`, because that turns user files off.
+An override of your own (`systemctl edit`) keeps working and keeps them off. If
+you copied the units to `/etc/systemd/system`, install the new copies, since the
+old ones also hide home directories from the daemon.
 
 ## Suspend/resume re-init
 
@@ -155,7 +163,7 @@ systemctl status linux-trackpad-driver-resume.service
   Sleep hooks inherit PID1's environment, not any unit's `Environment=`,
   so the hook sets and exports
   `LTD_CONFIG=/etc/linux-trackpad-driver/config.toml` (same path as the
-  units) before exec to keep its `ltd resume` on the same file. Without
+  one-shot units) before exec to keep its `ltd resume` on the same file. Without
   this export the hook would still read the installed file via the shared
   fallback (not built-in defaults when the installed file exists). A custom
   `LTD_CONFIG` set only on the main unit does not reach the hook or the

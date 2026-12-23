@@ -3,7 +3,8 @@
 Userspace Rust driver for the Apple Magic Trackpad 2 (Lightning + USB-C) on Linux.
 Device setup always runs (USB feature reports, Bluetooth bring-up, reconnect,
 suspend re-init). The pressure click engine (clicks, haptics, force levels,
-touch actions) is on by default and configured in one file.
+touch actions) is on by default and configured in one file, with optional
+per-user overrides.
 
 Several Magic Trackpads work at the same time, with the same settings. A
 laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
@@ -169,13 +170,19 @@ continues pointer motion/buttons; shortcuts are dropped until that node is
 created again. Partial writes and interrupted writes are completed before a
 frame is considered delivered.
 
-Apply changes with:
+The system file is `/etc/linux-trackpad-driver/config.toml`. Each user can
+override single keys in `~/.config/linux-trackpad-driver/config.toml`:
 
-```sh
-sudo systemctl restart linux-trackpad-driver
+```toml
+schema_version = 1
+[pointer]
+speed = 140
 ```
 
-(Restart is required for now; live reload is planned.)
+The file of the user active on the local screen applies. Saved changes to
+either file take effect at once, without a restart, as soon as no finger is on
+the trackpad. Details and migration from the old `magic-trackpad.conf`:
+[`docs/CONFIG.md`](docs/CONFIG.md#user-file).
 
 Upgrading from a pre-v1 config: the flat layout was replaced by sections,
 so old files fail with `unknown field`. Rewrite yours against the shipped
@@ -197,10 +204,10 @@ ltd --version                                  # embedded build identity (alias:
 Every command shares one config selection: `-c <file>` first, then
 nonempty `LTD_CONFIG`, then `/etc/linux-trackpad-driver/config.toml`,
 then built-in defaults. `run`, `reconnect`, and `resume` log the selected
-source at startup as the live settings for that process
-(`config source: <path>; on disk (...)` or
+source at startup (`config source: <path>; on disk` or
 `<built-in defaults>; <LTD_CONFIG|installed> config missing: <path>`);
-`doctor` prints the same source for the on-disk file it validated. A manual
+`doctor` prints the same source for the on-disk file it validated. Without
+`-c` or `LTD_CONFIG`, `run` also layers the active user's file on top. A manual
 `sudo ltd run` therefore uses the installed file, matching what `ltd doctor`
 checked — pass `-c` only to try a different file. `sudo` strips
 `LTD_CONFIG` by default, so manual runs rely on `-c` or the installed path.
@@ -237,11 +244,11 @@ Config selection is shared by every command: `-c <file>` first, then
 nonempty `LTD_CONFIG`, then `/etc/linux-trackpad-driver/config.toml`, then
 built-in defaults. If the environment-selected or installed file is missing,
 the command reports built-in defaults and the missing path; a missing
-explicit file or an invalid/unreadable selected file is an error. `run`,
-`reconnect`, and `resume` log the source as the live settings for that
-process; doctor checks files **on disk**, so edits may differ from the
-running daemon's config until restart. `ltd doctor -c <file>` validates a
-specific file.
+explicit file or an invalid/unreadable selected file is an error. Doctor also
+checks your own `~/.config/linux-trackpad-driver/config.toml` and says whether
+it is in use. It checks files **on disk**: the daemon's log shows what it
+applied (`config: applied ...`), which can differ if the service sets
+`LTD_CONFIG`. `ltd doctor -c <file>` validates a specific file.
 
 Exit 0 means the config is valid and a trackpad node, or the touchpad chosen in
 `[touchpad]`, was seen. Socket status
@@ -252,7 +259,7 @@ for service status.
 |---|---|---|
 | `doctor`: no trackpad seen | cable seated? BT paired? `ls /sys/class/hidraw`; `dmesg \| grep -i hid` | replug / finish BT pairing, re-run `ltd doctor` |
 | `doctor`: config invalid | line names the key + accepted range | edit `/etc/linux-trackpad-driver/config.toml` (unknown keys are rejected — usually a typo); validate with `ltd doctor -c <file>` first |
-| Edited config, nothing changed | service restarted? | `sudo systemctl restart linux-trackpad-driver.service` (required for now) |
+| Edited config, nothing changed | `journalctl -u linux-trackpad-driver.service \| grep config:` | lift all fingers; fix the file if it says `not applied`; if it says user files are not used, the service sets `LTD_CONFIG` |
 | Double input on Bluetooth | `sudo evtest` on the trackpad node vs `journalctl` | the enhanced proxy suppresses duplicates with a reversible evdev grab after its source and virtual pointer are ready; init, reconnect and resume never unbind the HID driver. Check for the `proxy: grabbed` log; BT remains experimental (issue #42) |
 | Motion lost after suspend (clicks survive) | `journalctl -u linux-trackpad-driver-resume.service`; `sudo ltd resume` manually (daemon running) or `sudo ltd resume -f` while stopped | reinstall the system-sleep hook as executable (`INSTALL.md`); the daemon tick re-inits drifted nodes within ~30 s as backup |
 

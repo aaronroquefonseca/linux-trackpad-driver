@@ -567,7 +567,9 @@ where
     S: TouchSource,
 {
     let mut px = proxy.lock().unwrap_or_else(|e| e.into_inner());
-    let (result, activity) = px.pump_step_at(cfg, now);
+    // Settings saved since startup win over the pump's own copy.
+    let live = px.live_config();
+    let (result, activity) = px.pump_step_at(live.as_deref().unwrap_or(cfg), now);
     // Output-failure logging has one owner: the proxy logs and retires the
     // session in `output_failed`; the pump only propagates the activity.
     let _ = result;

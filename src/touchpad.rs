@@ -23,7 +23,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::apple_parse::TouchSource;
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
-use crate::daemon::{lock_bounded, PumpManager};
+use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::haptic_pad::{HostHaptics, PadHaptic};
@@ -297,6 +297,8 @@ struct LivePad {
     /// The grabbed open file, to release it without the pump's help.
     grabbed: File,
     haptics: Option<HostHaptics>,
+    /// Force clicks work on this pad.
+    force: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -346,19 +348,50 @@ pub struct TouchpadSession {
     last_problem: String,
 }
 
+/// The settings to serve a pad with, or `None` when the feature is off.
+fn wanted(cfg: &Config) -> Option<Config> {
+    let chosen = !cfg.touchpad.device.is_empty();
+    if chosen && !cfg.enhanced_clicks {
+        log::warn!("touchpad: [touchpad] is inactive because enhanced_clicks = false");
+    }
+    (chosen && cfg.enhanced_clicks).then(|| cfg.clone())
+}
+
 impl TouchpadSession {
     pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
-        let wanted = !cfg.touchpad.device.is_empty();
-        if wanted && !cfg.enhanced_clicks {
-            log::warn!("touchpad: [touchpad] is inactive because enhanced_clicks = false");
-        }
         Self {
-            cfg: (wanted && cfg.enhanced_clicks).then(|| cfg.clone()),
+            cfg: wanted(cfg),
             display,
             live: None,
             next_scan: Instant::now(),
             last_problem: String::new(),
         }
+    }
+
+    /// Switch to `cfg`, or return false while the pad is in use. The pad is
+    /// taken over again only when `[touchpad]` itself changed, since that can
+    /// mean another pad or other virtual devices.
+    pub fn apply_config(&mut self, cfg: &Config, now: Instant) -> bool {
+        let cfg = wanted(cfg);
+        if self.cfg == cfg {
+            return true;
+        }
+        if let Some(live) = &self.live {
+            match (&self.cfg, &cfg) {
+                (Some(old), Some(new)) if old.touchpad == new.touchpad => {
+                    if !live.reconfigure(new) {
+                        return false;
+                    }
+                }
+                _ if live.is_idle() => self.shutdown(),
+                _ => return false,
+            }
+        }
+        self.cfg = cfg;
+        if self.live.is_none() {
+            self.next_scan = now;
+        }
+        true
     }
 
     /// Check the live session, or look for the pad when it is time to. An
@@ -434,6 +467,26 @@ impl LivePad {
             self.worker.is_finished(),
             STUCK_AFTER,
         )
+    }
+
+    fn is_idle(&self) -> bool {
+        lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT)
+            .is_some_and(|proxy| proxy.is_idle())
+    }
+
+    /// Change everything but `[touchpad]`. False while the pad is in use.
+    fn reconfigure(&self, cfg: &Config) -> bool {
+        let applied =
+            self.manager
+                .apply_config(&pad_config(cfg, self.force, self.haptics.is_some()));
+        if applied {
+            if let Some(mut proxy) = lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT) {
+                if let PumpSource::Touchpad(source) = proxy.source_mut() {
+                    source.set_click_actions(click_actions(cfg));
+                }
+            }
+        }
+        applied
     }
 
     fn close(self) {
@@ -522,14 +575,15 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     let (worker, control) = spawn_pump(
         "touchpad".to_string(),
         Arc::clone(&proxy),
-        cfg.clone(),
+        cfg,
         Arc::clone(&stop),
     );
     let live = LivePad {
-        manager: PumpManager::new(proxy, cfg, stop, || PumpSource::Idle).with_control(control),
+        manager: PumpManager::new(proxy, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,
         haptics,
+        force,
     };
     let event = DeviceReadyEvent {
         devnode: node,

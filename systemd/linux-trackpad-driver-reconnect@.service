@@ -20,7 +20,8 @@ After=systemd-udevd.service
 
 [Service]
 Type=oneshot
-# System config for hotplug reconnects (udev passes no -c): explicit -c on
+# System config for hotplug reconnects (udev passes no -c). They only use
+# the polling rate, which user files cannot change. Explicit -c on
 # the command line still wins. A missing file falls back to defaults so
 # hotplug keeps working with no system config installed.
 Environment=LTD_CONFIG=/etc/linux-trackpad-driver/config.toml

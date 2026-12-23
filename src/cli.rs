@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use crate::{config, daemon, discovery, doctor, lock, touchpad};
+use crate::{config, daemon, discovery, doctor, lock, reload, touchpad};
 
 /// Parsed `run` invocation.
 #[derive(Debug, PartialEq, Eq)]
@@ -360,16 +360,30 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
         }
         Command::Run(run) => {
             // Shared selection with doctor/reconnect/resume: explicit `-c`
-            // wins, else nonempty `$LTD_CONFIG` (set by the main unit), else
-            // the installed system file, else built-in defaults. The source
-            // is the live settings for this process; on-disk edits need a
-            // restart (doctor reports the on-disk file it validated).
-            let (cfg, source) = config::load_selected_config(run.config_path.as_deref())?;
-            config::init_logging(&cfg.log_level);
-            log::info!(
-                "config source: {source} (live settings for this process; restart to apply on-disk edits)"
-            );
-            match daemon::run_daemon(&cfg) {
+            // wins, else nonempty `$LTD_CONFIG`, else
+            // the installed system file, else built-in defaults. The daemon
+            // then watches that file and layers the active user's on top.
+            let selected = config::selected_config_source(run.config_path.as_deref());
+            let cfg = match config::load_selected_config(run.config_path.as_deref()) {
+                Ok((cfg, source)) => {
+                    config::init_logging(&cfg.log_level);
+                    log::info!("config source: {source}");
+                    cfg
+                }
+                Err(e) if selected.kind == config::ConfigSourceKind::Explicit => return Err(e),
+                // Exiting would mean a manual restart after the file is fixed.
+                Err(e) => {
+                    let cfg = config::Config {
+                        enhanced_clicks: false,
+                        ..config::Config::default()
+                    };
+                    config::init_logging(&cfg.log_level);
+                    log::error!("{e:#}; the trackpad stays native until this file is fixed");
+                    cfg
+                }
+            };
+            let reloader = reload::Reloader::new(selected, cfg.clone());
+            match daemon::run_daemon(cfg, reloader) {
                 Ok(()) => Ok(ExitCode::SUCCESS),
                 Err(e) => {
                     log::error!("run failed: {e:#}");
@@ -383,9 +397,7 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
             // the reconnect template unit), then the installed system file.
             let (cfg, source) = config::load_selected_config(rc.config_path.as_deref())?;
             config::init_logging(&cfg.log_level);
-            log::info!(
-                "config source: {source} (live settings for this process; restart to apply on-disk edits)"
-            );
+            log::info!("config source: {source}");
             match daemon::run_reconnect(
                 &rc.devnode,
                 rc.force,
@@ -406,9 +418,7 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
             // by the hook) then the installed system file apply.
             let (cfg, source) = config::load_selected_config(rs.config_path.as_deref())?;
             config::init_logging(&cfg.log_level);
-            log::info!(
-                "config source: {source} (live settings for this process; restart to apply on-disk edits)"
-            );
+            log::info!("config source: {source}");
             match daemon::run_resume(&cfg, rs.polling_override, rs.force) {
                 Ok(report) if !report.failed() => Ok(ExitCode::SUCCESS),
                 Ok(report) => {
@@ -445,11 +455,11 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                     Vec::new()
                 }
             };
-            let cfg = config::load_selected_config(doc.config_path.as_deref()).ok();
-            let touchpad = touchpad::report(
-                cfg.as_ref().map(|(cfg, _)| cfg),
-                &crate::evdev_generic::input_sysfs_dir(),
-            );
+            let (user_report, user_ok, merged) =
+                doctor::user_config_report(doc.config_path.as_deref());
+            let system = config::load_selected_config(doc.config_path.as_deref()).ok();
+            let cfg = merged.or(system.map(|(cfg, _)| cfg));
+            let touchpad = touchpad::report(cfg.as_ref(), &crate::evdev_generic::input_sysfs_dir());
             let sock = lock::socket_path();
             let status = doctor::socket_status(&sock);
             let (report, ok) = doctor_report(
@@ -461,8 +471,8 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                 &sock,
                 &status,
             );
-            print!("{report}");
-            if ok {
+            print!("{report}{user_report}");
+            if ok && user_ok {
                 Ok(ExitCode::SUCCESS)
             } else {
                 Ok(ExitCode::from(1))

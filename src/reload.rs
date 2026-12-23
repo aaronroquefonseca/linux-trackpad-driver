@@ -1,0 +1,833 @@
+//! Live configuration for the daemon: watch the selected system file and the
+//! active seat user's own file, layer them key by key, and hand changed
+//! settings to the main loop.
+//!
+//! - inotify reports a finished save at once. Files are also re-read four times
+//!   a second, for what it cannot see: network homes, and links or directories
+//!   that change further up. A read counts once it repeats, so a half-written
+//!   file is never parsed.
+//! - Every file has its own reader thread, so a home that hangs stalls only
+//!   that thread: never the input pump, hotplug or shutdown.
+//! - A user file belongs to whoever is active on `seat0` and stops applying
+//!   the moment that changes. It is opened with that user's own permissions.
+//! - A bad file keeps the last good settings of the same file. That is the
+//!   normal case while an editor saves by itself during typing, and it is why
+//!   a file counts as a whole: skipping the bad line would make that setting
+//!   jump to another value and back.
+
+use std::io::Read;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use toml::{Table, Value};
+
+use crate::config::{Config, ConfigSourceKind, SelectedConfigSource, SCHEMA_VERSION};
+
+/// Per-user file, relative to the home directory in the account database.
+const USER_CONFIG: &str = ".config/linux-trackpad-driver/config.toml";
+/// logind's seat state, the file libsystemd's `sd_seat_get_active` reads.
+const SEAT_FILE: &str = "/run/systemd/seats/seat0";
+const READ_INTERVAL: Duration = Duration::from_millis(250);
+/// Between the two reads of a changed file that must agree.
+const SETTLE: Duration = Duration::from_millis(20);
+/// How long a user who became active may take to deliver their file before the
+/// system settings take over from the previous user's.
+const USER_READ_LIMIT: Duration = Duration::from_millis(250);
+const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+
+/// One read of a config file: its text, `None` when absent, or why it is
+/// unreadable. Never carries file contents in the error.
+pub type FileRead = std::result::Result<Option<String>, String>;
+
+/// User active on `seat0`, if any. Root is excluded: it owns the system file.
+pub fn active_uid() -> Option<u32> {
+    active_uid_from(&read_file(Path::new(SEAT_FILE)))
+}
+
+fn active_uid_from(seat: &FileRead) -> Option<u32> {
+    seat.as_ref()
+        .ok()?
+        .as_ref()?
+        .lines()
+        .find_map(|line| line.strip_prefix("ACTIVE_UID=")?.parse().ok())
+        .filter(|&uid| uid != 0)
+}
+
+pub fn user_label(uid: u32) -> String {
+    format!("~/{USER_CONFIG} (uid {uid})")
+}
+
+/// Read `uid`'s file repeatedly, with that user's permissions. `wake` gets a
+/// message whenever there is something new to receive.
+pub fn watch_user(uid: u32, wake: SyncSender<()>) -> Receiver<FileRead> {
+    watch(wake, move || become_user(uid))
+}
+
+/// Re-read a file on its own thread until the receiver is dropped. `locate`
+/// runs on that thread too, since account lookups can be slow.
+fn watch(
+    wake: SyncSender<()>,
+    locate: impl FnOnce() -> std::result::Result<PathBuf, String> + Send + 'static,
+) -> Receiver<FileRead> {
+    let (sender, receiver) = sync_channel(1);
+    std::thread::spawn(move || {
+        let path = locate();
+        let read = || path.as_deref().map_err(Clone::clone).and_then(read_file);
+        let mut sent = None;
+        loop {
+            // Before the read, so a save in between still ends the wait.
+            let changes = path.as_deref().ok().and_then(watch_directories);
+            let current = read();
+            let is_new = sent.as_ref() != Some(&current);
+            if is_new {
+                std::thread::sleep(SETTLE);
+                if read() != current {
+                    continue;
+                }
+            }
+            if sender.send(current.clone()).is_err() {
+                return;
+            }
+            if is_new {
+                // Full means that a wake-up is already due.
+                let _ = wake.try_send(());
+                sent = Some(current);
+            }
+            wait_for_change(changes.as_ref(), READ_INTERVAL);
+        }
+    });
+    receiver
+}
+
+/// Watch the directory of `path`, and of the file it links to, for finished
+/// saves. While a directory is missing, its nearest existing parent counts.
+fn watch_directories(path: &Path) -> Option<OwnedFd> {
+    // SAFETY: a plain syscall; the result is checked before it is owned.
+    let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` is open and nothing else owns it.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    for file in [Some(path.to_path_buf()), path.canonicalize().ok()]
+        .into_iter()
+        .flatten()
+    {
+        let directory = file.ancestors().skip(1).find(|dir| dir.is_dir());
+        let name =
+            directory.and_then(|dir| std::ffi::CString::new(dir.as_os_str().as_bytes()).ok());
+        if let Some(name) = name {
+            // SAFETY: `name` outlives the call. Failure leaves the re-reads.
+            unsafe {
+                libc::inotify_add_watch(
+                    fd.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::IN_CLOSE_WRITE | libc::IN_CREATE | libc::IN_DELETE | libc::IN_MOVE,
+                );
+            }
+        }
+    }
+    Some(fd)
+}
+
+fn wait_for_change(changes: Option<&OwnedFd>, limit: Duration) {
+    let Some(changes) = changes else {
+        return std::thread::sleep(limit);
+    };
+    let mut fd = libc::pollfd {
+        fd: changes.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid entry. An early return only means an early re-read.
+    unsafe { libc::poll(&mut fd, 1, limit.as_millis() as libc::c_int) };
+}
+
+/// Give the calling thread `uid`'s file permissions and return the path of
+/// that user's config. A symlink then reaches only what the user could read.
+fn become_user(uid: u32) -> std::result::Result<PathBuf, String> {
+    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
+    let mut account: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found = std::ptr::null_mut();
+    // SAFETY: every pointer outlives the call; `account` borrows `buffer`.
+    let status = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut account,
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut found,
+        )
+    };
+    if status != 0 || found.is_null() {
+        return Err("no such account".into());
+    }
+    // SAFETY: a found account has a NUL-terminated home directory.
+    let home = unsafe { std::ffi::CStr::from_ptr(account.pw_dir) };
+    let path = Path::new(std::ffi::OsStr::from_bytes(home.to_bytes())).join(USER_CONFIG);
+    // SAFETY: plain syscalls. `setgroups` is raw because the libc wrapper
+    // changes every thread; the setfs*id calls are per thread and report
+    // failure only through the value the next call returns.
+    let switched = unsafe {
+        let groups = libc::syscall(libc::SYS_setgroups, 0, std::ptr::null::<libc::gid_t>());
+        libc::setfsgid(account.pw_gid);
+        libc::setfsuid(uid);
+        (groups == 0 || libc::geteuid() != 0)
+            && libc::setfsgid(libc::gid_t::MAX) as libc::gid_t == account.pw_gid
+            && libc::setfsuid(libc::uid_t::MAX) as libc::uid_t == uid
+    };
+    if switched {
+        Ok(path)
+    } else {
+        Err("cannot switch to that user's permissions".into())
+    }
+}
+
+fn read_file(path: &Path) -> FileRead {
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        // A FIFO must not block the open.
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(path);
+    let file = match opened {
+        // A dangling symlink is a broken file, not an absent one.
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::fs::symlink_metadata(path).is_err() =>
+        {
+            return Ok(None);
+        }
+        opened => opened.map_err(|e| e.to_string())?,
+    };
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("not a regular file".into());
+    }
+    let mut text = String::new();
+    file.take(MAX_CONFIG_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|e| e.to_string())?;
+    if text.len() as u64 > MAX_CONFIG_BYTES {
+        return Err(format!("larger than {MAX_CONFIG_BYTES} bytes"));
+    }
+    Ok(Some(text))
+}
+
+/// Parse one file as strictly as startup does, but return only the keys it
+/// sets. The whole file must be valid.
+pub fn parse_layer(text: &str) -> Result<Table> {
+    let config: Config = toml::from_str(text)?;
+    config.validate()?;
+    Ok(toml::from_str(text)?)
+}
+
+/// `system` with every key `user` sets replaced. `[device]` is skipped: it
+/// configures the hardware for everyone, and the hotplug and resume helpers,
+/// which never see a user file, must agree with the daemon on it.
+pub fn merge_layers(system: Option<&Table>, user: Option<&Table>) -> Result<Config> {
+    let mut merged = system.cloned().unwrap_or_else(|| {
+        Table::from_iter([("schema_version".to_string(), SCHEMA_VERSION.into())])
+    });
+    let mut user = user.cloned().unwrap_or_default();
+    user.remove("device");
+    merge(&mut merged, user);
+    let config: Config = merged.try_into()?;
+    config.validate()?;
+    Ok(config)
+}
+
+fn merge(base: &mut Table, over: Table) {
+    for (key, value) in over {
+        match (base.get_mut(&key), value) {
+            // `{ action = ... }` is one value: a system `stagger_ms` must not
+            // leak into the user's binding.
+            (Some(Value::Table(base)), Value::Table(over)) if !over.contains_key("action") => {
+                merge(base, over);
+            }
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
+}
+
+/// One watched file and the last good settings read from it.
+struct Layer {
+    label: String,
+    is_user: bool,
+    /// An explicit `-c` file has nothing to fall back to when it vanishes.
+    required: bool,
+    reads: Receiver<FileRead>,
+    last: Option<FileRead>,
+    opened: Instant,
+    /// Read successfully at least once (including "absent").
+    ready: bool,
+    table: Option<Table>,
+}
+
+impl Layer {
+    fn new(label: String, is_user: bool, required: bool, reads: Receiver<FileRead>) -> Self {
+        Self {
+            label,
+            is_user,
+            required,
+            reads,
+            last: None,
+            opened: Instant::now(),
+            ready: false,
+            table: None,
+        }
+    }
+
+    /// The first read is still on its way.
+    fn is_loading(&self) -> bool {
+        self.last.is_none() && self.opened.elapsed() < USER_READ_LIMIT
+    }
+
+    /// Take the next read, if any. True when it changed the good settings.
+    fn update(&mut self) -> bool {
+        let Ok(read) = self.reads.try_recv() else {
+            return false;
+        };
+        if self.last.as_ref() == Some(&read) {
+            return false;
+        }
+        self.last = Some(read.clone());
+        let parsed = match read {
+            Ok(None) if self.required => Err("file is missing".to_string()),
+            Ok(None) => Ok(None),
+            Ok(Some(text)) => match parse_layer(&text) {
+                Ok(table) => Ok(Some(table)),
+                Err(e) if self.is_user => Err(private_reason(&text, &e)),
+                Err(e) => Err(format!("{e:#}")),
+            },
+            Err(reason) => Err(reason),
+        };
+        match parsed {
+            Ok(table) => {
+                if self.is_user && table.as_ref().is_some_and(|t| t.contains_key("device")) {
+                    log::warn!(
+                        "config: {}: [device] is ignored, set it in the system file",
+                        self.label
+                    );
+                }
+                self.table = table;
+                self.ready = true;
+                true
+            }
+            Err(reason) => {
+                log::warn!(
+                    "config: {} not applied, keeping the settings in use: {reason}",
+                    self.label
+                );
+                false
+            }
+        }
+    }
+}
+
+/// Why a user file is invalid, without quoting it: the journal has other
+/// readers than the file.
+fn private_reason(text: &str, error: &anyhow::Error) -> String {
+    let line = error
+        .downcast_ref::<toml::de::Error>()
+        .and_then(toml::de::Error::span)
+        .and_then(|span| text.get(..span.start))
+        .map(|before| format!(" at line {}", before.matches('\n').count() + 1))
+        .unwrap_or_default();
+    format!("invalid{line}; run `ltd doctor` as that user for details")
+}
+
+/// Settings the daemon should run with, kept up to date.
+pub struct Reloader {
+    system: Layer,
+    user: Option<(u32, Layer)>,
+    /// Only the installed file takes a user file on top: `-c` and
+    /// `$LTD_CONFIG` outrank it.
+    per_user: bool,
+    /// logind's seat state, unless user files are off.
+    seat: Option<Receiver<FileRead>>,
+    active: Option<u32>,
+    current: Config,
+    /// Something changed that `current` does not reflect yet.
+    changed: bool,
+    /// `current` belongs to a user who is no longer active.
+    outdated: bool,
+    wake: (SyncSender<()>, Receiver<()>),
+}
+
+impl Reloader {
+    /// Watch `selected`, which startup already loaded as `current`.
+    pub fn new(selected: SelectedConfigSource, current: Config) -> Self {
+        let path = PathBuf::from(&selected.path);
+        let per_user = selected.kind == ConfigSourceKind::Installed;
+        let wake = sync_channel(1);
+        Self {
+            per_user,
+            seat: per_user.then(|| watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
+            active: None,
+            changed: false,
+            outdated: false,
+            system: Layer::new(
+                selected.path,
+                false,
+                selected.kind == ConfigSourceKind::Explicit,
+                watch(wake.0.clone(), move || Ok(path)),
+            ),
+            user: None,
+            current,
+            wake,
+        }
+    }
+
+    pub fn per_user(&self) -> bool {
+        self.per_user
+    }
+
+    /// Files behind the current settings, for the log.
+    pub fn sources(&self) -> String {
+        let system = match self.system.table {
+            Some(_) => &self.system.label,
+            None => "built-in defaults",
+        };
+        match &self.user {
+            Some((_, user)) if user.table.is_some() => format!("{system} + {}", user.label),
+            _ => system.to_string(),
+        }
+    }
+
+    /// Sleep for `limit`, or until a file changed.
+    pub fn wait(&self, limit: Duration) {
+        // Never disconnected: `self` holds a sender too.
+        let _ = self.wake.1.recv_timeout(limit);
+    }
+
+    /// Complete settings when they changed since the last call. Never blocks
+    /// on a config file.
+    pub fn poll(&mut self) -> Option<Config> {
+        if let Some(Ok(seat)) = self.seat.as_ref().map(Receiver::try_recv) {
+            self.active = active_uid_from(&seat);
+        }
+        let wake = self.wake.0.clone();
+        self.poll_as(self.active, move |uid| {
+            Layer::new(user_label(uid), true, false, watch_user(uid, wake.clone()))
+        })
+    }
+
+    fn poll_as(&mut self, active: Option<u32>, open: impl Fn(u32) -> Layer) -> Option<Config> {
+        self.changed |= self.system.update();
+        if self.user.as_ref().map(|(uid, _)| *uid) != active {
+            self.user = active.map(|uid| (uid, open(uid)));
+            self.changed = true;
+            self.outdated = true;
+        }
+        let mut loading = false;
+        if let Some((_, user)) = &mut self.user {
+            self.changed |= user.update();
+            loading = user.is_loading();
+        }
+        // Waiting for the next user's file avoids a detour over the system
+        // settings.
+        if !self.changed || !self.system.ready || loading {
+            return None;
+        }
+        self.changed = false;
+        let system = self.system.table.as_ref();
+        let user = self.user.as_ref().and_then(|(_, user)| user.table.as_ref());
+        let merged = merge_layers(system, user).or_else(|e| {
+            log::warn!("config: the user file does not fit the system file, not applied: {e:#}");
+            // The previous user's settings must not stay.
+            if self.outdated {
+                merge_layers(system, None)
+            } else {
+                Ok(self.current.clone())
+            }
+        });
+        self.outdated = false;
+        let merged = merged.ok().filter(|merged| *merged != self.current)?;
+        self.current = merged.clone();
+        Some(merged)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+    use std::sync::mpsc::SyncSender;
+
+    fn toml(body: &str) -> String {
+        format!("schema_version = 1\n{body}")
+    }
+
+    fn ok(body: &str) -> FileRead {
+        Ok(Some(toml(body)))
+    }
+
+    /// Reloader fed by the test instead of reader threads.
+    struct Fixture {
+        reloader: Reloader,
+        system: SyncSender<FileRead>,
+        users: Rc<RefCell<HashMap<u32, SyncSender<FileRead>>>>,
+        active: Option<u32>,
+    }
+
+    impl Fixture {
+        fn new(kind: ConfigSourceKind) -> Self {
+            let (system, reads) = sync_channel(4);
+            Self {
+                reloader: Reloader {
+                    system: Layer::new(
+                        "system".into(),
+                        false,
+                        kind == ConfigSourceKind::Explicit,
+                        reads,
+                    ),
+                    user: None,
+                    per_user: kind == ConfigSourceKind::Installed,
+                    seat: None,
+                    active: None,
+                    current: Config::default(),
+                    changed: false,
+                    outdated: false,
+                    wake: sync_channel(1),
+                },
+                system,
+                users: Rc::default(),
+                active: None,
+            }
+        }
+
+        fn poll(&mut self) -> Option<Config> {
+            let users = Rc::clone(&self.users);
+            self.reloader.poll_as(self.active, |uid| {
+                let (sender, reads) = sync_channel(4);
+                users.borrow_mut().insert(uid, sender);
+                Layer::new(format!("user {uid}"), true, false, reads)
+            })
+        }
+
+        fn system(&mut self, read: FileRead) -> Option<Config> {
+            self.system.send(read).unwrap();
+            self.poll()
+        }
+
+        fn user(&mut self, uid: u32, read: FileRead) -> Option<Config> {
+            self.users.borrow()[&uid].send(read).unwrap();
+            self.poll()
+        }
+
+        /// Poll again after the active user's file did not arrive in time.
+        fn poll_late(&mut self) -> Option<Config> {
+            assert_eq!(self.poll(), None, "the file may still arrive");
+            let (_, layer) = self.reloader.user.as_mut().unwrap();
+            layer.opened = Instant::now().checked_sub(USER_READ_LIMIT).unwrap();
+            self.poll()
+        }
+    }
+
+    #[test]
+    fn user_keys_override_system_keys_and_defaults() {
+        let system = parse_layer(&toml(
+            r#"
+[device]
+polling_rate = 90
+[click]
+sensitivity = 40
+click_1 = { action = "super+left", stagger_ms = 200 }
+click_2 = "back"
+[spoof.slide]
+4 = 1
+5 = 2
+"#,
+        ))
+        .unwrap();
+        let user = parse_layer(&toml(
+            r#"
+[device]
+polling_rate = 60
+[click]
+margin = 9
+click_1 = { action = "super+right" }
+[spoof.slide]
+5 = 0
+[haptics]
+haptic = 7
+"#,
+        ))
+        .unwrap();
+        let merged = merge_layers(Some(&system), Some(&user)).unwrap();
+        assert_eq!(merged.click.margin, 9);
+        assert_eq!(merged.haptics.haptic, 7);
+        assert_eq!(merged.click.sensitivity, 40, "unset by the user");
+        assert_eq!(merged.click.click_2, "back".into());
+        assert_eq!(merged.click.click_1, "super+right".into(), "no old stagger");
+        assert_eq!(merged.spoof.slide, [(4, 1), (5, 0)].into());
+        assert_eq!(merged.device.polling_rate, 90, "[device] is system-wide");
+        assert_eq!(merged.pointer.speed, 100, "default");
+        assert_eq!(merge_layers(None, None).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn edits_apply_and_bad_ones_keep_the_last_good_settings() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        fx.active = Some(1000);
+        assert_eq!(fx.poll(), None);
+        // The user's file is not used before the system file was read once.
+        assert_eq!(fx.user(1000, ok("[pointer]\nspeed = 150")), None);
+        let both = fx.system(ok("[click]\nmargin = 9")).unwrap();
+        assert_eq!((both.pointer.speed, both.click.margin), (150, 9));
+
+        for bad in [
+            Ok(Some(String::new())),
+            ok("[pointer]\nspeed = 0"),
+            ok("[pointer]\nsped = 5"),
+            ok("[device]\npolling_rate = 500"),
+            Err("Permission denied".into()),
+        ] {
+            assert_eq!(fx.user(1000, bad.clone()), None, "{bad:?}");
+            assert_eq!(fx.system(bad.clone()), None, "{bad:?}");
+        }
+        // Each file recovers on its own, and a deleted one stops applying.
+        let good = fx.user(1000, ok("[pointer]\nspeed = 160")).unwrap();
+        assert_eq!((good.pointer.speed, good.click.margin), (160, 9));
+        let lower = fx.user(1000, Ok(None)).unwrap();
+        assert_eq!((lower.pointer.speed, lower.click.margin), (100, 9));
+        assert_eq!(fx.system(Ok(None)), Some(Config::default()));
+        assert_eq!(fx.reloader.sources(), "built-in defaults");
+    }
+
+    #[test]
+    fn only_the_active_users_file_applies() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        assert_eq!(fx.system(ok("")), None);
+        fx.active = Some(1000);
+        assert_eq!(fx.poll(), None);
+        let first = fx.user(1000, ok("[pointer]\nspeed = 150")).unwrap();
+        assert_eq!(first.pointer.speed, 150);
+        assert_eq!(fx.reloader.sources(), "system + user 1000");
+
+        // The next user's file replaces the settings in one step.
+        fx.active = Some(1001);
+        assert_eq!(fx.poll(), None);
+        let second = fx.user(1001, ok("[click]\nmargin = 9")).unwrap();
+        assert_eq!((second.pointer.speed, second.click.margin), (100, 9));
+
+        // A slow or broken one does not keep the previous user's settings.
+        fx.active = Some(1000);
+        assert_eq!(fx.poll_late(), Some(Config::default()));
+        assert!(fx.user(1000, ok("[pointer]\nspeed = 150")).is_some());
+        fx.active = Some(1001);
+        assert_eq!(fx.poll(), None);
+        assert_eq!(
+            fx.user(1001, ok("[pointer]\nspeed = 0")),
+            Some(Config::default())
+        );
+        assert_eq!(
+            fx.user(1001, ok("[pointer]\nspeed = 50"))
+                .unwrap()
+                .pointer
+                .speed,
+            50
+        );
+        fx.active = None;
+        assert_eq!(fx.poll(), Some(Config::default()), "logout");
+        fx.active = Some(1000);
+        assert_eq!(fx.poll(), None);
+        assert_eq!(
+            fx.user(1000, ok("[pointer]\nspeed = 150"))
+                .unwrap()
+                .pointer
+                .speed,
+            150,
+            "login again"
+        );
+    }
+
+    #[test]
+    fn missing_explicit_file_keeps_settings_but_env_file_falls_back() {
+        for (kind, expected) in [
+            (ConfigSourceKind::Explicit, None),
+            (ConfigSourceKind::Env, Some(Config::default())),
+        ] {
+            let mut fx = Fixture::new(kind);
+            assert!(fx.system(ok("[pointer]\nspeed = 150")).is_some());
+            assert_eq!(fx.system(Ok(None)), expected, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn user_errors_name_the_line_but_never_the_content() {
+        for (text, line) in [
+            ("schema_version = 1\nsecret-token\n", " at line 2"),
+            (
+                "schema_version = 1\n\nlog_level = [\"secret\"]",
+                " at line 3",
+            ),
+            ("schema_version = 1\nlog_level = \"secret\"", ""),
+        ] {
+            let error = parse_layer(text).unwrap_err();
+            let reason = private_reason(text, &error);
+            assert!(!reason.contains("secret"), "{reason}");
+            assert!(reason.starts_with(&format!("invalid{line};")), "{reason}");
+        }
+    }
+
+    #[test]
+    fn active_uid_comes_from_the_seat_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let seat = dir.path().join("seat0");
+        assert_eq!(active_uid_from(&read_file(&seat)), None, "no logind");
+        for (text, expected) in [
+            (
+                "IS_SEAT0=1\nACTIVE=2\nACTIVE_UID=1000\nUIDS=1001 1000\n",
+                Some(1000),
+            ),
+            ("IS_SEAT0=1\nUIDS=1000\n", None),
+            ("ACTIVE=2\nACTIVE_UID=0\n", None),
+            ("ACTIVE_UID=x\n", None),
+        ] {
+            std::fs::write(&seat, text).unwrap();
+            assert_eq!(active_uid_from(&read_file(&seat)), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn reads_only_bounded_regular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        assert_eq!(read_file(&path), Ok(None));
+        std::fs::write(&path, "text").unwrap();
+        assert_eq!(read_file(&path), Ok(Some("text".into())));
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize]).unwrap();
+        assert!(read_file(&path).is_ok());
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize + 1]).unwrap();
+        assert!(read_file(&path).unwrap_err().contains("larger"));
+        std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(read_file(&path).is_err());
+
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path().join("gone"), &link).unwrap();
+        assert!(read_file(&link).is_err(), "dangling link is not absence");
+        assert!(read_file(dir.path()).is_err(), "directory");
+        assert!(read_file(Path::new("/dev/zero")).is_err(), "device");
+        let fifo = dir.path().join("fifo");
+        let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        // Would hang here if the open waited for a writer.
+        assert!(read_file(&fifo).is_err(), "FIFO");
+    }
+
+    #[test]
+    fn become_user_drops_to_that_users_permissions() {
+        let own = unsafe { libc::geteuid() };
+        let dir = tempfile::tempdir().unwrap();
+        let private = dir.path().join("private");
+        std::fs::write(&private, "root only").unwrap();
+        let owner_only = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        std::fs::set_permissions(&private, owner_only).unwrap();
+        // Own threads: file permissions change per thread and stay changed.
+        let other = std::thread::spawn(move || become_user(1).map(|_| read_file(&private)));
+        match other.join().unwrap() {
+            Ok(read) => {
+                assert_eq!(own, 0, "only root may switch");
+                assert!(read.is_err(), "still reads as root: {read:?}");
+            }
+            Err(_) => assert_ne!(own, 0, "root must be able to switch"),
+        }
+        let unknown = std::thread::spawn(|| become_user(u32::MAX - 7));
+        assert!(unknown.join().unwrap().is_err());
+    }
+
+    #[test]
+    fn user_file_that_does_not_fit_the_system_file_is_not_applied() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        let system = "[touchpad]\npress_pressure = 60\nrelease_pressure = 40\nforce_pressure = 100";
+        fx.active = Some(1000);
+        assert_eq!(fx.system(ok(system)), None);
+        let first = fx.user(1000, ok("[pointer]\nspeed = 150")).unwrap();
+        assert_eq!(first.touchpad.force_pressure, 100);
+        // Valid alone, but a press above the system's force pressure is not.
+        let clash = ok("[touchpad]\npress_pressure = 200\nrelease_pressure = 150");
+        assert_eq!(fx.user(1000, clash.clone()), None, "keeps the last good");
+        fx.active = Some(1001);
+        assert_eq!(fx.poll(), None);
+        let second = fx.user(1001, clash).unwrap();
+        assert_eq!(
+            (second.pointer.speed, second.touchpad.press_pressure),
+            (100, 60)
+        );
+    }
+
+    /// A watched file, with the reads and wake-ups its thread sends.
+    fn watched(path: &Path) -> (Receiver<FileRead>, Receiver<()>) {
+        let (wake, wakes) = sync_channel(1);
+        let path = path.to_path_buf();
+        (watch(wake, move || Ok(path)), wakes)
+    }
+
+    fn wait_for(reads: &Receiver<FileRead>, expected: FileRead) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while reads.recv_timeout(Duration::from_secs(5)).unwrap() != expected {
+            assert!(Instant::now() < deadline, "no {expected:?}");
+        }
+    }
+
+    #[test]
+    fn watcher_follows_renames_deletion_and_late_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("late");
+        let path = folder.join("config.toml");
+        let (reads, wakes) = watched(&path);
+        wait_for(&reads, Ok(None));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&path, "one").unwrap();
+        wait_for(&reads, Ok(Some("one".into())));
+        // Same size, by rename: contents decide, not timestamps.
+        std::fs::write(folder.join("new"), "two").unwrap();
+        std::fs::rename(folder.join("new"), &path).unwrap();
+        wait_for(&reads, Ok(Some("two".into())));
+        assert!(wakes.try_recv().is_ok());
+        std::fs::remove_dir_all(&folder).unwrap();
+        wait_for(&reads, Ok(None));
+    }
+
+    #[test]
+    fn a_save_ends_the_wait_but_a_half_written_file_does_not() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("dotfiles");
+        let home = dir.path().join("home");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::create_dir(&home).unwrap();
+        let link = home.join("config.toml");
+        std::os::unix::fs::symlink(real.join("config.toml"), &link).unwrap();
+        let ends_wait = |changes: &OwnedFd| {
+            let mut fd = libc::pollfd {
+                fd: changes.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            unsafe { libc::poll(&mut fd, 1, 0) == 1 }
+        };
+
+        let mut file = std::fs::File::create(real.join("config.toml")).unwrap();
+        let changes = watch_directories(&link).unwrap();
+        file.write_all(b"half").unwrap();
+        assert!(!ends_wait(&changes), "still being written");
+        file.write_all(b" and the rest").unwrap();
+        drop(file);
+        assert!(ends_wait(&changes), "saved, behind a link");
+
+        let changes = watch_directories(&link).unwrap();
+        assert!(!ends_wait(&changes));
+        std::fs::remove_file(&link).unwrap();
+        assert!(ends_wait(&changes), "link removed");
+    }
+}
