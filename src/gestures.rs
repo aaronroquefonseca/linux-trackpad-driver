@@ -163,7 +163,13 @@ impl Candidate {
         let limit = Duration::from_millis(u64::from(cfg.gesture.tap_time_ms));
         cfg.gesture_bound(Gesture::Tap)
             && self.still
+            && !self.lift_expired(now)
             && now.saturating_duration_since(self.landed_at) <= limit
+    }
+
+    fn lift_expired(&self, now: Instant) -> bool {
+        self.lifting_since
+            .is_some_and(|since| now.saturating_duration_since(since) > LIFT_WINDOW)
     }
 
     fn may_pinch(&self, cfg: &Config, now: Instant) -> bool {
@@ -183,8 +189,8 @@ impl Candidate {
         }
         self.still &= moved.iter().all(|m| m.0.hypot(m.1) <= TAP_MOVE_MM);
         if touching.len() < FINGERS {
-            let since = *self.lifting_since.get_or_insert(now);
-            if now.saturating_duration_since(since) > LIFT_WINDOW {
+            self.lifting_since.get_or_insert(now);
+            if self.lift_expired(now) {
                 return Progress::Ordinary;
             }
         } else {
@@ -204,8 +210,11 @@ impl Candidate {
                     };
                 }
             }
+            if moved_together(&moved) {
+                return Progress::Ordinary;
+            }
         }
-        if moved_together(&moved) || !(self.may_tap(cfg, now) || self.may_pinch(cfg, now)) {
+        if !(self.may_tap(cfg, now) || self.may_pinch(cfg, now)) {
             return Progress::Ordinary;
         }
         Progress::Undecided
@@ -238,8 +247,9 @@ fn spread_mm(fingers: &[FingerContact]) -> f64 {
         / points.len() as f64
 }
 
-/// Every finger went at least [`SWIPE_MM`] in the average direction. The center
-/// alone cannot tell: it also travels in a pinch against a resting thumb.
+/// Every finger went at least [`SWIPE_MM`] in the average direction. Needs all
+/// five: the last ones up move alike in a rolling lift. The center alone cannot
+/// tell: it also travels in a pinch against a resting thumb.
 fn moved_together(moved: &[(f64, f64)]) -> bool {
     let (x, y) = mean(moved);
     let length = x.hypot(y);

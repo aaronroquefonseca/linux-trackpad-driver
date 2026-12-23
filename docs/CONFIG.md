@@ -109,7 +109,8 @@ libinput support. The action is pressed and released once per gesture, without
 haptic feedback. All fingers must lift before the next gesture.
 
 - **Presses win.** Pressing hard enough for a `click_5` or `force_5` that maps
-  any action cancels the gesture. A press mapped to `none` does not.
+  any action cancels the gesture. So does a mapped `click_1` to `click_4` pressed
+  while the fingers are still landing. A press mapped to `none` does not.
 - **Gestures win over `slide_5` and `[spoof]`.** While five fingers may still
   be a bound gesture, the slide action and spoofed count wait, and the desktop
   sees five resting fingers. They start once the fingers move about 3 mm in one
@@ -427,8 +428,8 @@ actions_follow_spoof = false
   haptic-without-keys).
 - **Five-finger gesture never fires** → land all fingers together. Tap: lift
   sooner or raise `[gesture]` `tap_time_ms`. Pinch: lower `pinch_distance_mm`.
-  Both: a mapped `click_5` or `force_5` wins when you press too hard. `log_level
-  = "debug"` logs every recognized gesture.
+  Both: touch more lightly, since a mapped press wins, also one made while
+  landing. `log_level = "debug"` logs every recognized gesture.
 - **`invalid [device] polling_rate` / init floor error** → config accepts
   `16..=110` at init, `1..=110` at parse with `> 110` rejected; stay in `16..=110`.
 - **`unknown field` on load** → typo (`deny_unknown_fields` at every level);

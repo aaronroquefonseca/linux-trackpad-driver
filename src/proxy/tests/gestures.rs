@@ -219,6 +219,9 @@ fn pinch_against_a_resting_thumb_is_not_a_swipe() {
         .collect();
     steps.push((400, vec![]));
     assert_eq!(outcome(gesture_cfg(), &steps), [0, 1, 0]);
+    // Nor when the thumb drops out and only the moving fingers are left.
+    steps[2].1.truncate(4);
+    assert_eq!(outcome(gesture_cfg(), &steps), [0, 1, 0]);
 }
 
 #[test]
@@ -238,6 +241,17 @@ fn a_contact_dropping_out_briefly_does_not_end_the_gesture() {
         (250, vec![]),
     ];
     assert_eq!(outcome(gesture_cfg(), &pinch), [0, 1, 0]);
+}
+
+#[test]
+fn the_last_finger_may_roll_off_a_tap() {
+    let five = hand(1.0, 0.0);
+    let steps = |mm| {
+        let last = hand(1.0, mm)[4..].to_vec();
+        [(100, five.clone()), (120, last), (140, vec![])]
+    };
+    assert_eq!(outcome(gesture_cfg(), &steps(4.5)), [1, 0, 0]);
+    assert_eq!(outcome(gesture_cfg(), &steps(5.5)), [0; 3]);
 }
 
 #[test]
@@ -272,6 +286,10 @@ fn near_misses_fire_nothing() {
                 (261, five()[1..].to_vec()),
                 (270, vec![]),
             ],
+        ),
+        (
+            "slow lift without a report in between",
+            vec![(100, five()), (110, five()[1..].to_vec()), (261, vec![])],
         ),
         (
             "finger lifted and another landed",

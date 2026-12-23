@@ -87,7 +87,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 - Pinch: the fingers' average distance from their center changes by
   `pinch_distance_mm` within 1 s of the fifth landing. Fires at that point.
 - A candidate becomes an ordinary touch on a press mapped to anything but
-  `none`, a sixth or replacement finger, all fingers moving 3 mm in one
+  `none`, a sixth or replacement finger, all five fingers moving 3 mm in one
   direction, or when no bound gesture can still match. It cannot become a
   gesture again before all fingers are up.
 - Precedence: a press that lands before the gesture completes wins; the gesture
@@ -100,7 +100,8 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   is up the click machine sees no contacts, so its keys never overlap others.
 - Limits are checked on reports only; idle time fires nothing. Teardown
   (detach, suspend, shutdown, output failure) releases the action's keys, and a
-  new session ignores fingers already on the pad until they lift.
+  new session waits for a report without fingers first, so a touch already on
+  the pad is never a gesture.
 
 ## Config schema (v1 sectioned)
 
