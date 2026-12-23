@@ -16,7 +16,6 @@ fn version_succeeds_without_loading_config() {
                 .env("LTD_BUILD_CHANNEL", "ignored-at-runtime")
                 .env("LTD_BUILD_COMMIT", "ignored-at-runtime")
                 .env("LTD_CONFIG", config)
-                .env("LTD_INPUT_SYSFS", "/nonexistent") // no host touchpads
                 .output()
                 .unwrap();
 
