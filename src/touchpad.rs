@@ -386,7 +386,7 @@ impl TouchpadSession {
                         return false;
                     }
                 }
-                _ if live.is_idle() => self.shutdown(),
+                _ if live.retire() => self.shutdown(),
                 _ => return false,
             }
         }
@@ -472,24 +472,28 @@ impl LivePad {
         )
     }
 
-    fn is_idle(&self) -> bool {
-        lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT)
-            .is_some_and(|proxy| proxy.is_idle())
+    /// Give the pad back if it is not in use, in one step, so that no touch
+    /// can start in between.
+    fn retire(&self) -> bool {
+        lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT).is_some_and(|mut proxy| {
+            let idle = proxy.is_idle();
+            if idle {
+                proxy.set_pump_ready(false);
+            }
+            idle
+        })
     }
 
     /// Change everything but `[touchpad]`. False while the pad is in use.
     fn reconfigure(&self, cfg: &Config) -> bool {
-        let applied =
-            self.manager
-                .apply_config(&pad_config(cfg, self.force, self.haptics.is_some()));
-        if applied {
-            if let Some(mut proxy) = lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT) {
-                if let PumpSource::Touchpad(source) = proxy.source_mut() {
-                    source.set_click_actions(click_actions(cfg));
-                }
+        // One lock for both, so that no click sees only half of the change.
+        lock_bounded(self.manager.proxy(), PROXY_ACQUIRE_TIMEOUT).is_some_and(|mut proxy| {
+            let applied = proxy.reconfigure(&pad_config(cfg, self.force, self.haptics.is_some()));
+            if let (true, PumpSource::Touchpad(source)) = (applied, proxy.source_mut()) {
+                source.set_click_actions(click_actions(cfg));
             }
-        }
-        applied
+            applied
+        })
     }
 
     fn close(self) {

@@ -1030,10 +1030,12 @@ impl DaemonSession {
     /// this turns `enhanced_clicks` on, the kernel devices are still the ones
     /// in use, so their state counts too (the grab itself rechecks the buttons).
     pub fn apply_config(&self, cfg: &Config) -> bool {
-        if cfg.enhanced_clicks
-            && !self.trackpads.cfg().enhanced_clicks
-            && crate::evdev::trackpad_in_use()
-        {
+        // Asked again on every retry, until each manager has switched.
+        let any_native = self.trackpads.all().iter().any(|manager| {
+            lock_bounded(&manager.proxy, PROXY_ACQUIRE_TIMEOUT)
+                .is_none_or(|proxy| !proxy.is_enhanced())
+        });
+        if cfg.enhanced_clicks && any_native && crate::evdev::trackpad_in_use() {
             return false;
         }
         *self.trackpads.cfg() = cfg.clone();
@@ -1470,9 +1472,12 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         if let Some(changed) = reloader.poll() {
             waiting = Some(changed);
         }
+        // Settings still waiting while the active user changes may be the
+        // previous user's. The next `poll` replaces or confirms them.
+        let ready = !reloader.is_switching();
         // Both run each time: a finger on one pad must not hold up the other.
-        if let Some(next) =
-            waiting.take_if(|next| session.apply_config(next) & touchpad.apply_config(next, now))
+        if let Some(next) = waiting
+            .take_if(|next| ready && session.apply_config(next) & touchpad.apply_config(next, now))
         {
             crate::config::init_logging(&next.log_level);
             log::info!("config: applied {}", reloader.sources());

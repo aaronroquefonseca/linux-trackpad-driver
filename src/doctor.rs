@@ -89,10 +89,16 @@ pub fn user_config_report(explicit: Option<&str>) -> (String, bool, Option<Confi
         .recv_timeout(std::time::Duration::from_secs(5))
         .unwrap_or_else(|_| Err("no answer from the home directory".into()));
     let system = config::read_config_text(config::SYSTEM_CONFIG_PATH);
-    let system = system
-        .ok()
-        .flatten()
-        .and_then(|text| reload::parse_layer(&text).ok());
+    let system = match system.map(|text| text.map(|text| reload::parse_layer(&text)).transpose()) {
+        Ok(Ok(system)) => system,
+        // The config line above reports why.
+        _ => {
+            let label = reload::user_label(uid);
+            let line =
+                format!("[..] user config not checked, fix the system file first: {label}\n");
+            return (line, true, None);
+        }
+    };
     render_user_config(uid, active == Some(uid), read, system.as_ref())
 }
 

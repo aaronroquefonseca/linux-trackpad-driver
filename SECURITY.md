@@ -122,8 +122,9 @@ is active on `seat0` (`src/reload.rs`), and only that user's:
 - Values go through the same strict parser and range checks as the system file.
   No key names a path, command or host. `[device]`, the only section that
   writes to the hardware for everyone, is ignored. What remains is that user's
-  own click map, feel and log level. A program running as that user can thus
-  change which keys their clicks send, on that seat only.
+  own click map, feel, log level, and through `[touchpad]` which built-in touchpad
+  the driver takes over and how strong its haptics are. A program running as that
+  user can thus change which keys their clicks send, on that seat only.
 - The settings stop applying when another user, or nobody, becomes active. A
   gesture in progress at that moment ends first.
 

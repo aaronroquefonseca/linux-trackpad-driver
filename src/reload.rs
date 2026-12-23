@@ -382,6 +382,8 @@ pub struct Reloader {
     seat: Option<Receiver<FileRead>>,
     active: Option<u32>,
     current: Config,
+    /// The user's table fits the system file and is part of `current`.
+    user_applies: bool,
     /// Something changed that `current` does not reflect yet.
     changed: bool,
     wake: (SyncSender<()>, Receiver<()>),
@@ -397,6 +399,7 @@ impl Reloader {
             per_user,
             seat: per_user.then(|| watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
             active: None,
+            user_applies: false,
             changed: false,
             system: Layer::new(
                 selected.path,
@@ -414,6 +417,13 @@ impl Reloader {
         self.per_user
     }
 
+    /// The active user changed and their file has not answered yet.
+    pub fn is_switching(&self) -> bool {
+        self.user
+            .as_ref()
+            .is_some_and(|(_, user)| user.is_loading())
+    }
+
     /// Files behind the current settings, for the log.
     pub fn sources(&self) -> String {
         let system = match self.system.table {
@@ -421,7 +431,7 @@ impl Reloader {
             None => "built-in defaults",
         };
         match &self.user {
-            Some((_, user)) if user.table.is_some() => format!("{system} + {}", user.label),
+            Some((_, user)) if self.user_applies => format!("{system} + {}", user.label),
             _ => system.to_string(),
         }
     }
@@ -471,15 +481,14 @@ impl Reloader {
             return None;
         }
         let user = self.user.as_ref().and_then(|(_, user)| user.table.as_ref());
+        self.user_applies = user.is_some();
         let merged = merge_layers(system, user).or_else(|_| {
             // Only a new system file gets here: user files are checked above.
             log::warn!(
                 "config: the user file no longer fits the system file and is not \
                  applied; run `ltd doctor` as that user for details"
             );
-            if let Some((_, user)) = &mut self.user {
-                user.table = None;
-            }
+            self.user_applies = false;
             merge_layers(system, None)
         });
         let merged = merged.ok().filter(|merged| *merged != self.current)?;
@@ -528,6 +537,7 @@ mod tests {
                     seat: None,
                     active: None,
                     current: Config::default(),
+                    user_applies: false,
                     changed: false,
                     wake: sync_channel(1),
                 },
@@ -814,6 +824,12 @@ haptic = 7
         assert_eq!((both.click.margin, both.touchpad.press_pressure), (9, 200));
         assert_eq!(pressures(fx.system(ok(system)).unwrap()), (60, 40, 100));
         assert_eq!(fx.reloader.sources(), "system");
+        // Its settings return with the system file that they fit, even if the
+        // user broke the file in the meantime.
+        assert_eq!(fx.user(1001, ok("[pointer]\nspeed = 0")), None);
+        let again = fx.system(ok("[click]\nmargin = 9")).unwrap();
+        assert_eq!(again.touchpad.press_pressure, 200);
+        assert_eq!(fx.reloader.sources(), "system + user 1001");
     }
 
     #[test]

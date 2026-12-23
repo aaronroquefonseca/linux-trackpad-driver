@@ -61,8 +61,8 @@ body:
         (`-c <file>` wins, else `$LTD_CONFIG`, else your
         `~/.config/linux-trackpad-driver/config.toml` over
         `/etc/linux-trackpad-driver/config.toml`, else built-in defaults). Set
-        `log_level = "debug"` in the file you actually run, then restart the service so
-        the log covers startup, or start explicitly with that file
+        `log_level = "debug"` in the system file, since a user file is read only after
+        startup, then restart the service so the log covers startup, or start explicitly with that file
         (`sudo ltd run -c <file>`). Include `ltd --version`, `ltd doctor`
         (same file), and the debug excerpt. A listed socket alone does not prove the
         proxy attached. Redact hostnames if you wish.

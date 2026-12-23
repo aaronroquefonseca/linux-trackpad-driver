@@ -135,7 +135,9 @@ Later edits apply live. Users can override single keys in
 The main unit no longer sets `LTD_CONFIG`, because that turns user files off.
 An override of your own (`systemctl edit`) keeps working and keeps them off. If
 you copied the units to `/etc/systemd/system`, install the new copies, since the
-old ones also hide home directories from the daemon.
+old ones also hide home directories from the daemon. Then run
+`sudo systemctl daemon-reload` and
+`sudo systemctl restart linux-trackpad-driver.service`.
 
 ## Suspend/resume re-init
 
