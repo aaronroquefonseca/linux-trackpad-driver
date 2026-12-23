@@ -281,6 +281,10 @@ const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5)
 const GESTURE_HOLD: std::time::Duration =
     std::time::Duration::from_millis(clicks::RELEASE_DEBOUNCE_MS);
 
+/// `hid-multitouch` lifts contacts that a pad stopped reporting this long ago.
+/// Many pads leave out the report of the last fingers lifting.
+const KERNEL_LIFT_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// What one pump step did. Distinguishes hidraw traffic from idle so the
 /// pump can wait on input readiness instead of polling continuously:
 /// `Frame` (traffic, drain immediately) vs `Idle` (nothing to do, block
@@ -373,6 +377,8 @@ pub struct ClickProxy<G, U, H, S> {
     pending_buttons: Option<PendingButtons>,
     /// Coordinate space of a non-Apple pad. `None` = Apple.
     native_pad: Option<PadGeometry>,
+    /// When the last report was handled.
+    last_report: Option<std::time::Instant>,
     /// Right/middle bits of a non-Apple pad's own buttons on the wire.
     native_buttons: u8,
     gestures: GestureTracker,
@@ -463,6 +469,7 @@ where
             pending_force: None,
             pending_buttons: None,
             native_pad: None,
+            last_report: None,
             native_buttons: 0,
             gestures: GestureTracker::default(),
             gesture_press: None,
@@ -904,9 +911,23 @@ where
             }
         };
         self.advance_gesture_press(now)?;
+        // Or a quick tap would count as `KERNEL_LIFT_DELAY` longer than it was.
+        let silence = self
+            .last_report
+            .replace(now)
+            .map_or(std::time::Duration::ZERO, |last| now - last);
+        let late_lift = self.native_pad.is_some()
+            && frame.fingers.is_empty()
+            // The timer starts a little before the driver reads the report.
+            && silence >= KERNEL_LIFT_DELAY * 9 / 10;
+        let touched_at = if late_lift {
+            now - KERNEL_LIFT_DELAY.min(silence)
+        } else {
+            now
+        };
         let gesture = self
             .gestures
-            .update(&frame.fingers, &self.geometry(), cfg, now);
+            .update(&frame.fingers, &self.geometry(), cfg, touched_at);
         if gesture.is_some() {
             // At most a press mapped to `none` is latched; it holds no keys.
             self.machine.cancel_pending_press_at(now);

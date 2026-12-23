@@ -238,6 +238,27 @@ fn a_physical_click_is_not_a_five_finger_tap() {
 }
 
 #[test]
+fn a_tap_does_not_include_the_kernels_lift_delay() {
+    // Recorded on a Dell Inspiron 5406: the last fingers lift without a
+    // report, so the kernel ends the touch 100 ms later, here after 320 ms.
+    for (hold_ms, taps) in [(220, 1), (420, 0)] {
+        let mut rig = Rig::new(&l0_device(), "[gesture]\ntap_5 = \"right\"");
+        rig.pace = Duration::from_millis(10);
+        rig.frame(&fingers(5));
+        let mut wire = Vec::new();
+        for ms in (10..=hold_ms).step_by(10) {
+            wire.extend(rig.frame(&[abs(ABS_MT_POSITION_X, 1700 + ms % 20)]));
+        }
+        for _ in 0..9 {
+            wire.extend(rig.step());
+        }
+        wire.extend(five_finger_lift(&mut rig));
+        let presses = values(&wire, BTN_RIGHT).iter().filter(|&&v| v == 1).count();
+        assert_eq!(presses, taps, "held {hold_ms} ms");
+    }
+}
+
+#[test]
 fn motion_is_smoothed_between_reports() {
     // `auto` on a 165 Hz monitor, 100 reports per second.
     let mut rig = Rig::new(&l0_device(), "");

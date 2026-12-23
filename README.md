@@ -123,8 +123,8 @@ driver had good Bluetooth compatibility, so it is expected to work — but
 bugs are possible. See issue #42.
 
 Built-in touchpads of other makers can be used too, as an opt-in; see
-[Other touchpads](#other-touchpads). This is new and has only been tested with
-simulated devices so far.
+[Other touchpads](#other-touchpads). This is new: so far tested on one laptop
+(Dell Inspiron 5406, no pressure).
 
 Polling is an Apple-trackpad USB setting (default 110 Hz, usable 16–110).
 It is independent of the click engine and ignored on Bluetooth and other pads.
