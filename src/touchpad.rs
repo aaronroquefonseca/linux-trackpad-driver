@@ -28,7 +28,7 @@ use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
     ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealUinput,
-    UinputSink, BTN_RIGHT,
+    UinputSink,
 };
 use crate::pump::{spawn_pump, PumpSource};
 
@@ -421,6 +421,12 @@ impl LivePad {
     }
 }
 
+/// Whether the virtual pad is a clickpad, whose buttons libinput reinterprets.
+/// With pressure clicks it has three plain buttons instead.
+fn needs_mouse_extras(pad: &PadInfo, pressure_clicks: bool) -> bool {
+    pad.is_clickpad() && !pressure_clicks
+}
+
 /// Take over `pad`. `None` = it is being touched, try again soon.
 fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Option<LivePad>> {
     let node = format!("/dev/input/{}", pad.event);
@@ -439,17 +445,11 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     let cfg = pad_config(cfg, force);
 
     let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
-    let sink = if mirror.keys.contains(&BTN_RIGHT) {
-        DualSink::new(
-            RealUinput::new_mirror(&uinput, mirror),
-            RealUinput::new_extras(&uinput),
-        )
+    let pointer = RealUinput::new_mirror(&uinput, mirror);
+    let sink = if needs_mouse_extras(pad, click) {
+        DualSink::new(pointer, RealUinput::new_mouse_extras(&uinput)).with_mouse_extras()
     } else {
-        DualSink::new(
-            RealUinput::new_mirror(&uinput, mirror),
-            RealUinput::new_mouse_extras(&uinput),
-        )
-        .with_mouse_extras()
+        DualSink::new(pointer, RealUinput::new_extras(&uinput))
     };
     sink.create_pointer()?;
     if let Err(e) = sink.create_extras() {

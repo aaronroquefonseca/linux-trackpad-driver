@@ -373,8 +373,8 @@ pub struct ClickMachine {
     /// Compared against the real count (not the spoof-aware select count)
     /// so an `[spoof] actions_follow_spoof` remap never re-fires every frame.
     slide_real: Option<u8>,
-    /// Set by the proxy per frame while five fingers may still be a gesture:
-    /// a held slide ends and none starts. Presses are unaffected.
+    /// Set by the proxy per frame while five fingers may still be a gesture or
+    /// a non-Apple pad's own button is down: a held slide ends and none starts. Presses are unaffected.
     pub(crate) slides_paused: bool,
     last_press_at: Option<Instant>,
     last_release_at: Option<Instant>,

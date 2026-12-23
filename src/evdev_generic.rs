@@ -8,13 +8,13 @@
 //!
 //! | Tier | Pressure axis | What works |
 //! |------|---------------|------------|
-//! | L0 | none | motion, physical click, pointer speed, finger-count remapping |
-//! | L1 | `ABS_MT_PRESSURE` | L0 plus click, force and slide once the user sets thresholds |
+//! | L0 | none | motion, physical click and its actions, slides, five-finger gestures, pointer speed, finger-count remapping |
+//! | L1 | `ABS_MT_PRESSURE` | L0 plus pressure and force clicks once the user sets thresholds |
 //!
 //! Pressure is in the pad's own units and its range differs per pad, so
 //! thresholds come only from `[touchpad]`, never from the Apple defaults.
-//! Host-driven haptics (L2s) would be another source next to this one; pads
-//! that advertise them are refused here.
+//! Pads with haptics keep driving those themselves; host-driven ones (L2s) are
+//! not implemented.
 
 use std::collections::VecDeque;
 use std::io;

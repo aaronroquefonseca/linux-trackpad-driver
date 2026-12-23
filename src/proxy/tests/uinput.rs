@@ -443,18 +443,20 @@ fn real_uinput_normal_frame_is_batched_and_stays_ready() {
 }
 
 #[test]
-fn a_clickpads_right_and_middle_button_come_from_a_mouse_node() {
+fn buttons_from_actions_on_a_clickpad_come_from_a_mouse_node() {
     let sink = DualSink::new(FakeUinput::new(), FakeUinput::new()).with_mouse_extras();
     for code in [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE] {
         sink.emit(EV_KEY, code, 1).unwrap();
     }
+    let pad = sink.clickpad_button().unwrap();
+    pad.emit(EV_KEY, BTN_LEFT, 1).unwrap();
     assert_eq!(
         *sink.pointer().events.lock().unwrap(),
         [(EV_KEY, BTN_LEFT, 1)]
     );
     assert_eq!(
         *sink.extras().events.lock().unwrap(),
-        [(EV_KEY, BTN_RIGHT, 1), (EV_KEY, BTN_MIDDLE, 1)]
+        [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].map(|code| (EV_KEY, code, 1))
     );
 
     let (setup, plan) = RealUinput::new_mouse_extras("").description();
@@ -464,6 +466,8 @@ fn a_clickpads_right_and_middle_button_come_from_a_mouse_node() {
         CreateOp::Bit(ui_set_evbit(), 2),
         CreateOp::Bit(ui_set_relbit(), 0),
         CreateOp::Bit(ui_set_relbit(), 1),
+        CreateOp::Bit(ui_set_relbit(), 8),
+        CreateOp::Bit(ui_set_keybit(), i32::from(BTN_LEFT)),
         CreateOp::Bit(ui_set_keybit(), i32::from(BTN_RIGHT)),
         CreateOp::Bit(ui_set_keybit(), i32::from(BTN_MIDDLE)),
     ] {

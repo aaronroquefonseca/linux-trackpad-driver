@@ -81,9 +81,10 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   daemon. A crash or kill closes the file, which releases the grab.
 - Pads with haptics keep driving those themselves. A host-haptic backend (L2s)
   would add its own haptic sender.
-- libinput takes any button of a clickpad for a press of the pad, so right and
-  middle come from the extras node, which is then a mouse too (bus virtual, so
-  it does not count as an external one).
+- libinput takes any button of a clickpad for a press of the pad, so buttons
+  from actions come from the extras node, which is then a mouse too (bus
+  virtual, so it does not count as an external one). The virtual pad sends only
+  the pad's own press.
 
 ## Click state machine (spec)
 

@@ -234,6 +234,11 @@ pub trait UinputSink: Send {
     /// never-created node. [`DualSink`] overrides this to destroy BOTH
     /// nodes so teardown never leaks the sibling.
     fn destroy(&self) {}
+    /// The node for a clickpad's own press, when `BTN_LEFT` from actions goes
+    /// to another one.
+    fn clickpad_button(&self) -> Option<&dyn UinputSink> {
+        None
+    }
 }
 
 /// Map a config key/button token (lowercased) to `(ev_type, code)`.
@@ -350,6 +355,8 @@ pub struct ClickProxy<G, U, H, S> {
     /// Bare physical left hold from the last accepted report (no contacts).
     /// Idle release processing preserves it without replaying touch data.
     physical_left_down: bool,
+    /// Last `BTN_LEFT` value on [`UinputSink::clickpad_button`].
+    clickpad_down: bool,
     /// A down pulse fired for the live first-level latch (old-service
     /// `pressed_haptic_triggered` parity): the release edge owes the
     /// actuator its up-pulse. Silent presses (`haptic == 0`, `none`
@@ -464,6 +471,7 @@ where
             max_slot: 0,
             btn_left_down: false,
             physical_left_down: false,
+            clickpad_down: false,
             pressed_haptic: false,
             force_haptic: false,
             pending_force: None,
@@ -719,6 +727,7 @@ where
             || !self.held_slide.is_empty()
             || self.btn_left_down
             || self.physical_left_down
+            || self.clickpad_down
             || self.max_slot > 0
             || !self.last_pos.is_empty()
             || self.pending_force.is_some()
@@ -733,6 +742,7 @@ where
             let wire = self
                 .emit_gesture_keys(&gesture_keys, 0)
                 .and_then(|()| self.emit_native_buttons(0))
+                .and_then(|()| self.emit_clickpad_button(false))
                 .and_then(|()| self.release_held(false))
                 .and_then(|()| self.release_contacts())
                 .and_then(|()| self.uinput.sync());
@@ -754,6 +764,7 @@ where
         self.held_slide.clear();
         self.btn_left_down = false;
         self.physical_left_down = false;
+        self.clickpad_down = false;
         self.pressed_haptic = false;
         self.force_haptic = false;
         // Owned detach ends the session: retire queued pulses (tagged with
@@ -912,6 +923,7 @@ where
         };
         self.advance_gesture_press(now)?;
         // Or a quick tap would count as `KERNEL_LIFT_DELAY` longer than it was.
+        // On a pad without that delay, a touch at rest gets as much extra time.
         let silence = self
             .last_report
             .replace(now)
@@ -960,17 +972,22 @@ where
         {
             self.gestures.cancel();
         }
-        self.physical_left_down = (self.native_pad.is_some() || frame.fingers.is_empty())
-            && ClickMachine::physical_button(frame.clicks);
+        let pad_pressed = ClickMachine::physical_button(frame.clicks);
+        // Whether the pad itself holds the `BTN_LEFT` that actions use.
+        let phys_down = pad_pressed && self.uinput.clickpad_button().is_none();
+        self.physical_left_down =
+            (self.native_pad.is_some() || frame.fingers.is_empty()) && phys_down;
         // Haptic pressure byte = the press threshold (old-service parity:
         // `pressure=sensitivity`, `intensity=haptic`; never the strength
         // echoed as pressure).
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
-        self.emit_touch_frame(&frame, cfg, now)?;
+        let new_click = !was_first && self.machine.active().is_some();
+        self.emit_touch_frame(&frame, cfg, now, new_click)?;
         if self.native_pad.is_some() {
             self.emit_native_buttons(frame.clicks)?;
+            self.emit_clickpad_button(pad_pressed)?;
         }
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
@@ -981,7 +998,7 @@ where
             && !frame.fingers.iter().any(clicks::touch_present)
         {
             self.machine.cancel_pending_press_at(now);
-            self.release_held(ClickMachine::physical_button(frame.clicks))?;
+            self.release_held(phys_down)?;
         }
         // Slide re-select: a count change onto a different action ends the
         // old session (keys up, never a pulse — slide is silent) before
@@ -995,7 +1012,7 @@ where
                 .is_some_and(|old| old.action.kind.is_same_action(&ev.action.kind));
             if !merged {
                 if was_slide.is_some() {
-                    self.release_slide_held(ClickMachine::physical_button(frame.clicks))?;
+                    self.release_slide_held(phys_down)?;
                 }
                 self.press_slide(ev, cfg, now)?;
             }
@@ -1007,11 +1024,7 @@ where
         // only — slide never pulsed, so the firing press always emits
         // its own down-pulse).
         let absorbed = if edges.first.is_some() || edges.force.is_some() {
-            self.handoff_slide(
-                &edges,
-                was_slide.clone(),
-                ClickMachine::physical_button(frame.clicks),
-            )?
+            self.handoff_slide(&edges, was_slide.clone(), phys_down)?
         } else {
             None
         };
@@ -1095,15 +1108,9 @@ where
         }
         // A held slide that vanished without a handoff releases its keys.
         let slide_gone = was_slide.is_some() && self.machine.slide_active().is_none();
-        if !self.finish_pressure_releases(
-            was_first,
-            was_force,
-            ClickMachine::physical_button(frame.clicks),
-            cfg,
-            now,
-        )? && slide_gone
+        if !self.finish_pressure_releases(was_first, was_force, phys_down, cfg, now)? && slide_gone
         {
-            self.release_slide_held(ClickMachine::physical_button(frame.clicks))?;
+            self.release_slide_held(phys_down)?;
         }
         // Releases and replacements above must cancel before any deadline
         // is serviced, including a liftoff arriving exactly at the deadline.
@@ -1280,6 +1287,17 @@ where
         if down != self.btn_left_down {
             self.uinput.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
             self.btn_left_down = down;
+        }
+        Ok(())
+    }
+
+    /// A clickpad's own press, on change only.
+    fn emit_clickpad_button(&mut self, down: bool) -> Result<()> {
+        if let Some(node) = self.uinput.clickpad_button() {
+            if down != self.clickpad_down {
+                node.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
+                self.clickpad_down = down;
+            }
         }
         Ok(())
     }
@@ -1878,6 +1896,7 @@ where
         frame: &TouchFrame,
         cfg: &Config,
         now: std::time::Instant,
+        new_click: bool,
     ) -> Result<()> {
         use std::borrow::Cow;
         use std::collections::HashSet;
@@ -1889,7 +1908,7 @@ where
         let status = if self.machine.force_active().is_some() {
             "force"
         } else if self.machine.active().is_some()
-            || (self.native_pad.is_some() && self.physical_left_down)
+            || (self.native_pad.is_some() && ClickMachine::physical_button(frame.clicks))
         {
             "click"
         } else {
@@ -1902,6 +1921,10 @@ where
         let speed = if quiet { 0 } else { cfg.pointer.speed };
         let mapped = if quiet {
             real_touching.min(255) as u8
+        } else if new_click && real_touching < 4 && self.uinput.clickpad_button().is_some() {
+            // libinput does not see this press of the pad, so a quick one would
+            // also be a tap. A fourth finger rules that out until all lift.
+            4
         } else {
             cfg.spoofed_count(status, real_touching.min(255) as u8)
         };

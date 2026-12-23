@@ -52,6 +52,7 @@ const BUS_VIRTUAL: u16 = 0x06;
 const EV_REL: u16 = 0x02;
 const REL_X: u16 = 0x00;
 const REL_Y: u16 = 0x01;
+const REL_WHEEL: u16 = 0x08;
 pub const UINPUT_VENDOR: u16 = 0x05ac;
 pub const UINPUT_PRODUCT: u16 = 0x0324;
 pub const UINPUT_VERSION: u16 = 1;
@@ -63,8 +64,8 @@ pub const UINPUT_VERSION: u16 = 1;
 pub enum UinputRole {
     Pointer,
     Extras,
-    /// Extras that is also a mouse for the right and middle button. libinput
-    /// takes any button of a clickpad for a press of the pad itself.
+    /// Extras that is also a mouse, for buttons from actions. libinput takes
+    /// any button of a clickpad for a press of the pad itself.
     MouseExtras,
 }
 
@@ -148,7 +149,7 @@ pub fn split_route(ev_type: u16, code: u16) -> SplitRoute {
 pub struct DualSink<P, E> {
     pointer: P,
     extras: E,
-    /// The right and middle button go to `extras`.
+    /// Buttons from actions go to `extras`; the pointer keeps the pad's own.
     mouse_extras: bool,
 }
 
@@ -182,12 +183,12 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     }
 
     fn emit(&self, ev_type: u16, code: u16, value: i32) -> Result<()> {
-        let route =
-            if self.mouse_extras && ev_type == EV_KEY && matches!(code, BTN_RIGHT | BTN_MIDDLE) {
-                SplitRoute::Extras
-            } else {
-                split_route(ev_type, code)
-            };
+        let button = ev_type == EV_KEY && matches!(code, BTN_LEFT | BTN_RIGHT | BTN_MIDDLE);
+        let route = if self.mouse_extras && button {
+            SplitRoute::Extras
+        } else {
+            split_route(ev_type, code)
+        };
         match route {
             SplitRoute::Pointer => self.pointer.emit(ev_type, code, value),
             SplitRoute::Extras => {
@@ -214,6 +215,11 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     fn destroy(&self) {
         self.pointer.destroy();
         self.extras.destroy();
+    }
+
+    fn clickpad_button(&self) -> Option<&dyn UinputSink> {
+        self.mouse_extras
+            .then_some(&self.pointer as &dyn UinputSink)
     }
 }
 
@@ -460,10 +466,12 @@ impl RealUinput {
                 let mut evbits = extras_evbits();
                 evbits.push(EV_REL);
                 let mut keys = extras_keybits();
-                keys.extend([BTN_RIGHT, BTN_MIDDLE]);
+                keys.extend([BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]);
                 let mut plan = Self::create_plan(evbits, &keys, &[], &[]);
-                // Never sent, but without them it would not count as a mouse.
-                let rel = [REL_X, REL_Y]
+                // Never sent, but without the first two it would not count as a
+                // mouse, and without a wheel libinput keeps a middle press for
+                // scrolling until its release.
+                let rel = [REL_X, REL_Y, REL_WHEEL]
                     .map(|code| CreateOp::Bit(ui_set_relbit(), libc::c_int::from(code)));
                 plan.splice(0..0, rel);
                 plan

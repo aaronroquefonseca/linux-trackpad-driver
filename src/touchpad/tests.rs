@@ -9,7 +9,10 @@ type Wire = Arc<Mutex<Vec<(u16, u16, i32)>>>;
 
 #[derive(Default)]
 struct FakeSink {
+    /// Shared by both virtual devices.
     wire: Wire,
+    /// Only what this one sent.
+    own: Wire,
     broken: Arc<AtomicBool>,
 }
 
@@ -17,11 +20,12 @@ impl UinputSink for FakeSink {
     fn emit(&self, kind: u16, code: u16, value: i32) -> Result<()> {
         anyhow::ensure!(!self.broken.load(Ordering::SeqCst), "output failed");
         self.wire.lock().unwrap().push((kind, code, value));
+        self.own.lock().unwrap().push((kind, code, value));
         Ok(())
     }
 }
 
-type TestProxy = ClickProxy<PadGrab<Node>, FakeSink, LogHaptic, EvdevPad<Node>>;
+type TestProxy = ClickProxy<PadGrab<Node>, DualSink<FakeSink, FakeSink>, LogHaptic, EvdevPad<Node>>;
 
 /// A grabbed fake pad behind the real proxy.
 struct Rig {
@@ -29,6 +33,8 @@ struct Rig {
     proxy: Mutex<TestProxy>,
     cfg: Config,
     wire: Wire,
+    /// What the virtual touchpad alone sent.
+    pad_wire: Wire,
     broken: Arc<AtomicBool>,
     now: Instant,
     /// Time from one step to the next.
@@ -44,16 +50,26 @@ impl Rig {
         let cfg: Config =
             toml::from_str(&format!("schema_version = 1\n{settings}")).expect(settings);
         cfg.validate().expect(settings);
-        let (mut pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
+        let info = pad_info(device);
+        let (mut pad, _) = EvdevPad::new(node.clone(), &info, &cfg.touchpad).unwrap();
         pad.set_click_actions(click_actions(&cfg));
         let cfg = pad_config(&cfg, pad.force_active());
         let grab = PadGrab {
             io: node.clone(),
             grabbed: AtomicBool::new(false),
         };
-        let sink = FakeSink::default();
-        let wire = Arc::clone(&sink.wire);
-        let broken = Arc::clone(&sink.broken);
+        let pointer = FakeSink::default();
+        let (wire, broken) = (Arc::clone(&pointer.wire), Arc::clone(&pointer.broken));
+        let pad_wire = Arc::clone(&pointer.own);
+        let extras = FakeSink {
+            wire: Arc::clone(&wire),
+            broken: Arc::clone(&broken),
+            own: Wire::default(),
+        };
+        let mut sink = DualSink::new(pointer, extras);
+        if needs_mouse_extras(&info, pad.pressure_active()) {
+            sink = sink.with_mouse_extras();
+        }
         let geometry = pad.geometry();
         let mut proxy = TestProxy::new(ProxySettings::from(&cfg), grab, sink, LogHaptic, pad)
             .with_native_pad(geometry);
@@ -69,6 +85,7 @@ impl Rig {
             proxy: Mutex::new(proxy),
             cfg,
             wire,
+            pad_wire,
             broken,
             now: Instant::now(),
             pace: Duration::from_millis(100),
@@ -314,7 +331,8 @@ fn a_five_finger_drag_works_without_pressure() {
             // The pad's own click ends the drag and is passed on.
             let click = rig.frame(&[key(BTN_LEFT, 1)]);
             assert_eq!(values(&click, KEY_LEFTMETA), [0]);
-            assert!(!values(&click, BTN_LEFT).ends_with(&[0]));
+            assert_eq!(values(&rig.pad_wire.lock().unwrap(), BTN_LEFT), [1]);
+            assert_eq!(values(&click, BTN_LEFT).len(), 2, "the drag's own goes up");
             let wire = five_finger_lift(&mut rig);
             assert!(!values(&wire, KEY_LEFTMETA).contains(&1));
             assert_eq!(values(&rig.frame(&[key(BTN_LEFT, 0)]), BTN_LEFT), [0]);
@@ -353,6 +371,42 @@ fn a_physical_click_runs_the_users_own_action_for_that_finger_count() {
     let press = rig.frame(&[key(BTN_LEFT, 1)]);
     assert_eq!(values(&press, BTN_LEFT), [1]);
     assert!(values(&press, 125).is_empty());
+}
+
+#[test]
+fn only_the_pads_own_press_is_a_button_of_a_clickpad() {
+    // libinput would turn any other into a right click, or drop it.
+    let settings = "[click]\nclick_2 = \"left\"\nclick_3 = \"right\"\n\
+                    [gesture]\ntap_5 = \"left\"\n[spoof.click]\n1 = 2";
+    let mut advertises_right = l0_device();
+    advertises_right.keys.push(BTN_RIGHT);
+    for device in [l0_device(), advertises_right] {
+        let mut rig = Rig::new(&device, settings);
+        rig.pace = Duration::from_millis(60);
+        for (count, button) in [(2, BTN_LEFT), (3, BTN_RIGHT)] {
+            rig.frame(&fingers(count));
+            let press = rig.frame(&[key(BTN_LEFT, 1)]);
+            assert_eq!(values(&press, button), [1]);
+            // Four contacts for one report: not a tap for libinput.
+            assert_eq!(values(&press, BTN_TOOL_QUADTAP), [1]);
+            assert_eq!(values(&rig.frame(&[key(BTN_LEFT, 0)]), button), [0]);
+            five_finger_lift(&mut rig);
+        }
+        rig.frame(&fingers(5));
+        assert_eq!(values(&five_finger_lift(&mut rig), BTN_LEFT), [1, 0]);
+        for code in [BTN_LEFT, BTN_RIGHT] {
+            assert!(values(&rig.pad_wire.lock().unwrap(), code).is_empty());
+        }
+
+        rig.frame(&fingers(1));
+        let press = rig.frame(&[key(BTN_LEFT, 1)]);
+        assert_eq!(values(&press, BTN_TOOL_DOUBLETAP), [1], "[spoof.click]");
+        assert_eq!(values(&rig.pad_wire.lock().unwrap(), BTN_LEFT), [1]);
+        // A lost session lets go of it.
+        rig.node.fail(libc::ENODEV);
+        rig.step();
+        assert_eq!(values(&rig.pad_wire.lock().unwrap(), BTN_LEFT), [1, 0]);
+    }
 }
 
 #[test]
