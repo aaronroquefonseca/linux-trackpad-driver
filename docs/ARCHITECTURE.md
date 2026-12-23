@@ -251,6 +251,8 @@ user file ────reader thread──┘        ▲
 - A file is valid or not as a whole, since keys are also checked against each
   other. An invalid one keeps its own last good content, which is what makes
   editors that save during typing harmless.
+  A user file is checked combined with the system file. If a new system file
+  stops fitting it, the system settings apply alone until both fit again.
 - Every trackpad and the built-in touchpad change on their own, each when idle.
   `Trackpads::cfg` is what later trackpads start with. `TouchpadSession` takes
   its pad over again only when `[touchpad]` changed.
