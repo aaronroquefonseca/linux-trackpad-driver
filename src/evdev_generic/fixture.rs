@@ -58,6 +58,19 @@ pub(crate) fn l1_device() -> Device {
     device
 }
 
+/// A MacBook's USB trackpad (`bcm5974`): no pressure per finger.
+pub(crate) fn macbook_device() -> Device {
+    let mut device = l0_device();
+    device.name = "bcm5974";
+    device.id = [0x03, 0x05ac, 0x0262, 0x111];
+    device.abs.retain(|axis| *axis != ABS_MT_TOOL_TYPE);
+    device
+        .abs
+        .extend([ABS_MT_TOUCH_MAJOR, ABS_MT_TOUCH_MINOR, ABS_MT_ORIENTATION]);
+    device.driver = "bcm5974";
+    device
+}
+
 fn bitmap(bits: &[u16]) -> String {
     let mut words = vec![0u64; usize::from(bits.iter().max().map_or(0, |bit| bit / 64)) + 1];
     for bit in bits {

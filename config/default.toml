@@ -98,7 +98,7 @@ actions_follow_spoof = false
 # [spoof.force]
 # 1 = 1
 
-# Opt-in for a laptop's own, non-Apple touchpad; docs/CONFIG.md explains it.
+# Opt-in for a laptop's own touchpad, MacBooks included; docs/CONFIG.md explains it.
 # "" = off, "auto" = the only supported touchpad, else its exact name as
 # printed by `ltd doctor`.
 [touchpad]

@@ -385,7 +385,7 @@ pub struct ClickProxy<G, U, H, S> {
     kernel_lifts_late: bool,
     /// When the last report was handled.
     last_report: Option<std::time::Instant>,
-    /// Right/middle bits of a non-Apple pad's own buttons on the wire.
+    /// Buttons of a non-Apple pad as last reported.
     native_buttons: u8,
     gestures: GestureTracker,
     /// Gesture action on its way down and up again. The click machine sees no

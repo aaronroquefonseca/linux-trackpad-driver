@@ -45,11 +45,11 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   contact is handed over in place; an unchanged count of two or more
   starts and ends contacts as before. A real finger landing or lifting
   under an unchanged spoof does not move the emitted pattern.
-- `EvdevPad` (`src/evdev_generic.rs`) is the source for non-Apple touchpads
+- `EvdevPad` (`src/evdev_generic.rs`) is the source for built-in touchpads
   (L0/L1a): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
-## Non-Apple touchpads (`[touchpad]`)
+## Built-in touchpads (`[touchpad]`)
 
 - `TouchpadSession` (`src/touchpad.rs`) runs next to the Apple session with its
   own proxy, pump thread and virtual nodes. The daemon loop calls its `tick`;
@@ -57,7 +57,12 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   handling and its virtual nodes do not change.
 - Selection reads sysfs only. Built-in buses only: for USB pads libinput takes
   "internal or external" from udev data that a virtual device cannot carry, and
-  a wrong guess would disable an external pad when the lid closes.
+  a wrong guess would disable an external pad when the lid closes. Apple's USB
+  trackpads are the exception: libinput takes them for internal, and all but the
+  Magic Trackpads, which have their own path, are.
+- MacBook trackpads (`PadInfo::is_macbook`) report no resolution, so gesture
+  distances use a fixed scale, and they report fingers just above the pad, so
+  a finger counts only from the touch size libinput uses for them.
 - The grabbed open file is also the one that is read, because the kernel
   delivers a grabbed node's events only to it.
 - The pad is taken over only while no finger or button is down, checked before
@@ -196,7 +201,7 @@ pinch_distance_mm = 4     # 3..30
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,
 # 0 = passthrough, 1..5 = virtual; wire always virtual
-[touchpad]                # non-Apple built-in touchpad, off by default
+[touchpad]                # built-in touchpad, off by default
 device = ""               # "auto" or the name from `ltd doctor`
 press_pressure = 0        # pad's own units; 0 = physical click only
 release_pressure = 0

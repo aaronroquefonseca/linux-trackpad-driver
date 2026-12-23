@@ -106,12 +106,12 @@ pub struct Config {
     /// Finger-count spoofing (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub spoof: SpoofConfig,
-    /// Non-Apple built-in touchpad (requires `enhanced_clicks` to act).
+    /// Built-in touchpad (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub touchpad: TouchpadConfig,
 }
 
-/// Opt-in for a laptop's own, non-Apple touchpad. The Apple trackpad does not
+/// Opt-in for a laptop's own, touchpad. The Magic Trackpad does not
 /// need it and is not affected by it.
 #[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
