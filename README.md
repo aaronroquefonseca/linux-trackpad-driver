@@ -278,8 +278,8 @@ pressure clicks, which need values measured on your pad.
 
 ## Device support tiers and future compatibility
 
-Implemented today: Apple Magic Trackpad 2 (L2), and built-in L0 and L1
-touchpads through `[touchpad]`.
+Implemented today: Apple Magic Trackpad 2 (L2), and built-in L0, L1 and L2s
+touchpads through `[touchpad]`. L2s has not been tested on real hardware.
 
 - **L0** — basic trackpads without pressure detection: pointer speed, motion
 smoothing, five-finger gestures, slide actions and finger-count remapping.
@@ -287,8 +287,8 @@ smoothing, five-finger gestures, slide actions and finger-count remapping.
 pressure clicks, force levels and touch actions work; haptic settings stay
 configured but inactive.
 - **L2** — pressure plus software-controlled haptic feedback: everything
-works. Apple uses a proprietary channel; ChromeOS forcepads define the
-open standard variant (planned).
+works. Apple uses a proprietary channel. **L2s** is the open standard, used by
+ChromeOS touchpads and by MacBooks with the Asahi kernel.
 
 Unsupported features remain configured but inactive. Details:
 `docs/RESEARCH.md`.

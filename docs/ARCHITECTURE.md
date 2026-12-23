@@ -46,7 +46,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   starts and ends contacts as before. A real finger landing or lifting
   under an unchanged spoof does not move the emitted pattern.
 - `EvdevPad` (`src/evdev_generic.rs`) is the source for built-in touchpads
-  (L0/L1a): Type B slots, `SYN_DROPPED` recovery from the device state, hover
+  (L0/L1a/L2s): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
 ## Non-Apple touchpads (`[touchpad]`)
@@ -86,8 +86,13 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   looked for again every 2 s, which also covers suspend and driver reloads. A
   dead or hanging pump makes `tick` release the grab directly and stop the
   daemon. A crash or kill closes the file, which releases the grab.
-- Pads with haptics keep driving those themselves. A host-haptic backend (L2s)
-  would add its own haptic sender.
+- Pads whose haptics the kernel exposes (`FF_HAPTIC`, L2s) are driven by
+  `src/haptic_pad.rs`: `HostHaptics` stores the press and release waveforms,
+  which switches the pad's own feedback off, and `PadHaptic` plays them. It
+  restores the pad when dropped, through hidraw where the kernel does not. If it
+  cannot take over, the pad keeps its own clicks. After a suspend the session
+  starts anew, since the pad may have been reset. Other pads with haptics keep
+  driving those themselves.
 - libinput takes any button of a clickpad for a press of the pad, so buttons
   from actions come from the extras node, which is then a mouse too (bus
   virtual, so it does not count as an external one). The virtual pad sends only
@@ -156,7 +161,7 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Apple Magic
-Trackpad 2 implemented, plus built-in L0/L1 touchpads through `[touchpad]`.
+Trackpad 2 implemented, plus built-in L0/L1/L2s touchpads through `[touchpad]`.
 `[device]` independent of
 `enhanced_clicks`; `[pointer]`/`[click]`/`[haptics]`/`[force]`/`[slide]`/
 `[gesture]`/`[spoof]`/`[touchpad]` require `enhanced_clicks=true` (unsupported stay
@@ -208,6 +213,7 @@ device = ""               # "auto" or the name from `ltd doctor`
 press_pressure = 0        # pad's own units; 0 = physical click only
 release_pressure = 0
 force_pressure = 0
+haptic_strength = 90      # percent, L2s pads only
 ```
 
 Strict v1: `schema_version = 1` required, `deny_unknown_fields` everywhere

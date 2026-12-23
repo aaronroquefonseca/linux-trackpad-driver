@@ -11,7 +11,7 @@ Shipped defaults: `config/default.toml` (= `Config::default()`).
 Device tiers: L0 basic no-pressure (pointer `speed`, gestures, `slide`, finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Implemented: Apple
-Magic Trackpad 2, and built-in L0/L1 touchpads through `[touchpad]` (see
+Magic Trackpad 2, and built-in L0/L1/L2s touchpads through `[touchpad]` (see
 [Other touchpads](#other-touchpads-touchpad)).
 
 ## Loading
@@ -93,9 +93,10 @@ restart (live reload planned).
 | `spoof.force` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while the force level holds. Omitted = real. |
 | `touchpad` | table | — | — | `enhanced_clicks` | Opt-in for a laptop's own touchpad. No effect on Magic Trackpads. |
 | `touchpad.device` | string | `""`, `"auto"` or a device name | `""` | `enhanced_clicks` | `""` = off. `"auto"` = the only supported touchpad; with several, none is used. Otherwise the exact name `ltd doctor` prints. |
-| `touchpad.press_pressure` | integer | `0`, or the pad's own range | `0` | `touchpad.device` | Pressure that counts as a click, in the pad's units. `0` = off: the physical click is used. |
+| `touchpad.press_pressure` | integer | `0`, or the pad's own range | `0` | `touchpad.device` | Pressure that counts as a click, in the pad's units. `0` = off: the physical click is used, or on L2s pads a default force of 130 grams. |
 | `touchpad.release_pressure` | integer | `1` to below `press_pressure` | `0` | `touchpad.press_pressure` | A click ends at or below this pressure. |
 | `touchpad.force_pressure` | integer | `0`, or above `press_pressure` | `0` | `touchpad.press_pressure` | Pressure of the force level. `0` = off. It ends as far below its threshold as a click does, but not below `press_pressure`. |
+| `touchpad.haptic_strength` | integer | `0..=100` | `90` | `touchpad.device` | Click feedback in percent, on L2s pads only. `0` = none. |
 
 For a silent five-finger window drag, use `slide_5 = "super+left"` under
 `[slide]`, `[spoof.slide]` with `5 = 1`, `[spoof] actions_follow_spoof = false`,
@@ -222,6 +223,10 @@ What works:
 | `[click] sensitivity`, `margin`, `[force] force_offset` | never used (Apple units) | same | same |
 | `[haptics]`, `[device]` | inactive | inactive | inactive |
 
+**L2s (pressure and driver haptics)**, as in Chromebooks: everything in the last
+column works without setting pressures, and `haptic_strength` sets how strong
+clicks feel. See below.
+
 `[pointer]`, `[click]`, `[slide]`, `[force]`, `[gesture]` and `[spoof]` are shared with an
 Apple trackpad if you use both. Tap to click, natural scrolling and similar
 desktop settings keep working, because the virtual touchpad has the same name,
@@ -240,14 +245,27 @@ default runs when you click with that many fingers. The defaults (left, right,
 middle) leave the click to the desktop, which also knows button areas and its
 own finger counts. Pads with separate buttons pass those on unchanged.
 
-**Pads that buzz by themselves**, as in many recent laptops, work like any pad
-you press down. The pad decides when it clicks and how that feels, so leave
+**Pads with haptics the driver controls (L2s).** `ltd doctor` shows the tier.
+They need Linux 6.18 or newer, or Asahi's kernel on Apple silicon. The driver
+switches the pad's own feedback off and plays a click exactly when it counts
+one, for force levels too. A click takes 130 grams and ends below 105, the
+defaults of ChromeOS; set `press_pressure` and `release_pressure` to change
+that. Feedback is `haptic_strength` percent, 90 by default, and softer on
+release. From `[haptics]` only `single_release_haptic` applies. This has been
+tested with a simulated pad only.
+
+When the service stops, the pad gives its own feedback again. After a crash or
+`kill -9` a Chromebook-style pad stays without feedback, because the kernel
+does not restore it; starting the service again and stopping it does.
+
+**Other pads that buzz by themselves**, as in many recent laptops, work like any
+pad you press down. The pad decides when it clicks and how that feels, so leave
 `press_pressure = 0`, or the click and the buzz come at different pressures.
 
 **MacBook trackpads** work like any other built-in touchpad: Intel models (USB
 and SPI) and Apple silicon with the Asahi kernel. None has been tested on real
-hardware yet. Those with a haptic engine click and buzz by themselves; the
-driver does not control that. Most Intel models report no pressure (L0).
+hardware yet. Apple silicon models are L2s. Intel models are L0, as they report
+no pressure per finger, and those with a haptic engine buzz by themselves.
 
 **Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
 another 0 to 1023, and most report how much finger touches the pad, not force.
@@ -275,8 +293,7 @@ click works. For a few pads libinput has a quirk that ignores a right button
 applies to the virtual touchpad, so `right` and `middle` from pressure do
 nothing there. Leave `press_pressure = 0` on those.
 
-**Not supported:** external USB and Bluetooth touchpads, driver-controlled
-haptics (tier L2s), and pads that do not track each finger
+**Not supported:** external USB and Bluetooth touchpads, and pads that do not track each finger
 (semi-mt, single-touch, or fewer slots than the fingers they count).
 Touchscreens, tablets and virtual devices are never considered.
 
