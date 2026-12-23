@@ -109,13 +109,13 @@ libinput support. The action is pressed and released once per gesture, without
 haptic feedback. All fingers must lift before the next gesture.
 
 - **Presses win.** Pressing hard enough for a `click_5` or `force_5` that maps
-  any action cancels the gesture. So does a mapped `click_1` to `click_4` pressed
-  while the fingers are still landing. A press mapped to `none` does not.
+  any action cancels the gesture. So does any mapped press with fewer
+  fingers while they are still landing. A press mapped to `none` does not.
 - **Gestures win over `slide_5` and `[spoof]`.** While five fingers may still
   be a bound gesture, the slide action and spoofed count wait, and the desktop
-  sees five resting fingers. They start once the fingers move about 3 mm in one
-  direction, or after resting past the time limit (`tap_time_ms`, or 1 second
-  if a pinch is bound).
+  sees five resting fingers. They start once all five fingers move about 3 mm
+  in one direction, up to 150 ms after the first finger lifts, or after resting
+  past the time limit (`tap_time_ms`, or 1 second if a pinch is bound).
 - **After a pinch**, nothing else happens until all fingers are up.
 - Maps for fewer fingers are not delayed: a `slide_3` can still start briefly
   while five fingers land one after another.
