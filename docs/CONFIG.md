@@ -85,6 +85,8 @@ needs a restart.**
 - An invalid or unreadable file changes nothing: the daemon keeps the settings
   in use, logs one line, and applies the next valid save. For a user file the
   log names only the line number; `ltd doctor` shows the details.
+- Your file is checked together with the system file, so you can change one of
+  several keys that depend on each other, such as a single `[touchpad]` pressure.
 - A file counts as a whole. If one key is wrong, none of that save applies. If
   the file is already invalid when its user logs in or switches in, that user
   gets the system settings until it is fixed.

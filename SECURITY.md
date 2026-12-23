@@ -116,7 +116,9 @@ is active on `seat0` (`src/reload.rs`), and only that user's:
 - Only regular files up to 64 KiB are read, opened without blocking, on a
   thread of their own: a FIFO, device, huge file or hung network home cannot
   stall input or shutdown.
-- Errors in the journal name the file and line, never its content.
+- Errors in the journal name the file and line, never its content. The one value
+  that can appear there is the touchpad name from `[touchpad] device`, when no
+  such pad exists; control characters in it are refused.
 - Values go through the same strict parser and range checks as the system file.
   No key names a path, command or host. `[device]`, the only section that
   writes to the hardware for everyone, is ignored. What remains is that user's

@@ -1476,6 +1476,7 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         {
             crate::config::init_logging(&next.log_level);
             log::info!("config: applied {}", reloader.sources());
+            crate::touchpad::warn_if_inactive(&next);
             // The verify pass re-initializes nodes at a new rate. When
             // `enhanced_clicks` was turned on it also attaches the session,
             // right after `apply_config` saw the trackpad idle.

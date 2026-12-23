@@ -35,6 +35,7 @@ const SEAT_FILE: &str = "/run/systemd/seats/seat0";
 const READ_INTERVAL: Duration = Duration::from_secs(1);
 /// Between the two reads of a changed file that must agree.
 const SETTLE: Duration = Duration::from_millis(20);
+const SETTLE_TRIES: u32 = 50;
 /// How long a user who became active may take to deliver their file before the
 /// system settings take over from the previous user's.
 const USER_READ_LIMIT: Duration = Duration::from_millis(250);
@@ -72,24 +73,25 @@ pub fn watch_user(uid: u32, wake: SyncSender<()>) -> Receiver<FileRead> {
 /// runs on that thread too, since account lookups can be slow.
 fn watch(
     wake: SyncSender<()>,
-    locate: impl FnOnce() -> std::result::Result<PathBuf, String> + Send + 'static,
+    locate: impl Fn() -> std::result::Result<PathBuf, String> + Send + 'static,
 ) -> Receiver<FileRead> {
     let (sender, receiver) = sync_channel(1);
     std::thread::spawn(move || {
-        let path = locate();
-        let read = || path.as_deref().map_err(Clone::clone).and_then(read_file);
+        let mut path = Err(String::new());
         let mut sent = None;
         loop {
+            // The account database may not be up yet when the daemon starts.
+            if path.is_err() {
+                path = locate();
+            }
+            let read = || path.as_deref().map_err(Clone::clone).and_then(read_file);
             // Before the read, so a save in between still ends the wait.
             let changes = path.as_deref().ok().and_then(watch_directories);
-            let current = read();
-            let is_new = sent.as_ref() != Some(&current);
-            if is_new {
-                std::thread::sleep(SETTLE);
-                if read() != current {
-                    continue;
-                }
+            let mut current = read();
+            if sent.as_ref() != Some(&current) {
+                current = settle(current, read);
             }
+            let is_new = sent.as_ref() != Some(&current);
             if sender.send(current.clone()).is_err() {
                 return;
             }
@@ -102,6 +104,20 @@ fn watch(
         }
     });
     receiver
+}
+
+/// Read until two reads agree. A file that never does, such as a link to
+/// `/proc/uptime`, must not keep the thread from noticing that it can stop.
+fn settle(mut current: FileRead, read: impl Fn() -> FileRead) -> FileRead {
+    for _ in 0..SETTLE_TRIES {
+        std::thread::sleep(SETTLE);
+        let again = read();
+        if again == current {
+            return current;
+        }
+        current = again;
+    }
+    Err("it keeps changing".into())
 }
 
 /// Watch the directory of `path`, and of the file it links to, for finished
@@ -225,6 +241,15 @@ pub fn parse_layer(text: &str) -> Result<Table> {
     Ok(toml::from_str(text)?)
 }
 
+/// Parse a user file and combine it with `system`. Only the result has to be
+/// valid: a user may set one of several keys that are checked together.
+pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Config)> {
+    toml::from_str::<Config>(text)?;
+    let user: Table = toml::from_str(text)?;
+    let merged = merge_layers(system, Some(&user))?;
+    Ok((user, merged))
+}
+
 /// `system` with every key `user` sets replaced. `[device]` is skipped: it
 /// configures the hardware for everyone, and the hotplug and resume helpers,
 /// which never see a user file, must agree with the daemon on it.
@@ -263,6 +288,8 @@ struct Layer {
     required: bool,
     reads: Receiver<FileRead>,
     last: Option<FileRead>,
+    /// Judge the next read even if it equals the last one.
+    recheck: bool,
     opened: Instant,
     /// Read successfully at least once (including "absent").
     ready: bool,
@@ -277,6 +304,7 @@ impl Layer {
             required,
             reads,
             last: None,
+            recheck: false,
             opened: Instant::now(),
             ready: false,
             table: None,
@@ -289,22 +317,23 @@ impl Layer {
     }
 
     /// Take the next read, if any. True when it changed the good settings.
-    fn update(&mut self) -> bool {
+    /// `system` is what a user file is combined with.
+    fn update(&mut self, system: Option<&Table>) -> bool {
         let Ok(read) = self.reads.try_recv() else {
             return false;
         };
-        if self.last.as_ref() == Some(&read) {
+        if !std::mem::take(&mut self.recheck) && self.last.as_ref() == Some(&read) {
             return false;
         }
         self.last = Some(read.clone());
         let parsed = match read {
             Ok(None) if self.required => Err("file is missing".to_string()),
             Ok(None) => Ok(None),
-            Ok(Some(text)) => match parse_layer(&text) {
-                Ok(table) => Ok(Some(table)),
-                Err(e) if self.is_user => Err(private_reason(&text, &e)),
-                Err(e) => Err(format!("{e:#}")),
+            Ok(Some(text)) if self.is_user => match parse_user_layer(&text, system) {
+                Ok((table, _)) => Ok(Some(table)),
+                Err(e) => Err(private_reason(&text, &e)),
             },
+            Ok(Some(text)) => parse_layer(&text).map(Some).map_err(|e| format!("{e:#}")),
             Err(reason) => Err(reason),
         };
         match parsed {
@@ -355,8 +384,6 @@ pub struct Reloader {
     current: Config,
     /// Something changed that `current` does not reflect yet.
     changed: bool,
-    /// `current` belongs to a user who is no longer active.
-    outdated: bool,
     wake: (SyncSender<()>, Receiver<()>),
 }
 
@@ -371,12 +398,11 @@ impl Reloader {
             seat: per_user.then(|| watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
             active: None,
             changed: false,
-            outdated: false,
             system: Layer::new(
                 selected.path,
                 false,
                 selected.kind == ConfigSourceKind::Explicit,
-                watch(wake.0.clone(), move || Ok(path)),
+                watch(wake.0.clone(), move || Ok(path.clone())),
             ),
             user: None,
             current,
@@ -419,35 +445,43 @@ impl Reloader {
     }
 
     fn poll_as(&mut self, active: Option<u32>, open: impl Fn(u32) -> Layer) -> Option<Config> {
-        self.changed |= self.system.update();
+        let system_changed = self.system.update(None);
+        self.changed |= system_changed;
         if self.user.as_ref().map(|(uid, _)| *uid) != active {
             self.user = active.map(|uid| (uid, open(uid)));
             self.changed = true;
-            self.outdated = true;
         }
-        let mut loading = false;
-        if let Some((_, user)) = &mut self.user {
-            self.changed |= user.update();
-            loading = user.is_loading();
-        }
-        // Waiting for the next user's file avoids a detour over the system
-        // settings.
-        if !self.changed || !self.system.ready || loading {
+        if !self.system.ready {
             return None;
         }
-        self.changed = false;
         let system = self.system.table.as_ref();
-        let user = self.user.as_ref().and_then(|(_, user)| user.table.as_ref());
-        let merged = merge_layers(system, user).or_else(|e| {
-            log::warn!("config: the user file does not fit the system file, not applied: {e:#}");
-            // The previous user's settings must not stay.
-            if self.outdated {
-                merge_layers(system, None)
-            } else {
-                Ok(self.current.clone())
+        if let Some((_, user)) = &mut self.user {
+            if system_changed {
+                // The same user file may fit now, or no longer.
+                user.recheck = true;
             }
+            self.changed |= user.update(system);
+            // Waiting for the next user's file avoids a detour over the system
+            // settings.
+            if user.is_loading() {
+                return None;
+            }
+        }
+        if !std::mem::take(&mut self.changed) {
+            return None;
+        }
+        let user = self.user.as_ref().and_then(|(_, user)| user.table.as_ref());
+        let merged = merge_layers(system, user).or_else(|_| {
+            // Only a new system file gets here: user files are checked above.
+            log::warn!(
+                "config: the user file no longer fits the system file and is not \
+                 applied; run `ltd doctor` as that user for details"
+            );
+            if let Some((_, user)) = &mut self.user {
+                user.table = None;
+            }
+            merge_layers(system, None)
         });
-        self.outdated = false;
         let merged = merged.ok().filter(|merged| *merged != self.current)?;
         self.current = merged.clone();
         Some(merged)
@@ -495,7 +529,6 @@ mod tests {
                     active: None,
                     current: Config::default(),
                     changed: false,
-                    outdated: false,
                     wake: sync_channel(1),
                 },
                 system,
@@ -588,11 +621,10 @@ haptic = 7
             Ok(Some(String::new())),
             ok("[pointer]\nspeed = 0"),
             ok("[pointer]\nsped = 5"),
-            ok("[device]\npolling_rate = 500"),
             Err("Permission denied".into()),
         ] {
-            assert_eq!(fx.user(1000, bad.clone()), None, "{bad:?}");
             assert_eq!(fx.system(bad.clone()), None, "{bad:?}");
+            assert_eq!(fx.user(1000, bad.clone()), None, "{bad:?}");
         }
         // Each file recovers on its own, and a deleted one stops applying.
         let good = fx.user(1000, ok("[pointer]\nspeed = 160")).unwrap();
@@ -746,30 +778,80 @@ haptic = 7
     }
 
     #[test]
-    fn user_file_that_does_not_fit_the_system_file_is_not_applied() {
-        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+    fn user_file_is_checked_together_with_the_system_file() {
         let system = "[touchpad]\npress_pressure = 60\nrelease_pressure = 40\nforce_pressure = 100";
+        let pressures = |cfg: Config| {
+            let pad = cfg.touchpad;
+            (pad.press_pressure, pad.release_pressure, pad.force_pressure)
+        };
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
         fx.active = Some(1000);
         assert_eq!(fx.system(ok(system)), None);
-        let first = fx.user(1000, ok("[pointer]\nspeed = 150")).unwrap();
-        assert_eq!(first.touchpad.force_pressure, 100);
-        // Valid alone, but a press above the system's force pressure is not.
+        // Each of these would be invalid without the system file.
+        for (key, expected) in [
+            ("press_pressure = 80", (80, 40, 100)),
+            ("force_pressure = 120", (60, 40, 120)),
+            ("release_pressure = 30", (60, 30, 100)),
+        ] {
+            let read = ok(&format!("[touchpad]\n{key}"));
+            assert_eq!(pressures(fx.user(1000, read).unwrap()), expected);
+        }
+        // Valid alone, but above the system's force pressure.
         let clash = ok("[touchpad]\npress_pressure = 200\nrelease_pressure = 150");
         assert_eq!(fx.user(1000, clash.clone()), None, "keeps the last good");
         fx.active = Some(1001);
         assert_eq!(fx.poll(), None);
-        let second = fx.user(1001, clash).unwrap();
         assert_eq!(
-            (second.pointer.speed, second.touchpad.press_pressure),
-            (100, 60)
+            pressures(fx.user(1001, clash.clone()).unwrap()),
+            (60, 40, 100)
         );
+
+        // A system file that fits later brings the same user file back, and one
+        // that stops fitting applies without it.
+        let alone = fx.system(ok("[click]\nmargin = 9")).unwrap();
+        assert_eq!((alone.click.margin, alone.touchpad.press_pressure), (9, 0));
+        let both = fx.user(1001, clash).unwrap();
+        assert_eq!((both.click.margin, both.touchpad.press_pressure), (9, 200));
+        assert_eq!(pressures(fx.system(ok(system)).unwrap()), (60, 40, 100));
+        assert_eq!(fx.reloader.sources(), "system");
+    }
+
+    #[test]
+    fn a_file_that_never_settles_does_not_keep_its_thread() {
+        let count = std::cell::Cell::new(0);
+        let read = || {
+            count.set(count.get() + 1);
+            Ok(Some(count.get().to_string()))
+        };
+        assert!(settle(read(), read).unwrap_err().contains("changing"));
+        assert_eq!(
+            settle(Ok(None), || Ok(Some("a".into()))),
+            Ok(Some("a".into()))
+        );
+    }
+
+    #[test]
+    fn a_failed_account_lookup_is_repeated() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "one").unwrap();
+        let failures = std::sync::atomic::AtomicU32::new(1);
+        let (wake, _wakes) = sync_channel(1);
+        let reads = watch(wake, move || {
+            match failures.swap(0, std::sync::atomic::Ordering::SeqCst) {
+                0 => Ok(path.clone()),
+                _ => Err("no such account".into()),
+            }
+        });
+        wait_for(&reads, Err("no such account".into()));
+        wait_for(&reads, Ok(Some("one".into())));
     }
 
     /// A watched file, with the reads and wake-ups its thread sends.
     fn watched(path: &Path) -> (Receiver<FileRead>, Receiver<()>) {
         let (wake, wakes) = sync_channel(1);
         let path = path.to_path_buf();
-        (watch(wake, move || Ok(path)), wakes)
+        (watch(wake, move || Ok(path.clone())), wakes)
     }
 
     fn wait_for(reads: &Receiver<FileRead>, expected: FileRead) {

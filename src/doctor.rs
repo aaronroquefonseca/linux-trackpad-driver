@@ -105,13 +105,12 @@ fn render_user_config(
     let label = reload::user_label(uid);
     let checked = match read {
         Ok(None) => return (format!("[..] no user config: {label}\n"), true, None),
-        Ok(Some(text)) => reload::parse_layer(&text).and_then(|user| {
-            let merged = reload::merge_layers(system, Some(&user))?;
+        Ok(Some(text)) => reload::parse_user_layer(&text, system).map(|(user, merged)| {
             let mut warnings = init::usb_applicability_warnings(&merged);
             if user.contains_key("device") {
                 warnings.push("[device] is ignored, set it in the system file".into());
             }
-            Ok((warnings, merged))
+            (warnings, merged)
         }),
         Err(reason) => Err(anyhow::Error::msg(reason)),
     };

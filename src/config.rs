@@ -775,6 +775,11 @@ impl Config {
                 self.pointer.speed
             );
         }
+        // It is logged when no such touchpad exists.
+        anyhow::ensure!(
+            !self.touchpad.device.contains(char::is_control),
+            "invalid [touchpad] device (control characters)"
+        );
         let output_rate = self.pointer.output_rate_hz.unwrap_or(0);
         anyhow::ensure!(
             output_rate == 0 || (MIN_OUTPUT_RATE_HZ..=MAX_OUTPUT_RATE_HZ).contains(&output_rate),
@@ -1232,6 +1237,7 @@ mod tests {
             "force_pressure = 90",
             "press_pressure = -1",
             "haptic_strength = 101",
+            "device = \"pad\\nforged line\"",
             "sensitivity = 30",
         ] {
             assert!(check(invalid).is_err(), "{invalid}");

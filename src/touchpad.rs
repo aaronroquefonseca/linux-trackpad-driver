@@ -350,15 +350,18 @@ pub struct TouchpadSession {
 
 /// The settings to serve a pad with, or `None` when the feature is off.
 fn wanted(cfg: &Config) -> Option<Config> {
-    let chosen = !cfg.touchpad.device.is_empty();
-    if chosen && !cfg.enhanced_clicks {
+    (!cfg.touchpad.device.is_empty() && cfg.enhanced_clicks).then(|| cfg.clone())
+}
+
+pub fn warn_if_inactive(cfg: &Config) {
+    if !cfg.touchpad.device.is_empty() && !cfg.enhanced_clicks {
         log::warn!("touchpad: [touchpad] is inactive because enhanced_clicks = false");
     }
-    (chosen && cfg.enhanced_clicks).then(|| cfg.clone())
 }
 
 impl TouchpadSession {
     pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
+        warn_if_inactive(cfg);
         Self {
             cfg: wanted(cfg),
             display,
