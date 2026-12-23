@@ -105,8 +105,9 @@ pointer.speed = 150
 - A section does not opt a laptop's touchpad in;
   [`[touchpad]`](#other-touchpads-touchpad) does.
 
-Serial numbers and Bluetooth addresses identify your hardware. Remove them
-before you post your file or the output of `ltd doctor`.
+Serial numbers and Bluetooth addresses identify your hardware, and a trackpad's
+name may contain yours. Remove them before you post your file or the output of
+`ltd doctor`.
 
 ## Live changes
 

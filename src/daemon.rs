@@ -554,7 +554,10 @@ impl DaemonManager {
         }
         // This manager may have served another trackpad before.
         if !self.apply_config_for(cfg, &event.devnode) {
-            log::warn!("pump: proxy busy, deferring attach for {}", event.devnode);
+            log::warn!(
+                "pump: cannot apply the settings of {} yet, deferring attach",
+                event.devnode
+            );
             return;
         }
         // Proven-selection log (INFO): which node, which USB interface,
@@ -3954,8 +3957,11 @@ mod tests {
             std::fs::create_dir_all(&device).unwrap();
             std::fs::write(device.join("uevent"), format!("HID_UNIQ=serial{n}\n")).unwrap();
         }
-        let old = std::env::var_os(discovery::SYSFS_CLASS_ENV);
-        unsafe { std::env::set_var(discovery::SYSFS_CLASS_ENV, sysfs.path()) };
+        let isolated = [discovery::SYSFS_CLASS_ENV, "LTD_UINPUT_NODE"];
+        let old = isolated.map(std::env::var_os);
+        for name in isolated {
+            unsafe { std::env::set_var(name, sysfs.path()) };
+        }
 
         let hub = hub();
         let session = subscribe_click_proxy(&Config::default(), &hub);
@@ -3989,10 +3995,24 @@ mod tests {
         assert!(!session.apply_config(&section(170)));
         assert_eq!(speeds(), [Some(100), Some(160)]);
 
+        // A manager that served another trackpad takes over the new one's.
+        // The attach itself fails right after: there is no such device.
+        let reused = spawn_manager(&Config::default(), &trackpads.display);
+        for (n, expected) in [(1, 150), (0, 100)] {
+            let event = init::usb_ready(&format!("/dev/hidraw9{n}"));
+            reused.attach(&event, &section(150));
+            assert!(reused.active_session().is_none());
+            let live = reused.proxy.lock().unwrap().live_config().unwrap();
+            assert_eq!(live.pointer.speed, expected);
+        }
+        reused.shutdown_inner();
+
         session.shutdown(&hub);
-        match old {
-            Some(old) => unsafe { std::env::set_var(discovery::SYSFS_CLASS_ENV, old) },
-            None => unsafe { std::env::remove_var(discovery::SYSFS_CLASS_ENV) },
+        for (name, old) in isolated.into_iter().zip(old) {
+            match old {
+                Some(old) => unsafe { std::env::set_var(name, old) },
+                None => unsafe { std::env::remove_var(name) },
+            }
         }
     }
 

@@ -1017,14 +1017,16 @@ impl Config {
                 "invalid [touchpad] force_pressure {force} (want 0 = off, or above press_pressure {press})"
             );
         }
-        for section in &self.trackpad {
+        for (index, section) in self.trackpad.iter().enumerate() {
+            // By number: the journal must not show ids.
+            let number = index + 1;
             let ids = &section.id;
             anyhow::ensure!(
                 !ids.is_empty()
                     && ids
                         .iter()
                         .all(|id| !id.trim().is_empty() && !id.contains(char::is_control)),
-                "invalid [[trackpad]] id {ids:?} (want an id or name as `ltd doctor` prints it)"
+                "invalid id in [[trackpad]] number {number} (want an id or name as `ltd doctor` prints it)"
             );
             let alone = Self {
                 pointer: section.pointer.clone(),
@@ -1038,7 +1040,7 @@ impl Config {
             };
             alone
                 .validate()
-                .with_context(|| format!("in [[trackpad]] {ids:?}"))?;
+                .with_context(|| format!("in [[trackpad]] number {number}"))?;
         }
         Ok(())
     }
@@ -1518,7 +1520,11 @@ mod tests {
             "[[trackpad]]\nid = \"desk\"\npointer.speed = 0",
         ));
         let error = format!("{:#}", error.unwrap_err());
-        assert!(error.contains("desk") && error.contains("speed"), "{error}");
+        assert!(
+            error.contains("[[trackpad]] number 1") && error.contains("speed"),
+            "{error}"
+        );
+        assert!(!error.contains("desk"), "{error}");
     }
 
     #[test]

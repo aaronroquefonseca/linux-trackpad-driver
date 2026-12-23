@@ -155,11 +155,12 @@ pub fn trackpad_sections_report(
             pads.push(pad);
         }
     }
+    let apple_count = pads.len();
     let is_named = |pad: &&PadId| sections.iter().any(|ids| pad.is_in(ids));
     pads.extend(built_in.iter().filter(is_named));
 
     let mut report = String::new();
-    for pad in &pads {
+    for (index, pad) in pads.iter().enumerate() {
         report.push_str(&format!("[..] trackpad {:?}", pad.name));
         if let Some(id) = &pad.hardware {
             report.push_str(&format!(", id {id:?}"));
@@ -170,6 +171,12 @@ pub fn trackpad_sections_report(
         } else {
             format!(": settings of its own, from [[trackpad]] id = {own:?}\n")
         });
+        // A built-in touchpad has thresholds in `[touchpad]` instead.
+        if let Some(cfg) = cfg.filter(|_| index < apple_count && !own.is_empty()) {
+            for warning in init::usb_applicability_warnings(&cfg.for_trackpad(pad)) {
+                report.push_str(&format!("[warn] on this trackpad: {warning}\n"));
+            }
+        }
     }
     for ids in &sections {
         if !pads.iter().any(|pad| pad.is_in(ids)) {
@@ -266,8 +273,8 @@ mod tests {
             name: name.to_string(),
         };
         let cfg = Config::parse(
-            "schema_version = 1\n[[trackpad]]\nid = [\"SER1\", \"x\"]\n\
-             [[trackpad]]\nid = \"Built in\"\n[[trackpad]]\nid = \"gone\"",
+            "schema_version = 1\n[[trackpad]]\nid = [\"SER1\", \"x\"]\nclick.sensitivity = 255\n\
+             [[trackpad]]\nid = \"Built in\"\nclick.sensitivity = 255\n[[trackpad]]\nid = \"gone\"",
         )
         .unwrap();
         // Two USB interfaces of one trackpad, and a second trackpad.
@@ -278,6 +285,8 @@ mod tests {
             trackpad_sections_report(Some(&cfg), &apple, &built_in),
             "[..] trackpad \"Magic\", id \"ser1\": settings of its own, \
              from [[trackpad]] id = [[\"SER1\", \"x\"]]\n\
+             [warn] on this trackpad: [click] sensitivity 255 above nominal device max 253 \
+             (arbitrary units 0..=253; press may never fire)\n\
              [..] trackpad \"Magic\", id \"ser2\": shared settings\n\
              [..] trackpad \"Built in\": settings of its own, \
              from [[trackpad]] id = [[\"Built in\"]]\n\
