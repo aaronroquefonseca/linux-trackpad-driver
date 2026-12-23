@@ -242,8 +242,8 @@ user file ────reader thread──┘        ▲
   up to date. `[device]` in a user file is dropped, so the one-shots, which
   read only the system file, agree with the daemon on the polling rate.
 - inotify on the file's directory (and that of a link's target) ends the wait on
-  a finished save; a re-read every 250 ms covers what it cannot see, such as
-  network homes. Content counts once two reads 20 ms apart agree. A hung home
+  a finished save; a re-read every second covers what it cannot see, such as
+  saves by another computer on a network home. Content counts once two reads 20 ms apart agree. A hung home
   blocks only its own reader thread.
 - logind's seat file is watched the same way. After a change of active user, the
   next user's file gets 250 ms to arrive before the system settings apply alone;

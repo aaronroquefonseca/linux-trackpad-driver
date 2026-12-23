@@ -69,7 +69,8 @@ click_3 = "super+left"
 
 Saving the system file, your own file, or the file given with `-c` or
 `$LTD_CONFIG` applies the change at once, normally in under a tenth of a second.
-On network homes it can take half a second. **No key needs a restart.**
+One made by another computer, on a network home, can take a second. **No key
+needs a restart.**
 
 - A change waits until the trackpad is untouched, so a held click, force, slide
   or spoof ends with the settings it started with. With several trackpads, each

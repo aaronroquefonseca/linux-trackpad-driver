@@ -2,9 +2,9 @@
 //! active seat user's own file, layer them key by key, and hand changed
 //! settings to the main loop.
 //!
-//! - inotify reports a finished save at once. Files are also re-read four times
-//!   a second, for what it cannot see: network homes, and links or directories
-//!   that change further up. A read counts once it repeats, so a half-written
+//! - inotify reports a finished save at once. Files are also re-read every
+//!   second, for what it cannot see: saves made by another computer on a network
+//!   home, and links or directories that change further up. A read counts once it repeats, so a half-written
 //!   file is never parsed.
 //! - Every file has its own reader thread, so a home that hangs stalls only
 //!   that thread: never the input pump, hotplug or shutdown.
@@ -32,7 +32,7 @@ use crate::config::{Config, ConfigSourceKind, SelectedConfigSource, SCHEMA_VERSI
 const USER_CONFIG: &str = ".config/linux-trackpad-driver/config.toml";
 /// logind's seat state, the file libsystemd's `sd_seat_get_active` reads.
 const SEAT_FILE: &str = "/run/systemd/seats/seat0";
-const READ_INTERVAL: Duration = Duration::from_millis(250);
+const READ_INTERVAL: Duration = Duration::from_secs(1);
 /// Between the two reads of a changed file that must agree.
 const SETTLE: Duration = Duration::from_millis(20);
 /// How long a user who became active may take to deliver their file before the
