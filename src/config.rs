@@ -106,26 +106,42 @@ pub struct Config {
     /// Finger-count spoofing (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub spoof: SpoofConfig,
-    /// Non-Apple built-in touchpad (requires `enhanced_clicks` to act).
+    /// Built-in touchpad (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub touchpad: TouchpadConfig,
 }
 
-/// Opt-in for a laptop's own, non-Apple touchpad. The Apple trackpad does not
+/// Opt-in for a laptop's own touchpad. The Magic Trackpad does not
 /// need it and is not affected by it.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct TouchpadConfig {
     /// `""` = off (default), `"auto"` = the only supported touchpad, else its
     /// exact name as `ltd doctor` prints it.
     pub device: String,
     /// Pressure that counts as a click, in the pad's own units. `0` = off
-    /// (default): the pad's physical click is used. No portable value exists.
+    /// (default): the pad's physical click is used, or with haptics this
+    /// driver controls, a fixed force. No portable value exists.
     pub press_pressure: u32,
     /// Pressure at or below which a click ends. Needed with `press_pressure`.
     pub release_pressure: u32,
     /// Pressure of the force level. `0` = off (default).
     pub force_pressure: u32,
+    /// Click feedback in percent, on pads whose haptics this driver controls.
+    /// `0` = none. Default 90, as on ChromeOS.
+    pub haptic_strength: u16,
+}
+
+impl Default for TouchpadConfig {
+    fn default() -> Self {
+        Self {
+            device: String::new(),
+            press_pressure: 0,
+            release_pressure: 0,
+            force_pressure: 0,
+            haptic_strength: 90,
+        }
+    }
 }
 
 /// USB device tuning. Independent of `enhanced_clicks`.
@@ -847,8 +863,13 @@ impl Config {
             press_pressure: press,
             release_pressure: release,
             force_pressure: force,
+            haptic_strength: strength,
             ..
         } = self.touchpad;
+        anyhow::ensure!(
+            strength <= 100,
+            "invalid [touchpad] haptic_strength {strength} (want 0..=100)"
+        );
         if press == 0 {
             anyhow::ensure!(
                 release == 0 && force == 0,
@@ -1187,6 +1208,8 @@ mod tests {
             "device = \"auto\"",
             "press_pressure = 60\nrelease_pressure = 40",
             "press_pressure = 600\nrelease_pressure = 1\nforce_pressure = 601",
+            "haptic_strength = 0",
+            "haptic_strength = 100",
         ] {
             check(valid).expect(valid);
         }
@@ -1197,6 +1220,7 @@ mod tests {
             "release_pressure = 40",
             "force_pressure = 90",
             "press_pressure = -1",
+            "haptic_strength = 101",
             "sensitivity = 30",
         ] {
             assert!(check(invalid).is_err(), "{invalid}");

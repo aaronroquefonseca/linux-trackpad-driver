@@ -1,4 +1,4 @@
-//! Opt-in session for a laptop's own, non-Apple touchpad (`[touchpad]`).
+//! Opt-in session for a laptop's own touchpad (`[touchpad]`).
 //!
 //! It is separate from the Apple session: its own proxy, pump thread and
 //! virtual devices, so both can run at once and neither changes the other.
@@ -13,6 +13,7 @@
 
 use std::fs::File;
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -25,10 +26,10 @@ use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
 use crate::daemon::{lock_bounded, PumpManager};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
+use crate::haptic_pad::{HostHaptics, PadHaptic};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
-    ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealUinput,
-    UinputSink,
+    ClickProxy, DualSink, GrabDevice, HapticSender, ProxySettings, RealUinput, UinputSink,
 };
 use crate::pump::{spawn_pump, PumpSource};
 
@@ -74,7 +75,7 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
     }
 }
 
-/// Settings changed from their defaults that do nothing on a non-Apple pad.
+/// Settings changed from their defaults that do nothing on a built-in pad.
 /// `click` and `force` say which pressure levels work there.
 fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> Vec<&'static str> {
     let default = Config::default();
@@ -82,6 +83,10 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
         sensitivity: default.click.sensitivity,
         margin: default.click.margin,
         ..cfg.click.clone()
+    };
+    let haptics = HapticsConfig {
+        single_release_haptic: default.haptics.single_release_haptic,
+        ..cfg.haptics.clone()
     };
     let force_actions = ForceConfig {
         force_offset: default.force.force_offset,
@@ -96,7 +101,15 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
         ),
         (
             "[haptics] (no driver-controlled haptics)",
-            cfg.haptics != default.haptics,
+            !pad.host_haptics && cfg.haptics != default.haptics,
+        ),
+        (
+            "[haptics] except single_release_haptic (use [touchpad] haptic_strength)",
+            pad.host_haptics && haptics != default.haptics,
+        ),
+        (
+            "[touchpad] haptic_strength (no driver-controlled haptics)",
+            !pad.host_haptics && cfg.touchpad.haptic_strength != default.touchpad.haptic_strength,
         ),
         (
             "[click] sensitivity and margin (Apple units; use [touchpad] press_pressure and release_pressure)",
@@ -130,13 +143,19 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
     .collect()
 }
 
-/// The user's settings as they apply to this pad: no haptics, and pressure
-/// limits that match the codes [`EvdevPad`] reports instead of Apple's.
-fn pad_config(cfg: &Config, force: bool) -> Config {
+/// The user's settings as they apply to this pad: haptics of its own or none,
+/// and pressure limits that match the codes [`EvdevPad`] reports instead of
+/// Apple's.
+fn pad_config(cfg: &Config, force: bool, haptics: bool) -> Config {
     let mut cfg = cfg.clone();
     cfg.haptics = HapticsConfig {
-        haptic: 0,
+        haptic: if haptics {
+            cfg.touchpad.haptic_strength
+        } else {
+            0
+        },
         force_haptic: None,
+        single_release_haptic: cfg.haptics.single_release_haptic,
         ..HapticsConfig::default()
     };
     cfg.click.sensitivity = evdev_generic::CODE_SENSITIVITY;
@@ -175,7 +194,9 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
     let device = cfg.map_or("", |cfg| cfg.touchpad.device.as_str());
     let chosen = (!device.is_empty()).then(|| select(device, &pads));
     for pad in &pads {
-        let tier = if pad.has_pressure {
+        let tier = if pad.host_haptics {
+            "L2s: pressure and driver haptics"
+        } else if pad.has_pressure {
             "L1: pressure, no driver haptics"
         } else {
             "L0: no pressure"
@@ -213,7 +234,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
                     .text
                     .push_str("[warn] [touchpad] is inactive: enhanced_clicks = false\n");
             }
-            let click = pad.has_pressure && cfg.touchpad.press_pressure > 0;
+            let click = pad.has_pressure && (pad.host_haptics || cfg.touchpad.press_pressure > 0);
             let force = click && cfg.touchpad.force_pressure > 0;
             for setting in inactive_settings(cfg, pad, click, force) {
                 report
@@ -267,7 +288,7 @@ impl<I: PadIo + Send> GrabDevice for PadGrab<I> {
 }
 
 type PadManager =
-    PumpManager<PadGrab<File>, DualSink<RealUinput, RealUinput>, LogHaptic, PumpSource>;
+    PumpManager<PadGrab<File>, DualSink<RealUinput, RealUinput>, Option<PadHaptic>, PumpSource>;
 
 /// A touchpad that is grabbed and served.
 struct LivePad {
@@ -275,6 +296,7 @@ struct LivePad {
     worker: JoinHandle<()>,
     /// The grabbed open file, to release it without the pump's help.
     grabbed: File,
+    haptics: Option<HostHaptics>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -346,7 +368,13 @@ impl TouchpadSession {
         let Some(cfg) = &self.cfg else { return Ok(()) };
         if let Some(live) = &self.live {
             match live.health() {
-                Health::Serving => {}
+                Health::Serving => {
+                    if live.haptics.as_ref().is_some_and(HostHaptics::is_stale) {
+                        log::info!("touchpad: taking its haptics over again after a suspend");
+                        self.shutdown();
+                        self.next_scan = now;
+                    }
+                }
                 Health::Ended => {
                     log::warn!("touchpad: session ended, the native touchpad is back");
                     self.shutdown();
@@ -411,6 +439,7 @@ impl LivePad {
     fn close(self) {
         // Stops the pump and tears the session down, within a time limit.
         drop(self.manager);
+        drop(self.haptics);
         // Already released unless the pump is stuck.
         let _ = self.grabbed.set_grab(false);
         if let crate::pump::WorkerJoin::Panicked(message) =
@@ -439,10 +468,31 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     if !evdev_generic::is_idle(&file).with_context(|| format!("reading {node}"))? {
         return Ok(None);
     }
+    let input_root = evdev_generic::input_sysfs_dir();
+    let hid_dir = PathBuf::from(format!("{input_root}/{}/device/device", pad.event));
+    let mut pad = pad.clone();
+    let mut haptics = None;
+    if pad.host_haptics {
+        match HostHaptics::take(&hid_dir, &pad, &file, cfg.touchpad.haptic_strength) {
+            Ok(taken) => haptics = Some(taken),
+            Err(e) => {
+                log::warn!(
+                    "touchpad: cannot control its haptics, it keeps clicking by itself: {e:#}"
+                );
+                pad.host_haptics = false;
+            }
+        }
+    }
+    let pad = &pad;
     let (mut source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
     source.set_click_actions(click_actions(cfg));
     let (click, force) = (source.pressure_active(), source.force_active());
-    let cfg = pad_config(cfg, force);
+    if !click {
+        // The physical click stays, and so does its own feedback.
+        haptics = None;
+    }
+    let cfg = pad_config(cfg, force, haptics.is_some());
+    let sender = haptics.as_ref().map(HostHaptics::sender).transpose()?;
 
     let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let pointer = RealUinput::new_mirror(&uinput, mirror);
@@ -462,7 +512,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
             grabbed: AtomicBool::new(false),
         },
         sink,
-        LogHaptic,
+        sender,
         PumpSource::Idle,
     )
     .with_native_pad(source.geometry(), pad.kernel_lifts_late);
@@ -479,6 +529,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         manager: PumpManager::new(proxy, cfg, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,
+        haptics,
     };
     let event = DeviceReadyEvent {
         devnode: node,
@@ -498,11 +549,12 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         bail!("could not grab {}", event.devnode);
     }
     log::info!(
-        "touchpad: serving '{}' ({}), pressure clicks {}, force {}",
+        "touchpad: serving '{}' ({}), pressure clicks {}, force {}, driver haptics {}",
         pad.name,
         event.devnode,
         if click { "on" } else { "off" },
         if force { "on" } else { "off" },
+        if live.haptics.is_some() { "on" } else { "off" },
     );
     Ok(Some(live))
 }

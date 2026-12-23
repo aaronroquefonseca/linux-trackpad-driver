@@ -396,7 +396,7 @@ sudo ltd resume 2>&1 | tee /tmp/ltd-resume.log
 | unknown node | `sudo ltd reconnect /dev/hidraw999 -f` | `not a recognized trackpad` error, nothing sent to hardware |
 | below-floor rate | `sudo ltd reconnect /dev/hidrawN -f -p 5` | rejected (`below device floor ~16 Hz`), init untouched |
 
-## 6b. Built-in touchpad (`[touchpad]`, non-Apple laptop)
+## 6b. Built-in touchpad (`[touchpad]`, any laptop)
 
 Have a second way in first: an SSH session or a TTY login (Ctrl+Alt+F3), and a
 USB mouse if you own one. Run with a separate config that sets
@@ -413,8 +413,12 @@ USB mouse if you own one. Run with a separate config that sets
 | pad tracks five fingers, `tap_5`, `pinch_in_5`, `pinch_out_5` set | each fires once per touch; a physical click with five fingers fires none |
 | type while touching the pad; close the lid; tablet mode | same as before the driver |
 | `slide_5 = "super+left"` and `[spoof.slide] 5 = 1` | five fingers drag the window; the drag ends on a click or lift |
+| MacBook: hold a finger just above the pad while clicking with two | right click, as with two fingers |
 | clickpad without pressure clicks: `click_3 = "right"`, click with three fingers | right click |
 | L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure; on a clickpad no second click from the switch |
+| L2s: click lightly, firmly, with two fingers, and hold | one buzz on press and a softer one on release, together with the click, never two |
+| L2s: `haptic_strength = 0`, then 40 | no buzz; a weaker one |
+| L2s: Ctrl+C; suspend and resume | the pad buzzes by itself again; still one buzz per click |
 | Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |
 | suspend and resume | touchpad works; `touchpad: serving` again if the node was replaced |
 

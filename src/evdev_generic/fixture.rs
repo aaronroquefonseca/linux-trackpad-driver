@@ -17,6 +17,8 @@ pub(crate) struct Device {
     pub keys: Vec<u16>,
     pub abs: Vec<u16>,
     pub props: Vec<u16>,
+    /// `FF_HAPTIC` is supported.
+    pub haptic: bool,
     pub driver: &'static str,
 }
 
@@ -45,6 +47,7 @@ pub(crate) fn l0_device() -> Device {
             ABS_MT_TRACKING_ID,
         ],
         props: vec![INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD],
+        haptic: false,
         driver: "hid-multitouch",
     }
 }
@@ -55,6 +58,27 @@ pub(crate) fn l1_device() -> Device {
     device.name = "SYNA0002:00 06CB:CE67 Touchpad";
     device.id = [0x18, 0x06cb, 0xce67, 0x100];
     device.abs.extend([ABS_MT_PRESSURE, ABS_MT_TOUCH_MAJOR]);
+    device
+}
+
+/// A pad whose haptics the computer drives.
+pub(crate) fn haptic_device() -> Device {
+    let mut device = l1_device();
+    device.props.push(INPUT_PROP_PRESSUREPAD);
+    device.haptic = true;
+    device
+}
+
+/// A MacBook's USB trackpad (`bcm5974`): no pressure per finger.
+pub(crate) fn macbook_device() -> Device {
+    let mut device = l0_device();
+    device.name = "bcm5974";
+    device.id = [0x03, 0x05ac, 0x0262, 0x111];
+    device.abs.retain(|axis| *axis != ABS_MT_TOOL_TYPE);
+    device
+        .abs
+        .extend([ABS_MT_TOUCH_MAJOR, ABS_MT_TOUCH_MINOR, ABS_MT_ORIENTATION]);
+    device.driver = "bcm5974";
     device
 }
 
@@ -81,6 +105,8 @@ pub(crate) fn sysfs(root: &Path, devices: &[Device]) -> String {
         write("capabilities/key", bitmap(&device.keys));
         write("capabilities/abs", bitmap(&device.abs));
         write("properties", bitmap(&device.props));
+        let force_feedback: &[u16] = if device.haptic { &[FF_HAPTIC] } else { &[] };
+        write("capabilities/ff", bitmap(force_feedback));
         for (field, value) in ["bustype", "vendor", "product", "version"]
             .iter()
             .zip(device.id)
@@ -128,6 +154,8 @@ pub(crate) struct Node {
     pub state: Arc<Mutex<NodeState>>,
     pub slot_count: i32,
     pub resolution: i32,
+    /// Pressure units per gram.
+    pub per_gram: i32,
     pub state_reads: Arc<Mutex<Cell<usize>>>,
 }
 
@@ -137,6 +165,7 @@ impl Node {
             state: Arc::default(),
             slot_count: 5,
             resolution: 31,
+            per_gram: 0,
             state_reads: Arc::default(),
         }
     }
@@ -179,7 +208,7 @@ impl PadIo for Node {
             ABS_MT_SLOT => (self.slot_count - 1, 0),
             ABS_MT_POSITION_X => (X_MAX, self.resolution),
             ABS_MT_POSITION_Y => (Y_MAX, self.resolution),
-            ABS_MT_PRESSURE => (PRESSURE_MAX, 0),
+            ABS_MT_PRESSURE => (PRESSURE_MAX, self.per_gram),
             _ => (15, 0),
         };
         if code == ABS_MT_SLOT {

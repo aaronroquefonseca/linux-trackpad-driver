@@ -45,8 +45,8 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   contact is handed over in place; an unchanged count of two or more
   starts and ends contacts as before. A real finger landing or lifting
   under an unchanged spoof does not move the emitted pattern.
-- `EvdevPad` (`src/evdev_generic.rs`) is the source for non-Apple touchpads
-  (L0/L1a): Type B slots, `SYN_DROPPED` recovery from the device state, hover
+- `EvdevPad` (`src/evdev_generic.rs`) is the source for built-in touchpads
+  (L0/L1a/L2s): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
 ## Several Apple trackpads
@@ -60,13 +60,20 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 
 ## Non-Apple touchpads (`[touchpad]`)
 
+MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
+
 - `TouchpadSession` (`src/touchpad.rs`) runs next to the Apple session with its
   own proxy, pump thread and virtual nodes. The daemon loop calls its `tick`;
   with `[touchpad] device` empty that does nothing. The Apple path, its hotplug
   handling and its virtual nodes do not change.
 - Selection reads sysfs only. Built-in buses only: for USB pads libinput takes
   "internal or external" from udev data that a virtual device cannot carry, and
-  a wrong guess would disable an external pad when the lid closes.
+  a wrong guess would disable an external pad when the lid closes. Apple's USB
+  trackpads are the exception: libinput takes them for internal, and all but the
+  Magic Trackpads, which have their own path, are.
+- MacBook trackpads (`PadInfo::is_macbook`) report no resolution, so gesture
+  distances use a fixed scale, and they report fingers just above the pad, so
+  a finger counts only from the touch size libinput uses for them.
 - The grabbed open file is also the one that is read, because the kernel
   delivers a grabbed node's events only to it.
 - The pad is taken over only while no finger or button is down, checked before
@@ -88,8 +95,13 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   looked for again every 2 s, which also covers suspend and driver reloads. A
   dead or hanging pump makes `tick` release the grab directly and stop the
   daemon. A crash or kill closes the file, which releases the grab.
-- Pads with haptics keep driving those themselves. A host-haptic backend (L2s)
-  would add its own haptic sender.
+- Pads whose haptics the kernel exposes (`FF_HAPTIC`, L2s) are driven by
+  `src/haptic_pad.rs`: `HostHaptics` stores the press and release waveforms,
+  which switches the pad's own feedback off, and `PadHaptic` plays them. It
+  restores the pad when dropped, through hidraw where the kernel does not. If it
+  cannot take over, the pad keeps its own clicks. After a suspend the session
+  starts anew, since the pad may have been reset. Other pads with haptics keep
+  driving those themselves.
 - libinput takes any button of a clickpad for a press of the pad, so buttons
   from actions come from the extras node, which is then a mouse too (bus
   virtual, so it does not count as an external one). The virtual pad sends only
@@ -158,7 +170,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Apple Magic
-Trackpad 2 implemented, plus built-in L0/L1 touchpads through `[touchpad]`.
+Trackpad 2 implemented, plus built-in L0/L1/L2s touchpads through `[touchpad]`.
 `[device]` independent of
 `enhanced_clicks`; `[pointer]`/`[click]`/`[haptics]`/`[force]`/`[slide]`/
 `[gesture]`/`[spoof]`/`[touchpad]` require `enhanced_clicks=true` (unsupported stay
@@ -205,11 +217,12 @@ pinch_distance_mm = 4     # 3..30
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,
 # 0 = passthrough, 1..5 = virtual; wire always virtual
-[touchpad]                # non-Apple built-in touchpad, off by default
+[touchpad]                # built-in touchpad, off by default
 device = ""               # "auto" or the name from `ltd doctor`
 press_pressure = 0        # pad's own units; 0 = physical click only
 release_pressure = 0
 force_pressure = 0
+haptic_strength = 90      # percent, L2s pads only
 ```
 
 Strict v1: `schema_version = 1` required, `deny_unknown_fields` everywhere

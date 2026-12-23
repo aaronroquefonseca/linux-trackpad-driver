@@ -11,6 +11,7 @@ pub mod doctor;
 pub mod evdev;
 pub mod evdev_generic;
 pub mod gestures;
+pub mod haptic_pad;
 pub mod hotplug;
 #[cfg(test)]
 pub mod hw_mock;
