@@ -331,6 +331,8 @@ pub struct ClickProxy<G, U, H, S> {
     /// action) leave this false so the release stays silent too.
     pressed_haptic: bool,
     /// Same for the live force-level latch (`force_haptic_triggered`).
+    /// With `single_release_haptic` it stays set after easing off, until
+    /// the full release pays it.
     /// The slide level never pulses (touch is silent): no flag, no debt.
     force_haptic: bool,
     /// Cut-mode deferred force press: the force edge (frame N) emits the
@@ -4983,6 +4985,7 @@ mod tests {
         // release order (force UP before first UP) and each level's flag.
         let mut cfg = force_cfg();
         cfg.haptics.quiet_click = true;
+        cfg.haptics.single_release_haptic = false;
         // Spaced: the release frame must clear the release debounce.
         let t0 = std::time::Instant::now();
         let first = px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap().unwrap();
@@ -7395,6 +7398,8 @@ slide_1 = "alt""#
                     r#"schema_version = 1
 [click]
 click_1 = "ctrl"
+[haptics]
+single_release_haptic = false
 [force]
 force_offset = 100
 transition_mode = "{mode}"
@@ -7515,6 +7520,8 @@ force_1 = {{ action = "super+left", stagger_ms = {stagger} }}"#
             [click]
             sensitivity = 30
             click_1 = { action = "super+left", stagger_ms = 50 }
+            [haptics]
+            single_release_haptic = false
             [force]
             force_offset = 130
             transition_mode = "cut"
@@ -7664,7 +7671,7 @@ force_1 = {{ action = "super+left", stagger_ms = {stagger} }}"#
                     String::new()
                 };
                 let mut cfg: Config = toml::from_str(&format!(
-                    "schema_version = 1\n[click]\nsensitivity = 30\n{click_part}\n[force]\nforce_offset = 130\ntransition_mode = \"{transition}\"\n{force_part}\n[slide]\n{slide_part}\n",
+                    "schema_version = 1\n[click]\nsensitivity = 30\n{click_part}\n[haptics]\nsingle_release_haptic = false\n[force]\nforce_offset = 130\ntransition_mode = \"{transition}\"\n{force_part}\n[slide]\n{slide_part}\n",
                 )).unwrap();
                 cfg.validate().unwrap();
                 let sinks = TestSinks::new();
@@ -7807,6 +7814,8 @@ force_1 = {{ action = "super+left", stagger_ms = {stagger} }}"#
             [click]
             sensitivity = 30
             click_1 = { action = "super+left", stagger_ms = 120 }
+            [haptics]
+            single_release_haptic = false
             [force]
             force_offset = 130
             transition_mode = "continuous"
@@ -8945,6 +8954,10 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
                 transition_mode: "continuous".into(),
                 ..Config::default().force
             },
+            haptics: crate::config::HapticsConfig {
+                single_release_haptic: false,
+                ..Config::default().haptics
+            },
             slide: crate::config::SlideConfig {
                 slide_1: "super+left".into(),
                 ..Config::default().slide
@@ -9088,6 +9101,10 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
                 force_offset: 20,
                 transition_mode: "continuous".into(),
                 ..Config::default().force
+            },
+            haptics: crate::config::HapticsConfig {
+                single_release_haptic: false,
+                ..Config::default().haptics
             },
             slide: crate::config::SlideConfig {
                 slide_1: "left".into(),

@@ -160,8 +160,8 @@ pub struct HapticsConfig {
     #[serde(default)]
     pub force_quiet_click: bool,
     /// One release pulse on full liftoff after a force press, instead of
-    /// one at the force step-down and one at liftoff. Default false.
-    #[serde(default)]
+    /// one at the force step-down and one at liftoff. Default true.
+    #[serde(default = "default_single_release_haptic")]
     pub single_release_haptic: bool,
 }
 
@@ -245,6 +245,9 @@ fn default_haptic() -> u16 {
 fn default_quiet_click() -> bool {
     true
 }
+fn default_single_release_haptic() -> bool {
+    true
+}
 fn default_speed() -> u32 {
     100
 }
@@ -304,7 +307,7 @@ impl Default for HapticsConfig {
             quiet_click: default_quiet_click(),
             force_haptic: None,
             force_quiet_click: false,
-            single_release_haptic: false,
+            single_release_haptic: default_single_release_haptic(),
         }
     }
 }
@@ -1022,6 +1025,7 @@ mod tests {
         assert!(c.haptics.quiet_click);
         assert_eq!(c.haptics.force_haptic, None);
         assert!(!c.haptics.force_quiet_click);
+        assert!(c.haptics.single_release_haptic);
         assert_eq!(c.force.force_offset, 0);
         for f in [
             &c.force.force_1,
@@ -1090,6 +1094,14 @@ mod tests {
                 ..Config::default()
             }
         );
+        // A `[haptics]` table without the key keeps the single release pulse.
+        for (line, single) in [("", true), ("single_release_haptic = false", false)] {
+            let cfg: Config = toml::from_str(&format!(
+                "schema_version = 1\n[haptics]\nhaptic = 5\n{line}\n"
+            ))
+            .unwrap();
+            assert_eq!(cfg.haptics.single_release_haptic, single, "{line}");
+        }
     }
 
     #[test]

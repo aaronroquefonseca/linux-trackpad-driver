@@ -102,6 +102,7 @@ haptic = 2                # 0..255, 0 = silent
 quiet_click = true
 # force_haptic omit = inherit haptic
 force_quiet_click = false
+single_release_haptic = true  # false = extra pulse at force step-down
 [force]
 force_offset = 0          # 0 disables; e.g. 130 -> 160 with sensitivity 30
 force_1 = "none"          # force_1..5 + transition_mode + combo_stagger_ms

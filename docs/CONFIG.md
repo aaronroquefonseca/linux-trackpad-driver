@@ -61,7 +61,7 @@ restart (live reload planned).
 | `haptics.quiet_click` | bool | `true\|false` | `true` | `enhanced_clicks` | Soft haptic waveform for the standard level. |
 | `haptics.force_haptic` | integer, optional | `0..=255`, or omit | omitted (= `haptic`) | `enhanced_clicks` | Force-level haptic override. Omitted = inherit `haptic` (`effective_force_haptic`). |
 | `haptics.force_quiet_click` | bool | `true\|false` | `false` | `enhanced_clicks` | Soft waveform for the force level. |
-| `haptics.single_release_haptic` | bool | `true\|false` | `false` | `enhanced_clicks` | Emit a single release pulse on full liftoff after a force press (native macOS feel). |
+| `haptics.single_release_haptic` | bool | `true\|false` | `true` | `enhanced_clicks` | Emit a single release pulse on full liftoff after a force press (native macOS feel). `false` emits two: one when easing off the force level, one on liftoff. |
 | `force` | table | — | — | `enhanced_clicks` | Second pressure level. |
 | `force.force_offset` | integer | `0..=255` | `0` | `enhanced_clicks` | Second-level offset: force fires at `sensitivity + force_offset`. `0` **disables** the force level. Keep `sensitivity + force_offset <= 253`. Example `130` with `30` fires at `160`. |
 | `force.force_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger force-level action. |
@@ -176,6 +176,7 @@ click_5 = "none"
 haptic = 2
 quiet_click = true
 force_quiet_click = false
+single_release_haptic = true
 [force]
 force_offset = 0
 force_1 = "none"
