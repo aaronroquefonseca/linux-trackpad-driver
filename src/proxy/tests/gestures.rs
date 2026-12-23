@@ -225,6 +225,22 @@ fn pinch_against_a_resting_thumb_is_not_a_swipe() {
 }
 
 #[test]
+fn swipe_with_a_lagging_thumb_is_not_a_pinch() {
+    // Recorded on hardware, in millimeters: the spread grows by 4.8, but the
+    // center moves 11.9.
+    let place = |mm: [(i32, i32); 5]| -> Vec<FingerContact> {
+        mm.iter()
+            .zip(1..)
+            .map(|(&(x, y), id)| finger(id, 15, x * POSITION_RES_X, y * POSITION_RES_Y))
+            .collect()
+    };
+    let start = place([(29, 3), (12, -8), (-27, -11), (-44, 37), (-3, -19)]);
+    let end = place([(40, -3), (24, -20), (-21, -21), (-43, 34), (7, -32)]);
+    let steps = [(100, start), (210, end), (240, vec![])];
+    assert_eq!(outcome(gesture_cfg(), &steps), [0; 3]);
+}
+
+#[test]
 fn a_contact_dropping_out_briefly_does_not_end_the_gesture() {
     let five = hand(1.0, 0.0);
     let tap = [
@@ -314,8 +330,8 @@ fn near_misses_fire_nothing() {
             ],
         ),
         (
-            "pinch just short of 8 mm",
-            vec![(100, five()), (200, hand(0.76, 0.0)), (250, vec![])],
+            "pinch just short of 4 mm",
+            vec![(100, five()), (200, hand(0.88, 0.0)), (250, vec![])],
         ),
         (
             "pinch reached too late",
@@ -327,17 +343,17 @@ fn near_misses_fire_nothing() {
     // The limits themselves still count.
     let at_limit = [(100, five()[..1].to_vec()), (350, five()), (650, vec![])];
     assert_eq!(outcome(gesture_cfg(), &at_limit), [1, 0, 0]);
-    let pinch = [(100, five()), (1100, hand(0.74, 0.0)), (1200, vec![])];
+    let pinch = [(100, five()), (1100, hand(0.87, 0.0)), (1200, vec![])];
     assert_eq!(outcome(gesture_cfg(), &pinch), [0, 1, 0]);
 }
 
 #[test]
 fn limits_follow_the_config_and_unbound_gestures_stay_ordinary_touches() {
     let pinch = [(100, hand(1.0, 0.0)), (200, hand(0.8, 0.0)), (250, vec![])];
-    assert_eq!(outcome(gesture_cfg(), &pinch), [0; 3]);
+    assert_eq!(outcome(gesture_cfg(), &pinch), [0, 1, 0]);
     let mut cfg = gesture_cfg();
-    cfg.gesture.pinch_distance_mm = 6;
-    assert_eq!(outcome(cfg, &pinch), [0, 1, 0]);
+    cfg.gesture.pinch_distance_mm = 7;
+    assert_eq!(outcome(cfg, &pinch), [0; 3]);
     let tap = [(100, hand(1.0, 0.0)), (550, vec![])];
     let mut cfg = gesture_cfg();
     cfg.gesture.tap_time_ms = 500;

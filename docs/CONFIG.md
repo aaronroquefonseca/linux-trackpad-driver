@@ -83,7 +83,7 @@ restart (live reload planned).
 | `gesture.pinch_in_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | Five fingers move together. |
 | `gesture.pinch_out_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | Five fingers spread apart. |
 | `gesture.tap_time_ms` | integer (ms) | `100..=1000` | `300` | `enhanced_clicks` | Longest tap, from the fifth finger landing to the last one lifting. Raise if taps are missed. |
-| `gesture.pinch_distance_mm` | integer (mm) | `3..=30` | `8` | `enhanced_clicks` | Pinch travel: change of the fingers' average distance from their common center. **Lower = more sensitive.** |
+| `gesture.pinch_distance_mm` | integer (mm) | `3..=30` | `4` | `enhanced_clicks` | Pinch travel: change of the fingers' average distance from their common center. **Lower = more sensitive.** |
 | `spoof` | table | — | empty (= all passthrough) | `enhanced_clicks` | Finger-count spoofing (what the computer sees). TOML-safe: `actions_follow_spoof` first, then sparse subtables. |
 | `spoof.actions_follow_spoof` | bool | `true\|false` | `false` | `enhanced_clicks` | Action-selection source. `false` (recommended): actions use the real count while the wire always reports the virtual count. `true` (advanced): selection uses the virtual count too. |
 | `spoof.slide` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while sliding. Omitted = real. |
@@ -114,7 +114,8 @@ haptic feedback. All fingers must lift before the next gesture.
 - **Gestures win over `slide_5` and `[spoof]`.** While five fingers may still
   be a bound gesture, the slide action and spoofed count wait, and the desktop
   sees five resting fingers. They start once all five fingers move about 3 mm
-  in one direction, up to 150 ms after the first finger lifts, or after resting
+  in one direction, when a pinch that far moves the whole hand more than twice as
+  much, up to 150 ms after the first finger lifts, or after resting
   past the time limit (`tap_time_ms`, or 1 second if a pinch is bound).
 - **After a pinch**, nothing else happens until all fingers are up.
 - Maps for fewer fingers are not delayed: a `slide_3` can still start briefly
@@ -275,7 +276,7 @@ tap_5 = "none"
 pinch_in_5 = "none"
 pinch_out_5 = "none"
 tap_time_ms = 300
-pinch_distance_mm = 8
+pinch_distance_mm = 4
 [spoof]
 actions_follow_spoof = false
 ```

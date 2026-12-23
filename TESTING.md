@@ -180,7 +180,7 @@ USB init on /dev/hidrawN accepted (iface ..., polling [99 F2 23])
       and tap, scroll and swipe with fewer: no gesture may fire. Also try a tap
       as the very first touch after starting the service; it may be ignored
       once, because a gesture needs an earlier report without fingers. The
-      limits in `src/gestures.rs` are estimates until this has been done.
+      limits in `src/gestures.rs` come from one hand; note your misses.
 
 ### 2b. `reconnect` on live daemon (udev path)
 

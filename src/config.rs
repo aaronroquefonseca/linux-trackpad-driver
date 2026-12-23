@@ -273,7 +273,7 @@ pub struct GestureConfig {
     /// last one lifting. `100..=1000`. Default 300.
     pub tap_time_ms: u16,
     /// Pinch travel in millimeters: change of the fingers' average distance
-    /// from their common center. `3..=30`. Default 8.
+    /// from their common center. `3..=30`. Default 4.
     pub pinch_distance_mm: u16,
 }
 
@@ -412,7 +412,7 @@ impl Default for GestureConfig {
             pinch_in_5: default_action_none(),
             pinch_out_5: default_action_none(),
             tap_time_ms: 300,
-            pinch_distance_mm: 8,
+            pinch_distance_mm: 4,
         }
     }
 }

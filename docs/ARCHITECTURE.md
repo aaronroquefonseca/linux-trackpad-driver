@@ -85,7 +85,8 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 - Tap: all fingers up within `tap_time_ms` of the fifth landing, at most 150 ms
   from first to last lift, no finger moved over 5 mm.
 - Pinch: the fingers' average distance from their center changes by
-  `pinch_distance_mm` within 1 s of the fifth landing. Fires at that point.
+  `pinch_distance_mm` within 1 s of the fifth landing. Fires at that point,
+  unless their center moved more than twice that far: then it was a swipe.
 - A candidate becomes an ordinary touch on a press mapped to anything but
   `none`, a sixth or replacement finger, all five fingers moving 3 mm in one
   direction, or when no bound gesture can still match. It cannot become a
@@ -148,7 +149,7 @@ slide_1 = "none"          # slide_1..5, e.g. slide_5 super+left
 [gesture]
 tap_5 = "none"            # also pinch_in_5, pinch_out_5
 tap_time_ms = 300         # 100..1000
-pinch_distance_mm = 8     # 3..30
+pinch_distance_mm = 4     # 3..30
 [spoof]
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,

@@ -83,8 +83,8 @@ pinch_in_5 = "none"
 pinch_out_5 = "none"
 # Longest tap 100..1000 ms, default 300.
 tap_time_ms = 300
-# Pinch travel 3..30 mm, default 8. Lower = more sensitive.
-pinch_distance_mm = 8
+# Pinch travel 3..30 mm, default 4. Lower = more sensitive.
+pinch_distance_mm = 4
 
 # TOML-safe: parent first, then sparse subtables. Omitted = real count,
 # 0 = passthrough, 1..5 = virtual. Wire always virtual; false = real-count
