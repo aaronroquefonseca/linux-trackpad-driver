@@ -40,7 +40,7 @@ pub const ERROR_BACKOFF: Duration = Duration::from_millis(10);
 
 /// Bounded retries for transient transport gaps before giving up on a
 /// poll step. BlueZ BT hidraw can fragment/coalesce and briefly return
-/// 0-byte / short / `EAGAIN` / `EINTR` mid-click; one such hiccup must
+/// 0-byte / short / `EINTR` mid-click; one such hiccup must
 /// not tear down the session (which would emit held ups + SYN and let
 /// hotplug re-attach re-press = triple-click). Only sustained
 /// 0-byte exhaustion, or `ENODEV`/`ENOENT`, signals
@@ -67,7 +67,7 @@ pub trait HidrawReader: Send {
 
 /// Persistent device loss (unplug/replug under a live fd): sustained
 /// 0-byte reads (node dropped the device) or `ENODEV`/`ENOENT` from
-/// `read(2)`. Transient gaps (single 0-byte / short / `EAGAIN` / `EINTR`,
+/// `read(2)`. Transient gaps (single 0-byte / short / `EINTR`,
 /// retried with backoff inside `poll_frame`) are NOT this. The proxy
 /// classifies on this type: a disconnect self-releases the session
 /// (bounded logs, fd rebind on re-attach) instead of warning ~500×/s
@@ -207,7 +207,7 @@ impl<R: HidrawReader> HidrawSource<R> {
         &self.devnode
     }
 
-    /// Transient retry count (0-byte/short/`EAGAIN`/`EINTR` retries).
+    /// Transient retry count (0-byte/short/`EINTR` retries).
     pub fn transient_retries(&self) -> u64 {
         self.transient_retries
     }
@@ -273,9 +273,9 @@ impl<R: HidrawReader> TouchSource for HidrawSource<R> {
             return Ok(Some(f));
         }
         // Transient-read tolerance: bounded retries with few-ms backoff
-        // for 0-byte / transport-short / EAGAIN / EINTR. Exhaustion of
-        // 0-byte -> Disconnect (node really gone); exhaustion of short /
-        // EAGAIN / EINTR -> idle None (drop the fragment, no teardown).
+        // for 0-byte / transport-short / EINTR. Exhaustion of 0-byte ->
+        // Disconnect (node really gone); exhaustion of short / EINTR, or
+        // EAGAIN -> idle None (drop the fragment, no teardown).
         // ENODEV/ENOENT -> immediate Disconnect. Other errno -> immediate
         // generic error (proxy drops the frame, no teardown).
         let mut attempt: usize = 0;
@@ -321,21 +321,9 @@ impl<R: HidrawReader> TouchSource for HidrawSource<R> {
                     return Ok(None);
                 }
                 Ok(n) => break n,
-                Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => {
-                    self.transient_retries += 1;
-                    if attempt < TRANSIENT_READ_RETRIES {
-                        log::debug!(
-                            "pump {}: transient EAGAIN (attempt {}/{})",
-                            self.devnode,
-                            attempt + 1,
-                            TRANSIENT_READ_RETRIES
-                        );
-                        std::thread::sleep(TRANSIENT_RETRY_DELAY);
-                        attempt += 1;
-                        continue;
-                    }
-                    return Ok(None);
-                }
+                // Nothing queued: the pump waits for the next report itself.
+                // Sleeping here would delay the deadline that woke it.
+                Err(e) if e.raw_os_error() == Some(libc::EAGAIN) => return Ok(None),
                 Err(e) if e.raw_os_error() == Some(libc::EINTR) => {
                     self.transient_retries += 1;
                     if attempt < TRANSIENT_READ_RETRIES {
@@ -949,17 +937,15 @@ mod tests {
                 "/dev/hidraw1",
                 ScriptReader::new(vec![
                     ScriptStep::Bytes(bad),
-                    // Pad with idle so a transport-short retry (which
-                    // re-reads) lands on EAGAIN instead of the valid
-                    // frame when retries are exhausted.
-                    ScriptStep::WouldBlock,
-                    ScriptStep::WouldBlock,
+                    // A transport-short retry re-reads: let it find nothing
+                    // instead of the valid frame.
                     ScriptStep::WouldBlock,
                     ScriptStep::Bytes(usb_report(0, &[&contact(7, 50)])),
                 ]),
             );
             assert!(src.poll_frame().unwrap().is_none());
-            let f = src.poll_frame().unwrap().unwrap();
+            // The parse error left that idle step for the next poll.
+            let f = (0..2).find_map(|_| src.poll_frame().unwrap()).unwrap();
             assert_eq!(f.fingers[0].id, 7);
         }
     }
@@ -1022,6 +1008,9 @@ mod tests {
             ScriptReader::new(vec![ScriptStep::WouldBlock]),
         );
         assert!(src.poll_frame().unwrap().is_none());
+        // Deadlines wake the pump with nothing to read: retrying would sleep
+        // past them, which halved the smoothed output rate on hardware.
+        assert_eq!(src.transient_retries(), 0);
     }
 
     #[test]
