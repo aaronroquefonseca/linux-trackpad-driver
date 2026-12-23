@@ -668,13 +668,15 @@ fn service_unit_shape() {
 fn service_sandbox_subset_finding_19() {
     // Incremental containment: every added restriction must preserve the
     // daemon's audited access (/dev R/W for hidraw/evdev/uinput, /sys +
-    // /proc reads, /etc RO config read, /run socket, AF_UNIX + AF_NETLINK).
+    // /proc reads, /etc and home RO config read, /run socket, AF_UNIX +
+    // AF_NETLINK).
     // See the unit comments and SECURITY.md for the per-restriction rationale.
     // ProtectClock is deliberately deferred (pre-v252 RTC-only device
     // allowlist denies hidraw/evdev/uinput; systemd#25075, fixed in v252).
     for directive in [
         "ProtectSystem=strict",
-        "ProtectHome=yes",
+        "ProtectHome=read-only",
+        "InaccessiblePaths=-/root -/run/user",
         "PrivateTmp=yes",
         "ProtectKernelTunables=yes",
         "ProtectKernelModules=yes",
@@ -1003,6 +1005,12 @@ fn ltd_config_default_path_parity() {
     ] {
         assert!(text.contains(PATH), "{name} must reference {PATH}");
     }
+    // The daemon must find that file by itself: $LTD_CONFIG outranks user
+    // files, so exporting it here would turn them off for everyone.
+    assert!(
+        !code_lines(SERVICE).contains("LTD_CONFIG"),
+        "main unit must not set LTD_CONFIG"
+    );
     // Reference is not enough for the hook: sleep hooks inherit PID1's env,
     // so the default must be set and exported in code, not just documented.
     let hook_code = code_lines(SLEEP_HOOK);

@@ -603,6 +603,29 @@ fn off_by_default_and_without_enhanced_clicks() {
 }
 
 #[test]
+fn new_settings_wait_for_the_pads_button_and_reach_the_session() {
+    let mut device = l0_device();
+    device.props.pop();
+    let mut rig = Rig::new(&device, "");
+    let faster = Config::default();
+    assert!(rig.proxy.lock().unwrap().is_idle());
+    rig.frame(&[key(BTN_LEFT, 1)]);
+    assert!(!rig.proxy.lock().unwrap().reconfigure(&faster));
+    rig.frame(&[key(BTN_LEFT, 0)]);
+    assert!(rig.proxy.lock().unwrap().reconfigure(&faster));
+
+    let now = Instant::now();
+    let mut session = TouchpadSession::new(&faster, Default::default());
+    let mut wanted = faster.clone();
+    wanted.touchpad.device = "auto".into();
+    assert!(session.apply_config(&wanted, now + SCAN_INTERVAL));
+    assert_eq!(session.cfg.as_ref(), Some(&wanted));
+    assert_eq!(session.next_scan, now + SCAN_INTERVAL, "looked for at once");
+    assert!(session.apply_config(&faster, now));
+    assert!(session.cfg.is_none());
+}
+
+#[test]
 fn report_names_the_pad_its_tier_and_what_is_inactive() {
     let dir = tempfile::tempdir().unwrap();
     let class = sysfs(dir.path(), &[l1_device()]);

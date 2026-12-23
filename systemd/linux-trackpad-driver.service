@@ -6,14 +6,11 @@ Wants=systemd-udevd.service
 [Service]
 Type=simple
 ExecStart=/usr/bin/ltd run
-# System config for the daemon (polling rate, enhanced_clicks). `ltd run`
-# shares one selection with every command: `-c` wins, else $LTD_CONFIG,
-# else the installed system file, else built-in defaults. This export keeps
-# the unit explicit; it does not propagate to other units or the sleep hook
-# — each separately launched unit/hook needs the same override. Without it
-# the daemon would still read the installed file via the shared fallback.
-# A missing file falls back to defaults.
-Environment=LTD_CONFIG=/etc/linux-trackpad-driver/config.toml
+# No LTD_CONFIG here on purpose: the daemon finds
+# /etc/linux-trackpad-driver/config.toml by itself and layers the active
+# user's ~/.config/linux-trackpad-driver/config.toml on top. Setting
+# LTD_CONFIG (or -c) selects that one file and turns user files off; it does
+# not reach the other units or the sleep hook, which need the same override.
 Restart=on-failure
 RestartSec=2
 # Creates /run/linux-trackpad-driver for driver.sock (see src/lock.rs:
@@ -24,7 +21,7 @@ RuntimeDirectoryMode=0755
 # Finding #19 containment (incremental, verified subset — NOT a generic
 # hardening paste). Each restriction below preserves the daemon's audited
 # access: /dev R/W (hidraw, evdev, uinput), /sys + /proc reads (discovery,
-# evdev resolution, bind checks), /etc RO read (system config), /run socket
+# evdev resolution, bind checks), /etc + home RO read (config), /run socket
 # create, AF_UNIX (single-instance lock) + AF_NETLINK (hotplug monitor) only.
 # Verified with: systemd-analyze verify, packaging tests, full cargo gates;
 # hardware re-validation (hidraw/evdev/uinput on a real pad) is a follow-up
@@ -33,8 +30,11 @@ RuntimeDirectoryMode=0755
 # Filesystem: strict RO OS tree; API FS (/dev, /proc, /sys, /run) stays
 # usable, so hidraw/evdev/uinput/sysfs/config/socket access is unchanged.
 ProtectSystem=strict
-# No home-directory use (config lives in /etc, socket in /run).
-ProtectHome=yes
+# Home directories are readable, for the active user's config only; the
+# daemon opens it with that user's own permissions (src/reload.rs). /root and
+# /run/user stay hidden, as ProtectHome=yes would hide them.
+ProtectHome=read-only
+InaccessiblePaths=-/root -/run/user
 # No /tmp or /var/tmp use in production (only tests use tempfiles).
 PrivateTmp=yes
 # No sysfs/procfs/sysctl writes: discovery and evdev resolution are

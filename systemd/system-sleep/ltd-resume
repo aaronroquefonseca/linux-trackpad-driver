@@ -26,10 +26,11 @@ set -eu
 LTD_BIN="${LTD_BIN:-/usr/bin/ltd}"
 # Sleep hooks inherit PID1's environment, not any unit's Environment=: a
 # custom LTD_CONFIG set only on the main unit does not reach this hook.
-# This default keeps the hook explicit and matching the units; without it
+# This default keeps the hook explicit and matching the one-shots; without it
 # `ltd resume` would still read the installed file via the shared fallback
 # (not built-in defaults when the installed file exists). A missing file
-# falls back to defaults (same as the units). To use a custom path, set the
+# falls back to defaults (same as the units). User files never matter here:
+# they cannot change the polling rate. To use a custom path, set the
 # same LTD_CONFIG on every unit/hook that launches ltd; there is no
 # automatic cross-process propagation.
 LTD_CONFIG="${LTD_CONFIG:-/etc/linux-trackpad-driver/config.toml}"

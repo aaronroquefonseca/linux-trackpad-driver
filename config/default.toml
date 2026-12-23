@@ -8,8 +8,8 @@
 # [haptics]/[force]/[slide]/[gesture]/[spoof] require enhanced_clicks=true
 # (unsupported stay saved+inactive). Omitted keys fall back to defaults. Device-specific
 # pressure values, not portable. Unknown keys error.
-# Apply: sudo systemctl restart linux-trackpad-driver (required for now; live
-# reload planned).
+# Saved changes apply live, no restart needed. Each user can override single
+# keys in ~/.config/linux-trackpad-driver/config.toml (not [device]).
 schema_version = 1
 log_level = "info"
 enhanced_clicks = true

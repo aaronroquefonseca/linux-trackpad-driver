@@ -2,8 +2,8 @@
 
 Single crate: binary `ltd` (`src/main.rs` + modules `apple_parse`, `cli`,
 `clicks`, `config`, `daemon`, `discovery`, `evdev`, `evdev_generic`,
-`gestures`, `hw_mock`, `init`, `lock`, `proxy`, `pump`, `resume`, `test_env`,
-`touchpad`).
+`gestures`, `hw_mock`, `init`, `lock`, `proxy`, `pump`, `reload`, `resume`,
+`test_env`, `touchpad`).
 
 ## Layering
 
@@ -177,8 +177,7 @@ Trackpad 2 implemented, plus built-in L0/L1/L2s touchpads through `[touchpad]`.
 `[gesture]`/`[spoof]`/`[touchpad]` require `enhanced_clicks=true` (unsupported stay
 saved+inactive).
 Omitted keys fall back to defaults; device-specific pressure values, not
-portable. Unknown keys error. Apply: `sudo systemctl restart
-linux-trackpad-driver` (required for now; live reload planned).
+portable. Unknown keys error. Saved changes apply live (below).
 
 ```toml
 schema_version = 1
@@ -229,6 +228,41 @@ haptic_strength = 90      # percent, L2s pads only
 Strict v1: `schema_version = 1` required, `deny_unknown_fields` everywhere
 incl. nested, unknown version errors.
 
+## Live configuration (`src/reload.rs`)
+
+```
+system file ──reader thread──┐
+                             ├─> Reloader (wakes main loop) ──> apply between gestures
+user file ────reader thread──┘        ▲
+                          active uid from logind's seat0 state
+```
+
+- Selected system file, then the active `seat0` user's file on top, merged as
+  TOML tables before the usual strict parse: there is no list of keys to keep
+  up to date. `[device]` in a user file is dropped, so the one-shots, which
+  read only the system file, agree with the daemon on the polling rate.
+- inotify on the file's directory (and that of a link's target) ends the wait on
+  a finished save; a re-read every second covers what it cannot see, such as
+  saves by another computer on a network home. Content counts once two reads 20 ms apart agree. A hung home
+  blocks only its own reader thread.
+- logind's seat file is watched the same way. After a change of active user, the
+  next user's file gets 250 ms to arrive before the system settings apply alone;
+  the previous user's settings never outlast that.
+- A file is valid or not as a whole, since keys are also checked against each
+  other. An invalid one keeps its own last good content, which is what makes
+  editors that save during typing harmless.
+  A user file is checked combined with the system file. If a new system file
+  stops fitting it, the system settings apply alone until both fit again.
+- Every trackpad and the built-in touchpad change on their own, each when idle.
+  `Trackpads::cfg` is what later trackpads start with. `TouchpadSession` takes
+  its pad over again only when `[touchpad]` changed.
+- `ClickProxy::reconfigure` accepts new settings only while no contact, latch,
+  held key or staged press exists; the main loop retries until then. Turning
+  `enhanced_clicks` off tears the session down, turning it on runs the
+  normal attach reconciliation, once no finger or button is down on the kernel
+  device. Every grab is refused, and retried, while a physical button is held:
+  the compositor would never see its release.
+
 ## Daemon CLI
 
 - `ltd run [-c config]` — init loop + optional clicks pipeline.
@@ -245,8 +279,7 @@ incl. nested, unknown version errors.
   `/proc/net/unix` in the caller's network namespace (no socket connection).
   All commands share one selection (`-c`, nonempty `$LTD_CONFIG`, installed
   `/etc/linux-trackpad-driver/config.toml`, built-in defaults) and report
-  the selected source; startup entries log it as the live settings, doctor
-  prints the on-disk file it validated.
+  the selected source; doctor also checks the per-user file.
 - Single-instance lock via `/run/linux-trackpad-driver/driver.sock`
   (`$LTD_SOCKET` overrides for tests/unprivileged runs).
 

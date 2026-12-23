@@ -258,8 +258,7 @@ pub fn key_token_to_code(token: &str) -> Option<(u16, u16)> {
 
 /// Gate snapshot for the proxy. Single source is [`Config`]: this carries
 /// only the opt-in bit. Haptic strength/quiet ride on each [`ClickEvent`];
-/// pointer `speed` is read from the `&Config` passed per frame, so a restart
-/// with new tuning applies without touching this struct.
+/// pointer `speed` is read from the `&Config` passed per frame.
 #[derive(Debug, Clone)]
 pub struct ProxySettings {
     pub enhanced: bool,
@@ -310,6 +309,8 @@ pub enum PumpActivity {
 /// tests run without hardware.
 pub struct ClickProxy<G, U, H, S> {
     settings: ProxySettings,
+    /// Settings that replaced the startup ones (see [`ClickProxy::reconfigure`]).
+    live_config: Option<Arc<Config>>,
     grab: G,
     uinput: U,
     haptic: H,
@@ -447,6 +448,7 @@ where
     pub fn new(settings: ProxySettings, grab: G, uinput: U, haptic: H, source: S) -> Self {
         Self {
             settings,
+            live_config: None,
             grab,
             uinput,
             haptic,
@@ -503,6 +505,45 @@ where
 
     pub fn is_attached(&self) -> bool {
         self.attached && self.uinput.is_ready()
+    }
+
+    pub fn is_enhanced(&self) -> bool {
+        self.settings.enhanced
+    }
+
+    /// Settings saved since startup, if any.
+    pub fn live_config(&self) -> Option<Arc<Config>> {
+        self.live_config.clone()
+    }
+
+    /// Switch to new settings between gestures. Returns false, changing
+    /// nothing, while a finger, key or button is down or due: a gesture ends
+    /// with the thresholds and actions it started with, so nothing sticks
+    /// and nothing fires that was not pressed.
+    pub fn reconfigure(&mut self, cfg: &Config) -> bool {
+        let idle = self.is_idle();
+        if idle {
+            self.settings = ProxySettings::from(cfg);
+            self.live_config = Some(Arc::new(cfg.clone()));
+        }
+        idle
+    }
+
+    /// No finger, key or button is down or due.
+    pub fn is_idle(&self) -> bool {
+        self.contact_slots.iter().all(Option::is_none)
+            && self.machine.active().is_none()
+            && self.machine.force_active().is_none()
+            && self.machine.slide_active().is_none()
+            && self.held_first.is_empty()
+            && self.held_force.is_empty()
+            && self.held_slide.is_empty()
+            && self.pending_force.is_none()
+            && self.pending_buttons.is_none()
+            && self.gesture_press.is_none()
+            && !self.btn_left_down
+            && !self.physical_left_down
+            && self.native_buttons == 0
     }
 
     /// True when events flow untouched (gate off, pump unready, grab failed).
@@ -2484,6 +2525,11 @@ impl GrabDevice for RealGrab {
             .write(true)
             .open(&node)
             .map_err(|e| anyhow::anyhow!("opening evdev '{node}': {e}"))?;
+        // Whoever saw the press would never see its release.
+        anyhow::ensure!(
+            !crate::evdev::button_down(&file),
+            "a button is held on '{node}', retrying after its release"
+        );
         let ret = unsafe { libc::ioctl(file.as_raw_fd(), eviocgrab_request() as libc::c_ulong, 1) };
         if ret < 0 {
             return Err(anyhow::anyhow!(
@@ -2519,6 +2565,7 @@ mod tests {
 
     mod gestures;
     mod haptic;
+    mod reconfigure;
     mod resample;
     mod touch_slots;
     mod uinput;
@@ -4661,10 +4708,6 @@ mod tests {
         )));
         PumpManager::new(
             proxy,
-            Config {
-                enhanced_clicks: true,
-                ..Config::default()
-            },
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             || ScriptSource::new(vec![]),
         )

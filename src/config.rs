@@ -775,6 +775,11 @@ impl Config {
                 self.pointer.speed
             );
         }
+        // It is logged when no such touchpad exists.
+        anyhow::ensure!(
+            !self.touchpad.device.contains(char::is_control),
+            "invalid [touchpad] device (control characters)"
+        );
         let output_rate = self.pointer.output_rate_hz.unwrap_or(0);
         anyhow::ensure!(
             output_rate == 0 || (MIN_OUTPUT_RATE_HZ..=MAX_OUTPUT_RATE_HZ).contains(&output_rate),
@@ -1160,8 +1165,8 @@ pub fn load_selected_config_with_installed(
 
 /// Load config plus selected source for real entry points (process env +
 /// installed system path). Every command logs/prints the returned source:
-/// startup entries log it as the live settings for the process, doctor
-/// prints it as the on-disk file it validated.
+/// startup entries log it, doctor prints it as the on-disk file it
+/// validated. The daemon layers a user file on top ([`crate::reload`]).
 pub fn load_selected_config(explicit: Option<&str>) -> Result<(Config, String)> {
     load_selected_config_with_installed(
         explicit,
@@ -1170,7 +1175,17 @@ pub fn load_selected_config(explicit: Option<&str>) -> Result<(Config, String)> 
     )
 }
 
-/// Best-effort logging init; safe to call twice (tests, reconnect entry).
+/// [`select_config_source_with_installed`] over the process environment.
+pub fn selected_config_source(explicit: Option<&str>) -> SelectedConfigSource {
+    select_config_source_with_installed(
+        explicit,
+        config_path_from_env().as_deref(),
+        SYSTEM_CONFIG_PATH,
+    )
+}
+
+/// Best-effort logging init. Call again to change the level: the logger
+/// accepts everything and the global maximum does the filtering.
 pub fn init_logging(level: &str) {
     let filter = match level {
         "debug" => log::LevelFilter::Debug,
@@ -1179,9 +1194,10 @@ pub fn init_logging(level: &str) {
         _ => log::LevelFilter::Info,
     };
     let _ = env_logger::Builder::new()
-        .filter_level(filter)
+        .filter_level(log::LevelFilter::Debug)
         .format_timestamp_secs()
         .try_init();
+    log::set_max_level(filter);
 }
 
 #[cfg(test)]
@@ -1221,6 +1237,7 @@ mod tests {
             "force_pressure = 90",
             "press_pressure = -1",
             "haptic_strength = 101",
+            "device = \"pad\\nforged line\"",
             "sensitivity = 30",
         ] {
             assert!(check(invalid).is_err(), "{invalid}");

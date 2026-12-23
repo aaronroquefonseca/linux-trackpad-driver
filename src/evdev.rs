@@ -413,6 +413,39 @@ fn trackpad_event_candidates(input_root: &str, dev_prefix: &str) -> Vec<PathBuf>
     out
 }
 
+/// True while a finger or button is down on a kernel trackpad node. A grab
+/// taken then hides the release from everyone who saw the press.
+pub fn trackpad_in_use() -> bool {
+    trackpad_event_candidates("/sys/class/input", "/dev/input")
+        .iter()
+        .filter_map(|node| std::fs::File::open(node).ok())
+        .any(|file| pressed_keys(&file).iter().any(|&bits| bits != 0))
+}
+
+/// True while a physical mouse button is down on an open evdev node.
+pub fn button_down(file: &std::fs::File) -> bool {
+    pressed_keys(file)[0x110 / 8] != 0 // BTN_LEFT..=BTN_TASK
+}
+
+/// Bitmap of the keys that are down; empty when the state is unreadable.
+fn pressed_keys(file: &std::fs::File) -> [u8; 96] {
+    use std::os::fd::AsRawFd;
+    // KEY_MAX (0x2ff) bits.
+    let mut keys = [0u8; 96];
+    // EVIOCGKEY(len) = _IOC(_IOC_READ, 'E', 0x18, len).
+    let request = (2u64 << 30) | ((keys.len() as u64) << 16) | (u64::from(b'E') << 8) | 0x18;
+    // SAFETY: the kernel writes at most `keys.len()` bytes, as encoded above.
+    // A failed call leaves the bitmap empty.
+    unsafe {
+        libc::ioctl(
+            file.as_raw_fd(),
+            request as libc::c_ulong,
+            keys.as_mut_ptr(),
+        );
+    }
+    keys
+}
+
 fn name_scan(input_root: &str, dev_prefix: &str) -> Option<PathBuf> {
     trackpad_event_candidates(input_root, dev_prefix)
         .into_iter()
@@ -1053,6 +1086,11 @@ mod tests {
         assert_eq!(got.0, PathBuf::from("/dev/input/event9"));
         assert!(matches!(got.1, EvdevSource::EnvOverride(_)));
         assert!(grab_allowed(&got.1));
+    }
+
+    #[test]
+    fn unreadable_key_state_counts_as_idle() {
+        assert!(!button_down(&tempfile::tempfile().unwrap()));
     }
 
     #[test]

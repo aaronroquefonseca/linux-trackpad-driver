@@ -15,11 +15,13 @@ sudo pacman -S --needed usbutils bluez bluez-utils libinput evtest hid-tools
 
 Debug logs come from `log_level = "debug"` in the *selected* config —
 `RUST_LOG` is ignored (`config::init_logging` in `src/config.rs`).
-Exactly one path is selected: `-c <file>`, else nonempty `LTD_CONFIG`, else the
-installed `/etc/linux-trackpad-driver/config.toml`. A missing `-c` file is an
-error; a missing `LTD_CONFIG` or installed file falls back to built-in
-defaults (it never falls through to the next selector). A bare `sudo ltd run`
-therefore uses the installed config.
+The system file is `-c <file>`, else nonempty `LTD_CONFIG`, else the installed
+`/etc/linux-trackpad-driver/config.toml`. A missing `-c` file is an error; a
+missing `LTD_CONFIG` or installed file falls back to built-in defaults (it
+never falls through to the next selector). A bare `sudo ltd run` therefore uses
+the installed config plus the active user's
+`~/.config/linux-trackpad-driver/config.toml`, if there is one; `-c` and
+`LTD_CONFIG` turn user files off.
 
 Service path (uses the installed file; export after reproducing so the
 log covers startup through the failure):
@@ -29,6 +31,7 @@ START=$(date '+%Y-%m-%d %H:%M:%S')
 sudo sed -i 's/^log_level *=.*/log_level = "debug"/' /etc/linux-trackpad-driver/config.toml
 grep -E '^log_level' /etc/linux-trackpad-driver/config.toml  # expect debug
 sudo systemctl restart linux-trackpad-driver.service
+# (the level itself applies live; the restart adds the startup lines)
 # ... reproduce the issue now, then export the bounded session:
 journalctl -u linux-trackpad-driver.service --since "$START" 2>&1 | tee /tmp/ltd-run.log
 ```
@@ -273,7 +276,7 @@ report warns and still reaches Ready).
 - [ ] Stop the daemon: native input resumes after its grab closes. With
       the daemon stopped, run BT `reconnect` (including `-f`) and `resume`:
       native input remains available, and driver bindings stay intact.
-- [ ] With the enhanced gate off, restart the daemon and repeat reconnect
+- [ ] With the enhanced gate off (applies live), repeat reconnect
       and resume: native input remains available throughout. Bluetooth is
       still experimental; record model/kernel/compositor and results for #42.
 
@@ -293,7 +296,7 @@ restarted. The log shows `proxy: grabbed /dev/hidrawN` for each, and neither
 
 ## 4. Click-proxy matrix (`enhanced_clicks = true`)
 
-Gate on, daemon restarted. Proxy attaches per `Ready`; failed attachment
+Gate on, applied live. Proxy attaches per `Ready`; failed attachment
 leaves native input available on USB and BT. Neither init nor the one-shot
 helpers unbind the Bluetooth driver (see README Troubleshooting).
 
@@ -319,14 +322,24 @@ journalctl -u linux-trackpad-driver.service -f | tee /tmp/ltd-proxy.log
         `kbd` there is expected and harmless.
       Then: cursor moves on finger motion (pointer node), and a mapped
       combo (e.g. `click_1 = "ctrl+c"`) still types (extras node).
-- [ ] Gate-off fallback (sanity): set gate back to `false`, restart —
-      expect `proxy: gate off, passthrough for /dev/hidrawN`, no grab,
-      pointer works. Then restore `true` and restart before continuing:
+- [ ] Gate-off fallback (sanity): set gate back to `false`, no restart —
+      expect `proxy: tearing down session (enhanced_clicks turned off)`, no grab,
+      pointer works. Then restore `true` before continuing:
 
 ```sh
 sudo sed -i 's/^enhanced_clicks *=.*/enhanced_clicks = true/' /etc/linux-trackpad-driver/config.toml
-sudo systemctl restart linux-trackpad-driver.service
 ```
+- [ ] Live settings: with the installed service running, save
+      `~/.config/linux-trackpad-driver/config.toml` with `schema_version = 1`
+      and `[pointer]` `speed = 300`. The pointer speeds up without a restart
+      and the journal says `config: applied`. Repeat while holding a click:
+      it applies after the release, with no stuck button or extra click.
+- [ ] Break that file (`speed = 0`): settings stay, one `not applied` line.
+      Fix it: applies. Delete it: the system settings return.
+- [ ] Switch to another user: the system settings, or that user's file, apply.
+      Switch back: yours return.
+- [ ] With an editor that saves during typing, change `speed` slowly. Unfinished
+      lines log `not applied` and change nothing.
 - [ ] 1–5 finger actions with defaults
       (`click_1=left click_2=right click_3=middle click_4/5=none`):
       press with N fingers over `sensitivity`, confirm action per row in §9.
@@ -469,8 +482,9 @@ any panic backtrace (must never happen — file as P0).
 One block per failing/odd row in §9. `RUST_LOG` is ignored — the log
 excerpt below only exists when the run used `log_level = "debug"` in the
 selected config (see top of this checklist). Name the selected file and how
-it was selected (`-c <file>` vs service `LTD_CONFIG` vs defaults); a socket
-line alone does not prove the proxy attached.
+it was selected (`-c <file>` vs `LTD_CONFIG` vs installed file vs defaults, and
+whether a user file applied: see the `config: applied` lines); a socket line
+alone does not prove the proxy attached.
 
 ```sh
 # 1. build identity + config source (selected file, not just its contents)
