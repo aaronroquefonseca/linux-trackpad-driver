@@ -5,8 +5,8 @@ Device setup always runs (USB feature reports, Bluetooth bring-up, reconnect,
 suspend re-init). The pressure click engine (clicks, haptics, force levels,
 touch actions) is on by default and configured in one file.
 
-Currently, only Apple Magic Trackpad 2 support is implemented. Support for
-other trackpads is planned.
+Several Magic Trackpads work at the same time, with the same settings. A
+laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 
 ## Features
 

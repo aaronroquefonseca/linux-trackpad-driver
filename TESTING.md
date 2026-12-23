@@ -277,6 +277,20 @@ report warns and still reaches Ready).
       and resume: native input remains available throughout. Bluetooth is
       still experimental; record model/kernel/compositor and results for #42.
 
+## 3b. Two Apple trackpads
+
+Any mix of USB and Bluetooth, with `enhanced_clicks = true` and the daemon
+restarted. The log shows `proxy: grabbed /dev/hidrawN` for each, and neither
+`pointer uinput create failed` nor `proxy: grab failed`.
+
+- [ ] Both move, scroll, click and buzz, each on its own surface.
+- [ ] Hold a click on one and click with two fingers on the other: the first
+      click stays held.
+- [ ] Unplug or switch off one while holding a click on the other: the click
+      stays held. Connect it again: it works within a few seconds.
+- [ ] Suspend and resume with both connected: both work.
+- [ ] Plug a cable into a paired trackpad: it keeps working, no double input.
+
 ## 4. Click-proxy matrix (`enhanced_clicks = true`)
 
 Gate on, daemon restarted. Proxy attaches per `Ready`; failed attachment

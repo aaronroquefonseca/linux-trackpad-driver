@@ -482,18 +482,6 @@ impl DaemonManager {
             self.notify_pump();
             return;
         }
-        // Enumeration can expose a silent feature interface before
-        // the If1 touch source. Do not let that early sibling own the
-        // single pump; its later If1 event will wake reconciliation.
-        if event.transport == Transport::Usb
-            && !touch_interface_eligible(discovery::interface_number_for_node(&event.devnode))
-        {
-            log::debug!(
-                "pump: {} is not the USB touch interface; waiting for If1",
-                event.devnode
-            );
-            return;
-        }
         {
             let Some(active) = lock_bounded(&self.active, PROXY_ACQUIRE_TIMEOUT) else {
                 log::warn!("pump: active busy, deferring attach for {}", event.devnode);
@@ -894,51 +882,139 @@ impl DaemonManager {
     }
 }
 
-/// Owned daemon session: the pump thread, the click proxy, and the active
-/// device wiring behind one guard.
+/// The daemon's trackpads, each with a [`PumpManager`] of its own: pump
+/// thread, click state and virtual devices. A manager outlives its trackpad
+/// and takes the next one, so there are only as many as were ever in use at
+/// the same time, and at least one.
 ///
-/// [`subscribe_click_proxy`] builds it (spawning the pump thread and
+/// A trackpad on USB whose Bluetooth link is still up has two nodes and gets
+/// two managers. It reports on one of them, so the other stays silent.
+struct Trackpads {
+    cfg: Config,
+    /// `$LTD_EVDEV_NODE` names the input node to grab, which fits only one
+    /// trackpad, so no further ones are served.
+    pinned: bool,
+    display: std::sync::Arc<crate::display::DisplayRate>,
+    managers: std::sync::Mutex<Vec<std::sync::Arc<DaemonManager>>>,
+}
+
+impl Trackpads {
+    fn new(cfg: &Config) -> Self {
+        let display = Default::default();
+        let first = spawn_manager(cfg, &display);
+        Self {
+            cfg: cfg.clone(),
+            pinned: std::env::var_os(crate::evdev::EVDEV_ENV).is_some_and(|pin| !pin.is_empty()),
+            display,
+            managers: std::sync::Mutex::new(vec![first]),
+        }
+    }
+
+    fn all(&self) -> Vec<std::sync::Arc<DaemonManager>> {
+        self.managers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// The manager serving `devnode`, else one without a trackpad.
+    fn manager_for(&self, devnode: &str) -> Option<std::sync::Arc<DaemonManager>> {
+        let mut free = None;
+        for manager in self.all() {
+            match manager.active_session() {
+                Some(session) if session.devnode == devnode => return Some(manager),
+                Some(_) => {}
+                None => free = free.or(Some(manager)),
+            }
+        }
+        free
+    }
+
+    fn attach(&self, event: &DeviceReadyEvent) {
+        // The other USB interfaces of a trackpad carry no touches.
+        if self.cfg.enhanced_clicks
+            && event.transport == Transport::Usb
+            && !touch_interface_eligible(discovery::interface_number_for_node(&event.devnode))
+        {
+            log::debug!(
+                "pump: {} is not the USB touch interface; waiting for If1",
+                event.devnode
+            );
+            return;
+        }
+        let manager = match self.manager_for(&event.devnode) {
+            Some(manager) => manager,
+            None if self.pinned => {
+                log::warn!(
+                    "pump: {} stays native: {} is set, so only one trackpad is served",
+                    event.devnode,
+                    crate::evdev::EVDEV_ENV
+                );
+                return;
+            }
+            None => {
+                let new = spawn_manager(&self.cfg, &self.display);
+                self.managers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(std::sync::Arc::clone(&new));
+                new
+            }
+        };
+        manager.attach(event);
+    }
+
+    fn needs_attach(&self, devnode: &str) -> bool {
+        match self.manager_for(devnode) {
+            Some(manager) => manager.needs_attach(devnode),
+            None => {
+                self.cfg.enhanced_clicks
+                    && !self.pinned
+                    && touch_interface_eligible(discovery::interface_number_for_node(devnode))
+            }
+        }
+    }
+}
+
+/// Owned daemon session: the trackpads and their pump threads behind one
+/// guard.
+///
+/// [`subscribe_click_proxy`] builds it (spawning a pump thread and
 /// subscribing the hub); [`DaemonSession::shutdown`] performs the orderly
 /// teardown; [`Drop`] repeats it best-effort so an early return or a
-/// panic-unwind path still stops the pump thread instead of leaking it
+/// panic-unwind path still stops the pump threads instead of leaking them
 /// until process exit.
 pub struct DaemonSession {
-    manager: std::sync::Arc<DaemonManager>,
-    display: std::sync::Arc<crate::display::DisplayRate>,
+    trackpads: std::sync::Arc<Trackpads>,
 }
 
 impl DaemonSession {
     /// Health query for the reconciliation loop: true when `devnode`
     /// still needs an attachment attempt.
     pub fn needs_attach(&self, devnode: &str) -> bool {
-        self.manager.needs_attach(devnode)
+        self.trackpads.needs_attach(devnode)
     }
 
-    /// Repair the live session's haptic route (late sibling or failed open).
+    /// Repair the live sessions' haptic routes (late sibling or failed open).
     pub fn reconcile_haptic_route(&self) {
-        self.manager.reconcile_haptic_route();
+        for manager in self.trackpads.all() {
+            manager.reconcile_haptic_route();
+        }
     }
 
-    /// True when the pump worker died while the daemon was still running.
+    /// True when a pump worker died while the daemon was still running.
     pub fn worker_died(&self) -> bool {
-        self.manager.worker_died()
+        self.trackpads.all().iter().any(|m| m.worker_died())
     }
 
-    /// Currently owned session, if any.
-    pub fn active_session(&self) -> Option<(String, Transport)> {
-        self.manager
-            .active_session()
-            .map(|s| (s.devnode, s.transport))
-    }
-
-    /// Orderly shutdown: run the single bounded teardown FIRST (stop is
-    /// established before any callback or mutex wait, then join, then
-    /// best-effort proxy/haptic cleanup), and only then emit the
-    /// observable `Detached` for the torn-down session. Emitting after the
-    /// take makes the manager's own hub callback a no-op (active already
+    /// Orderly shutdown: run the bounded teardown of every trackpad FIRST
+    /// (stop is established before any callback or mutex wait, then join,
+    /// then best-effort proxy/haptic cleanup), and only then emit the
+    /// observable `Detached` for the torn-down sessions. Emitting after the
+    /// take makes the managers' own hub callback a no-op (active already
     /// `None`), so there is exactly one cleanup path and no blocking
     /// Detached runs before the deadline. Other subscribers still observe
-    /// the detach. When the worker still owns the proxy, teardown is
+    /// the detach. When a worker still owns its proxy, that teardown is
     /// skipped, `cleanup_incomplete` is set, and process exit reclaims the
     /// kernel grab. Idempotent: repeats find no session and no live
     /// thread, emit nothing, and wait for nothing.
@@ -959,16 +1035,41 @@ impl DaemonSession {
         proxy_timeout: std::time::Duration,
         haptic_timeout: std::time::Duration,
     ) -> ShutdownOutcome {
-        let (outcome, session) =
-            self.manager
-                .shutdown_inner_with_budget(join_timeout, proxy_timeout, haptic_timeout);
-        // Emit AFTER teardown so the manager's own Detached is a no-op
-        // (no proxy wait, no double cleanup). On repeat shutdowns `session`
-        // is `None`, so nothing is emitted twice.
-        if let Some(s) = session {
-            hub.emit(&init::detached(&s.devnode, s.transport));
+        let managers = self.trackpads.all();
+        // Side by side, so the budgets do not add up and a stuck trackpad
+        // does not keep the others grabbed.
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let running: Vec<_> = managers
+                .iter()
+                .map(|manager| {
+                    scope.spawn(move || {
+                        manager.shutdown_inner_with_budget(
+                            join_timeout,
+                            proxy_timeout,
+                            haptic_timeout,
+                        )
+                    })
+                })
+                .collect();
+            running
+                .into_iter()
+                .map(|thread| thread.join().expect("shutdown does not panic"))
+                .collect()
+        });
+        let mut total = ShutdownOutcome::none();
+        for (outcome, session) in results {
+            total.had_session |= outcome.had_session;
+            total.worker_panicked |= outcome.worker_panicked;
+            total.pump_join_timed_out |= outcome.pump_join_timed_out;
+            total.cleanup_incomplete |= outcome.cleanup_incomplete;
+            // Emit AFTER teardown so the managers' own Detached is a no-op
+            // (no proxy wait, no double cleanup). On repeat shutdowns
+            // `session` is `None`, so nothing is emitted twice.
+            if let Some(s) = session {
+                hub.emit(&init::detached(&s.devnode, s.transport));
+            }
         }
-        outcome
+        total
     }
 }
 
@@ -977,7 +1078,9 @@ impl Drop for DaemonSession {
         // Explicit `shutdown` already ran on the orderly path; this only
         // matters for early returns and panic unwinds. Bounded and
         // idempotent: repeats wait for nothing. Reports inside.
-        self.manager.shutdown_inner();
+        for manager in self.trackpads.all() {
+            manager.shutdown_inner();
+        }
     }
 }
 
@@ -993,13 +1096,12 @@ impl Drop for DaemonSession {
 /// auto-resolution (`$LTD_EVDEV_NODE` override wins, else sysfs walk, else
 /// name scan), then hidraw open, then `set_pump_ready(true)` + grab.
 /// `detach` tears down in reverse (release grab, latch reset, trailing
-/// `SYN` on both nodes, source to idle, BOTH nodes destroyed). Single
-/// active node: first `Ready` wins, siblings ignored until `Detached`
-/// clears it — except a `Ready` for the active node whose session died on
-/// its own (disconnect self-release): that tears down the stale wiring
-/// and re-attaches fresh fds instead of early-returning into a dead
-/// session. A single pump thread drains the proxy until session shutdown;
-/// frame rate is device-bounded.
+/// `SYN` on both nodes, source to idle, BOTH nodes destroyed). Each
+/// trackpad has its own manager (see [`Trackpads`]). A `Ready` for an
+/// active node whose session died on its own (disconnect self-release)
+/// tears down the stale wiring and re-attaches fresh fds instead of
+/// early-returning into a dead session. One pump thread per manager drains
+/// its proxy until session shutdown; frame rate is device-bounded.
 ///
 /// Two-node failure isolation: pointer-create failure → passthrough (no
 /// touch emit path, so no grab — same as the old single node). Extras-
@@ -1011,12 +1113,34 @@ impl Drop for DaemonSession {
 /// - no active session → adopt (full attach);
 /// - same node + live proxy → ignore (duplicate);
 /// - same node + dead proxy → teardown + full re-attach;
-/// - another node active → ignore (sibling).
+/// - another node active → ignore ([`Trackpads`] picks another manager).
 ///
 /// Returns the owned [`DaemonSession`]: stop it with
-/// [`DaemonSession::shutdown`] (or drop it) so the pump thread is
+/// [`DaemonSession::shutdown`] (or drop it) so the pump threads are
 /// always stopped and joined, never forgotten.
 pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> DaemonSession {
+    let trackpads = std::sync::Arc::new(Trackpads::new(cfg));
+    let callback = std::sync::Arc::clone(&trackpads);
+    ready_hub.subscribe(move |event: &crate::init::DeviceReadyEvent| {
+        use crate::init::ReadyKind;
+        match event.kind {
+            ReadyKind::Ready => callback.attach(event),
+            // A manager ignores nodes it does not serve.
+            ReadyKind::Detached => callback.all().iter().for_each(|m| m.detach(event)),
+        }
+    });
+    log::debug!(
+        "click proxy subscribed (enhanced_clicks={})",
+        cfg.enhanced_clicks
+    );
+    DaemonSession { trackpads }
+}
+
+/// A manager with its pump thread running and no trackpad yet.
+fn spawn_manager(
+    cfg: &Config,
+    display: &std::sync::Arc<crate::display::DisplayRate>,
+) -> std::sync::Arc<DaemonManager> {
     let uinput_node = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let mut proxy = DaemonProxy::new(
         ProxySettings::from(cfg),
@@ -1028,8 +1152,7 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
         AsyncHaptic::new(RealHaptic::new()),
         PumpSource::Idle,
     );
-    let display = std::sync::Arc::<crate::display::DisplayRate>::default();
-    proxy.set_display(std::sync::Arc::clone(&display));
+    proxy.set_display(std::sync::Arc::clone(display));
     let proxy = std::sync::Arc::new(std::sync::Mutex::new(proxy));
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (thread, control) = crate::pump::spawn_pump(
@@ -1038,28 +1161,14 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
         cfg.clone(),
         std::sync::Arc::clone(&stop),
     );
-    let manager = std::sync::Arc::new(
+    // The manager owns the pump thread from here on: `DaemonSession` stops it
+    // (flag) and observes it (bounded join with panic reporting) at shutdown,
+    // so the handle is never forgotten and a worker panic never vanishes.
+    std::sync::Arc::new(
         PumpManager::new(proxy, cfg.clone(), stop, || PumpSource::Idle)
             .with_thread(thread)
             .with_control(control),
-    );
-    // The pump thread is owned by `manager` from here on: `DaemonSession`
-    // stops it (flag) and observes it (bounded join with panic reporting)
-    // at shutdown, so the handle is never forgotten and a worker panic
-    // never vanishes silently.
-    let m = std::sync::Arc::clone(&manager);
-    ready_hub.subscribe(move |event: &crate::init::DeviceReadyEvent| {
-        use crate::init::ReadyKind;
-        match event.kind {
-            ReadyKind::Ready => m.attach(event),
-            ReadyKind::Detached => m.detach(event),
-        }
-    });
-    log::debug!(
-        "click proxy subscribed (enhanced_clicks={})",
-        cfg.enhanced_clicks
-    );
-    DaemonSession { manager, display }
+    )
 }
 
 // Unknown layouts (including Bluetooth) keep their existing source path.
@@ -1112,7 +1221,7 @@ pub(crate) fn attach_decision(
 const ATTACH_PROBE_MS_PER_NODE: u64 = 40;
 
 /// Attach-time stream verify (see call site): poll the chosen node plus
-/// live scan siblings nonblocking; loud-warn on silent-chosen-while-
+/// the same trackpad's other nodes nonblocking; loud-warn on silent-chosen-while-
 /// sibling-streams, debug otherwise. Pure decision via
 /// [`discovery::check_stream_health`]; this wrapper does the I/O + log.
 fn verify_attach_stream(chosen: &str) {
@@ -1120,6 +1229,7 @@ fn verify_attach_stream(chosen: &str) {
         .unwrap_or_default()
         .into_iter()
         .map(|d| d.devnode)
+        .filter(|node| crate::evdev::same_usb_device(chosen, node))
         .collect();
     // Probe chosen first so a live chosen short-circuits to Healthy
     // without waiting on silent siblings; then each sibling.
@@ -1250,8 +1360,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     let ready_hub = hub();
     let session = subscribe_click_proxy(cfg, &ready_hub);
     // Query actual proxy health, independent of hardware polling state.
-    // Siblings wait while an owner exists; a dead owner retries its own
-    // node first, using the existing teardown/re-attach path.
+    // A dead session is torn down and attached again.
     let needs_attach = |devnode: &str| session.needs_attach(devnode);
     let initial: Vec<DiscoveredDevice> = match discovery::scan_trackpads() {
         Ok(devs) if devs.is_empty() => {
@@ -1284,8 +1393,10 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
     }
     let mut overflow_reported = false;
     let mut display_due = std::time::Instant::now();
-    let mut touchpad =
-        crate::touchpad::TouchpadSession::new(cfg, std::sync::Arc::clone(&session.display));
+    let mut touchpad = crate::touchpad::TouchpadSession::new(
+        cfg,
+        std::sync::Arc::clone(&session.trackpads.display),
+    );
     let mut touchpad_failure = None;
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);
@@ -1295,8 +1406,11 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
             break;
         }
         let now = std::time::Instant::now();
-        if now >= display_due && session.display.take_request() {
-            session.display.set(crate::display::fastest_refresh_hz());
+        if now >= display_due && session.trackpads.display.take_request() {
+            session
+                .trackpads
+                .display
+                .set(crate::display::fastest_refresh_hz());
             display_due = now + crate::display::CHECK_INTERVAL;
         }
         if let Err(e) = touchpad.tick(now) {
@@ -1902,7 +2016,7 @@ impl ResumeWatch {
                 // (add/remove/attach only); a dead BT session still recovers
                 // via the attachment retry below, whose init_bluetooth
                 // already re-sends before its Ready. An absent node records
-                // Detached, mirroring the USB arm. Emits nothing here, so a
+                // Detached, mirroring the USB arm. Emits no Ready here, so a
                 // periodic re-send never churns a live grab (`ready_sent`
                 // is deliberately untouched).
                 if !verify_hardware {
@@ -1999,7 +2113,15 @@ impl ResumeWatch {
         // an attached proxy session. At most one Ready per node
         // per scheduled pass, including init/re-init emits. Healthy owners and
         // siblings produce no additional hub traffic; gate-off never retries.
-        next.retain(|s| !detached.contains(&s.dev.devnode));
+        next.retain(|s| {
+            let gone = detached.contains(&s.dev.devnode);
+            if gone {
+                // The next scan no longer knows the node, so only this frees
+                // its manager.
+                ready_hub.emit(&init::detached(&s.dev.devnode, s.dev.transport));
+            }
+            !gone
+        });
         for state in &next {
             if cfg.enhanced_clicks
                 && state.initialized
@@ -3425,9 +3547,9 @@ mod tests {
         let actions = watch.tick_with_hardware(&cfg, &hub, vec![dev.clone()], &health, &hardware);
         assert_eq!(actions, vec![TickAction::Detached(dev.devnode.clone())]);
         assert_eq!(hardware.bt_reinits.get(), 1);
-        // Mid-pass detach drops the snapshot without hub traffic (same as
-        // the USB arm); the hub Detached belongs to the scan-remove path.
-        assert!(seen.lock().unwrap().is_empty());
+        // The later scans have forgotten the node, so its session must end now.
+        let events = std::mem::take(&mut *seen.lock().unwrap());
+        assert_eq!(events, [init::detached(&dev.devnode, dev.transport)]);
         // Re-enumerated under the same name: full init + Ready, no repeat
         // Detached.
         hardware.bt_detached.set(false);
@@ -3604,6 +3726,129 @@ mod tests {
         assert!(shutdown_running());
     }
 
+    impl DaemonSession {
+        /// The first trackpad's manager.
+        fn manager(&self) -> Arc<DaemonManager> {
+            Arc::clone(&self.trackpads.all()[0])
+        }
+    }
+
+    /// Claim a node the way `attach` does, without hardware I/O.
+    fn claim(manager: &DaemonManager, devnode: &str) {
+        *manager.active.lock().unwrap() = Some(ActiveSession {
+            devnode: devnode.to_string(),
+            transport: Transport::Bluetooth,
+        });
+    }
+
+    fn served(session: &DaemonSession) -> Vec<Option<String>> {
+        let all = session.trackpads.all();
+        let node = |m: &Arc<DaemonManager>| m.active_session().map(|s| s.devnode);
+        all.iter().map(node).collect()
+    }
+
+    #[test]
+    fn every_trackpad_gets_its_own_manager() {
+        let (first, second, third) = ("/dev/hidraw91", "/dev/hidraw92", "/dev/hidraw93");
+        let hub = hub();
+        // Gate-off attach touches no hardware; `claim` stands in for the rest.
+        let cfg = Config {
+            enhanced_clicks: false,
+            ..Config::default()
+        };
+        let session = subscribe_click_proxy(&cfg, &hub);
+        let ready = |node| hub.emit(&init::usb_ready(node));
+        ready(first);
+        assert_eq!(served(&session), [None], "the first one waits already");
+        claim(&session.manager(), first);
+
+        // A known trackpad keeps its manager, a new one gets another.
+        ready(first);
+        assert_eq!(session.trackpads.all().len(), 1);
+        ready(second);
+        claim(&session.trackpads.all()[1], second);
+        assert_eq!(
+            served(&session),
+            [Some(first.to_string()), Some(second.to_string())]
+        );
+        for (n, node) in [first, second].into_iter().enumerate() {
+            let manager = session.trackpads.manager_for(node).unwrap();
+            assert!(Arc::ptr_eq(&manager, &session.trackpads.all()[n]));
+        }
+
+        // Losing one leaves the other alone, and its manager takes the next.
+        hub.emit(&init::detached(first, Transport::Usb));
+        assert_eq!(served(&session), [None, Some(second.to_string())]);
+        ready(third);
+        assert_eq!(session.trackpads.all().len(), 2);
+        assert!(!session.worker_died());
+        assert!(!session.shutdown(&hub).failed());
+    }
+
+    #[test]
+    fn a_further_trackpad_needs_attaching_while_others_are_served() {
+        let cfg = Config {
+            enhanced_clicks: true,
+            ..Config::default()
+        };
+        let session = subscribe_click_proxy(&cfg, &hub());
+        claim(&session.manager(), "/dev/hidraw91");
+        assert!(session.needs_attach("/dev/hidraw92"));
+        assert!(session.needs_attach("/dev/hidraw91"), "claimed but dead");
+        assert_eq!(session.trackpads.all().len(), 1, "asking creates nothing");
+    }
+
+    #[test]
+    fn a_pinned_input_node_serves_one_trackpad() {
+        let cfg = Config {
+            enhanced_clicks: true,
+            ..Config::default()
+        };
+        let trackpads = Trackpads {
+            pinned: true,
+            ..Trackpads::new(&cfg)
+        };
+        assert!(trackpads.needs_attach("/dev/hidraw91"));
+        claim(&trackpads.all()[0], "/dev/hidraw91");
+        assert!(!trackpads.needs_attach("/dev/hidraw92"));
+        trackpads.attach(&init::usb_ready("/dev/hidraw92"));
+        assert_eq!(trackpads.all().len(), 1);
+    }
+
+    #[test]
+    fn a_stuck_trackpad_does_not_hold_up_shutdown_of_the_others() {
+        use std::time::Duration;
+        let hub = hub();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let capture = Arc::clone(&seen);
+        hub.subscribe(move |event: &DeviceReadyEvent| {
+            if event.kind == ReadyKind::Detached {
+                capture.lock().unwrap().push(event.devnode.clone());
+            }
+        });
+        let session = subscribe_click_proxy(&Config::default(), &hub);
+        let trackpads = &session.trackpads;
+        for _ in 0..2 {
+            let new = spawn_manager(&trackpads.cfg, &trackpads.display);
+            trackpads.managers.lock().unwrap().push(new);
+        }
+        let all = trackpads.all();
+        for (n, manager) in all.iter().enumerate() {
+            claim(manager, &format!("/dev/hidraw9{n}"));
+        }
+        // The first two hang, each with its proxy.
+        let held = [all[0].proxy.lock().unwrap(), all[1].proxy.lock().unwrap()];
+        let start = std::time::Instant::now();
+        let budget = Duration::from_millis(300);
+        let outcome = session.shutdown_with_budget(&hub, budget, budget, budget);
+        assert!(start.elapsed() < 3 * budget, "{:?}", start.elapsed());
+        assert!(outcome.had_session && outcome.failed());
+        assert!(all[2].thread.lock().unwrap().is_none());
+        assert!(served(&session).iter().all(Option::is_none));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        drop(held);
+    }
+
     #[test]
     fn session_shutdown_without_device_stops_pump_and_reports_healthy() {
         let hub = hub();
@@ -3612,15 +3857,15 @@ mod tests {
             ..Config::default()
         };
         let session = subscribe_click_proxy(&cfg, &hub);
-        assert!(session.active_session().is_none());
+        assert!(session.manager().active_session().is_none());
         let outcome = session.shutdown(&hub);
         assert!(!outcome.had_session);
         assert!(!outcome.worker_panicked);
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
         // Pump thread is gone (handle taken) and the stop flag is set.
-        assert!(session.manager.stop.load(Ordering::SeqCst));
-        assert!(session.manager.thread.lock().unwrap().is_none());
+        assert!(session.manager().stop.load(Ordering::SeqCst));
+        assert!(session.manager().thread.lock().unwrap().is_none());
         // Idempotent: a repeat (and the `Drop` at scope end) is a no-op.
         let again = session.shutdown(&hub);
         assert_eq!(again, ShutdownOutcome::none());
@@ -3644,7 +3889,7 @@ mod tests {
         // Claim a node the way `attach` does, without hardware I/O: the
         // teardown below must still clear it and stay observable.
         session
-            .manager
+            .manager()
             .active
             .lock()
             .unwrap()
@@ -3658,8 +3903,8 @@ mod tests {
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
         assert_eq!(*seen.lock().unwrap(), vec!["/dev/hidraw9".to_string()]);
-        assert!(session.active_session().is_none());
-        assert!(!session.manager.proxy.lock().unwrap().is_attached());
+        assert!(session.manager().active_session().is_none());
+        assert!(!session.manager().proxy.lock().unwrap().is_attached());
     }
 
     #[test]
@@ -3673,7 +3918,7 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         session
-            .manager
+            .manager()
             .active
             .lock()
             .unwrap()
@@ -3681,13 +3926,13 @@ mod tests {
                 devnode: "/dev/hidraw9".to_string(),
                 transport: Transport::Bluetooth,
             });
-        let outcome = session.manager.shutdown_inner();
+        let outcome = session.manager().shutdown_inner();
         assert!(outcome.had_session);
         assert!(!outcome.worker_panicked);
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
-        assert!(session.active_session().is_none());
-        assert!(session.manager.stop.load(Ordering::SeqCst));
+        assert!(session.manager().active_session().is_none());
+        assert!(session.manager().stop.load(Ordering::SeqCst));
     }
 
     #[test]
@@ -3748,17 +3993,19 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         {
-            let mut proxy = session.manager.proxy.lock().unwrap();
+            let manager = session.manager();
+            let mut proxy = manager.proxy.lock().unwrap();
             proxy.test_claim_live("/dev/hidraw9");
             proxy.uinput().pointer().test_mark_created();
         }
-        assert!(session.manager.proxy.lock().unwrap().is_attached());
-        let outcome = session.manager.shutdown_inner();
+        assert!(session.manager().proxy.lock().unwrap().is_attached());
+        let outcome = session.manager().shutdown_inner();
         assert!(outcome.had_session);
         assert!(!outcome.worker_panicked);
         assert!(!outcome.pump_join_timed_out);
         assert!(!outcome.cleanup_incomplete);
-        let proxy = session.manager.proxy.lock().unwrap();
+        let manager = session.manager();
+        let proxy = manager.proxy.lock().unwrap();
         assert!(!proxy.is_attached());
         assert!(!proxy.uinput().is_ready());
         assert!(!proxy.grab().is_grabbed());
@@ -3781,7 +4028,7 @@ mod tests {
             ..Config::default()
         };
         let session = subscribe_click_proxy(&cfg, &hub);
-        let manager = Arc::clone(&session.manager);
+        let manager = session.manager();
         manager.active.lock().unwrap().replace(ActiveSession {
             devnode: "/dev/hidraw9".to_string(),
             transport: Transport::Usb,
@@ -3803,10 +4050,10 @@ mod tests {
             ..Config::default()
         };
         let session = subscribe_click_proxy(&cfg, &hub);
-        let old = session.manager.thread.lock().unwrap().take();
+        let old = session.manager().thread.lock().unwrap().take();
         assert!(old.is_some(), "pump thread must be running");
         session
-            .manager
+            .manager()
             .thread
             .lock()
             .unwrap()
@@ -3828,14 +4075,14 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         assert!(!session.worker_died(), "healthy pump is running");
-        let old = session.manager.thread.lock().unwrap().take();
+        let old = session.manager().thread.lock().unwrap().take();
         let dead = std::thread::spawn(|| panic!("pump died"));
         while !dead.is_finished() {
             std::thread::yield_now();
         }
-        session.manager.thread.lock().unwrap().replace(dead);
+        session.manager().thread.lock().unwrap().replace(dead);
         assert!(session.worker_died());
-        session.manager.stop.store(true, Ordering::SeqCst);
+        session.manager().stop.store(true, Ordering::SeqCst);
         assert!(!session.worker_died(), "a requested stop is not a death");
         drop(old);
         let outcome = session.shutdown(&hub);
@@ -3853,10 +4100,10 @@ mod tests {
             ..Config::default()
         };
         let session = subscribe_click_proxy(&cfg, &hub);
-        let old = session.manager.thread.lock().unwrap().take();
+        let old = session.manager().thread.lock().unwrap().take();
         assert!(old.is_some(), "pump thread must be running");
         session
-            .manager
+            .manager()
             .thread
             .lock()
             .unwrap()
@@ -3893,17 +4140,17 @@ mod tests {
         // Stop and join the healthy pump thread so the fixture can model a
         // stalled frame holding the same mutex. Restores `stop=false` so the
         // shutdown under test establishes it.
-        session.manager.stop.store(true, Ordering::SeqCst);
-        session.manager.notify_pump();
+        session.manager().stop.store(true, Ordering::SeqCst);
+        session.manager().notify_pump();
         let old = session
-            .manager
+            .manager()
             .thread
             .lock()
             .unwrap()
             .take()
             .expect("pump thread must be running");
         old.join().expect("healthy pump must join");
-        session.manager.stop.store(false, Ordering::SeqCst);
+        session.manager().stop.store(false, Ordering::SeqCst);
     }
 
     #[test]
@@ -3935,19 +4182,22 @@ mod tests {
             assert_ne!(fd.revents & libc::POLLIN, 0);
             assert!(worker_stop.load(Ordering::SeqCst));
         });
+        let manager = PumpManager::new(proxy, cfg.clone(), stop, || PumpSource::Idle)
+            .with_thread(worker)
+            .with_control(control);
         let session = DaemonSession {
-            manager: Arc::new(
-                PumpManager::new(proxy, cfg, stop, || PumpSource::Idle)
-                    .with_thread(worker)
-                    .with_control(control),
-            ),
-            display: Default::default(),
+            trackpads: Arc::new(Trackpads {
+                pinned: false,
+                cfg,
+                display: Default::default(),
+                managers: Mutex::new(vec![Arc::new(manager)]),
+            }),
         };
 
         retire_healthy_pump(&session);
 
-        assert!(!session.manager.stop.load(Ordering::SeqCst));
-        assert!(session.manager.thread.lock().unwrap().is_none());
+        assert!(!session.manager().stop.load(Ordering::SeqCst));
+        assert!(session.manager().thread.lock().unwrap().is_none());
     }
 
     #[test]
@@ -3971,7 +4221,7 @@ mod tests {
         let session = subscribe_click_proxy(&cfg, &hub);
         retire_healthy_pump(&session);
         // Fixture holds the ACTUAL proxy mutex until the gate opens.
-        let proxy = Arc::clone(&session.manager.proxy);
+        let proxy = Arc::clone(&session.manager().proxy);
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         let wedged = std::thread::spawn(move || {
@@ -3980,9 +4230,9 @@ mod tests {
             let _ = release_rx.recv();
         });
         locked_rx.recv().unwrap();
-        *session.manager.thread.lock().unwrap() = Some(wedged);
+        *session.manager().thread.lock().unwrap() = Some(wedged);
         session
-            .manager
+            .manager()
             .active
             .lock()
             .unwrap()
@@ -3995,7 +4245,7 @@ mod tests {
         let elapsed = start.elapsed();
         // Stop established FIRST, before any blocking cleanup.
         assert!(
-            session.manager.stop.load(Ordering::SeqCst),
+            session.manager().stop.load(Ordering::SeqCst),
             "stop must be set even when the worker owns proxy"
         );
         // Bounded: well under the production 8 s budget.
@@ -4014,13 +4264,13 @@ mod tests {
             vec!["/dev/hidraw-review-fixture".to_string()]
         );
         // Own detach is a no-op (active already taken): no double cleanup.
-        assert!(session.active_session().is_none());
+        assert!(session.manager().active_session().is_none());
         // Release the gate so the detached fixture can exit and free the
         // mutex; poll until the lock is reclaimable (detached, cannot join).
         release_tx.send(()).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
-            if session.manager.proxy.try_lock().is_ok() {
+            if session.manager().proxy.try_lock().is_ok() {
                 break;
             }
             assert!(
@@ -4059,7 +4309,7 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         retire_healthy_pump(&session);
-        let proxy = Arc::clone(&session.manager.proxy);
+        let proxy = Arc::clone(&session.manager().proxy);
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         let wedged = std::thread::spawn(move || {
@@ -4068,9 +4318,9 @@ mod tests {
             let _ = release_rx.recv();
         });
         locked_rx.recv().unwrap();
-        *session.manager.thread.lock().unwrap() = Some(wedged);
+        *session.manager().thread.lock().unwrap() = Some(wedged);
         session
-            .manager
+            .manager()
             .active
             .lock()
             .unwrap()
@@ -4081,11 +4331,11 @@ mod tests {
         let start = std::time::Instant::now();
         let (outcome, _taken) =
             session
-                .manager
+                .manager()
                 .shutdown_inner_with_budget(join_budget, proxy_budget, haptic_budget);
         let elapsed = start.elapsed();
         assert!(
-            session.manager.stop.load(Ordering::SeqCst),
+            session.manager().stop.load(Ordering::SeqCst),
             "stop must be set even when the worker owns proxy"
         );
         assert!(
@@ -4096,11 +4346,11 @@ mod tests {
         assert!(outcome.pump_join_timed_out);
         assert!(outcome.cleanup_incomplete);
         assert!(outcome.failed());
-        assert!(session.active_session().is_none());
+        assert!(session.manager().active_session().is_none());
         release_tx.send(()).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(2);
         loop {
-            if session.manager.proxy.try_lock().is_ok() {
+            if session.manager().proxy.try_lock().is_ok() {
                 break;
             }
             assert!(
@@ -4113,7 +4363,7 @@ mod tests {
         let start2 = std::time::Instant::now();
         let (again, taken2) =
             session
-                .manager
+                .manager()
                 .shutdown_inner_with_budget(join_budget, proxy_budget, haptic_budget);
         assert_eq!(again, ShutdownOutcome::none());
         assert!(taken2.is_none());
@@ -4136,7 +4386,7 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         session
-            .manager
+            .manager()
             .active
             .lock()
             .unwrap()
@@ -4144,13 +4394,13 @@ mod tests {
                 devnode: "/dev/hidraw-poison".to_string(),
                 transport: Transport::Usb,
             });
-        let proxy = Arc::clone(&session.manager.proxy);
+        let proxy = Arc::clone(&session.manager().proxy);
         let poisoner = std::thread::spawn(move || {
             let _guard = proxy.lock().unwrap();
             panic!("poison the proxy mutex");
         });
         let _ = poisoner.join();
-        assert!(session.manager.proxy.is_poisoned());
+        assert!(session.manager().proxy.is_poisoned());
         let outcome = session.shutdown_with_budget(
             &hub,
             Duration::from_millis(200),
@@ -4160,7 +4410,7 @@ mod tests {
         assert!(outcome.had_session);
         assert!(!outcome.worker_panicked);
         assert!(!outcome.cleanup_incomplete);
-        assert!(session.active_session().is_none());
+        assert!(session.manager().active_session().is_none());
     }
 
     #[test]
@@ -4175,7 +4425,7 @@ mod tests {
         };
         let session = subscribe_click_proxy(&cfg, &hub);
         retire_healthy_pump(&session);
-        let proxy = Arc::clone(&session.manager.proxy);
+        let proxy = Arc::clone(&session.manager().proxy);
         let (locked_tx, locked_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
         let holder = std::thread::spawn(move || {

@@ -205,6 +205,13 @@ fn usb_device_dir(hidraw: &str, hidraw_root: &str) -> Option<PathBuf> {
     None
 }
 
+/// Whether two hidraw nodes are interfaces of the same USB trackpad.
+pub fn same_usb_device(a: &str, b: &str) -> bool {
+    let root = crate::discovery::sysfs_class_dir();
+    let device = usb_device_dir(a, &root);
+    device.is_some() && device == usb_device_dir(b, &root)
+}
+
 /// Resolve the haptic actuator node for a touch hidraw node: the sibling
 /// hidraw interface with number 2 under the same USB device (the
 /// old-service host-click/actuator interface). Returns the node plus its

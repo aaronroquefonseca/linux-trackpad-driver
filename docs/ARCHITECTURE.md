@@ -49,6 +49,16 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   (L0/L1a/L2s): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
+## Several Apple trackpads
+
+- `Trackpads` (`src/daemon.rs`) gives every connected trackpad its own
+  `PumpManager`: proxy, pump thread, haptic worker and virtual nodes. A click,
+  gesture or lost connection on one does not reach the others. A pump thread
+  that panics still stops the daemon, for all of them, and systemd restarts it.
+- A manager stays when its trackpad leaves and takes the next one, so there are
+  never more than were in use at the same time.
+- Shutdown runs on all of them at once, so its time limits do not add up.
+
 ## Non-Apple touchpads (`[touchpad]`)
 
 MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
