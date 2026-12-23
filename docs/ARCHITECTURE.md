@@ -79,8 +79,11 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   looked for again every 2 s, which also covers suspend and driver reloads. A
   dead or hanging pump makes `tick` release the grab directly and stop the
   daemon. A crash or kill closes the file, which releases the grab.
-- A host-haptic backend (L2s) would be another `TouchSource` with its own
-  haptic sender; such pads are refused until then.
+- Pads with haptics keep driving those themselves. A host-haptic backend (L2s)
+  would add its own haptic sender.
+- libinput takes any button of a clickpad for a press of the pad, so right and
+  middle come from the extras node, which is then a mouse too (bus virtual, so
+  it does not count as an external one).
 
 ## Click state machine (spec)
 

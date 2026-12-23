@@ -71,9 +71,9 @@ fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
             Some(Some("bus 0x05")),
         ),
         (
-            "haptic pad",
+            "pad with haptics of its own",
             with(&|d| d.props.push(INPUT_PROP_PRESSUREPAD)),
-            Some(Some("L2s")),
+            Some(None),
         ),
         (
             "semi-mt",

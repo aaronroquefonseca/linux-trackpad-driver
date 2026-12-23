@@ -262,7 +262,7 @@ Full udev/systemd/permissions notes: [`INSTALL.md`](INSTALL.md).
 
 A laptop's own touchpad can use pointer speed, motion smoothing, five-finger
 gestures (if it tracks five fingers), slide actions such as a five-finger
-window drag, and finger-count remapping, plus click and force actions if it
+window drag, click actions and finger-count remapping, plus force actions if it
 reports pressure. It is off by default.
 Run `ltd doctor` to see whether yours is supported, then:
 

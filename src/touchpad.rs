@@ -28,7 +28,7 @@ use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
     ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealUinput,
-    UinputSink,
+    UinputSink, BTN_RIGHT,
 };
 use crate::pump::{spawn_pump, PumpSource};
 
@@ -107,7 +107,10 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
             "[force] force_offset (Apple units; use [touchpad] force_pressure)",
             cfg.force.force_offset != default.force.force_offset,
         ),
-        ("[click] click_1..5", !click && click_actions != default.click),
+        (
+            "[click] click_1..5 (separate buttons)",
+            !click && !pad.is_clickpad() && click_actions != default.click,
+        ),
         (
             "[force] actions and timing",
             !force && force_actions != default.force,
@@ -144,6 +147,16 @@ fn pad_config(cfg: &Config, force: bool) -> Config {
         0
     };
     cfg
+}
+
+/// Finger counts, from one, with a `[click]` action of the user's own. For the
+/// others the pad's click stays with the desktop, which knows button areas.
+fn click_actions(cfg: &Config) -> [bool; 5] {
+    let default = Config::default();
+    std::array::from_fn(|index| {
+        let count = cfg.select_count("click", index as u8 + 1);
+        cfg.click_action(count).ok() != default.click_action(count).ok()
+    })
 }
 
 /// `ltd doctor`'s view of the touchpads, from sysfs only.
@@ -420,15 +433,24 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     if !evdev_generic::is_idle(&file).with_context(|| format!("reading {node}"))? {
         return Ok(None);
     }
-    let (source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
+    let (mut source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
+    source.set_click_actions(click_actions(cfg));
     let (click, force) = (source.pressure_active(), source.force_active());
     let cfg = pad_config(cfg, force);
 
     let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
-    let sink = DualSink::new(
-        RealUinput::new_mirror(&uinput, mirror),
-        RealUinput::new_extras(&uinput),
-    );
+    let sink = if mirror.keys.contains(&BTN_RIGHT) {
+        DualSink::new(
+            RealUinput::new_mirror(&uinput, mirror),
+            RealUinput::new_extras(&uinput),
+        )
+    } else {
+        DualSink::new(
+            RealUinput::new_mirror(&uinput, mirror),
+            RealUinput::new_mouse_extras(&uinput),
+        )
+        .with_mouse_extras()
+    };
     sink.create_pointer()?;
     if let Err(e) = sink.create_extras() {
         log::warn!("touchpad: no virtual keyboard, key actions are dropped: {e:#}");

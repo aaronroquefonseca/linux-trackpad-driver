@@ -93,6 +93,12 @@ impl PadInfo {
     pub fn counts_five(&self) -> bool {
         self.keys.has(BTN_TOOL_QUINTTAP)
     }
+
+    /// The button is under the fingers. Like libinput, do not trust a missing
+    /// property without a right button.
+    pub fn is_clickpad(&self) -> bool {
+        self.props.has(INPUT_PROP_BUTTONPAD) || !self.keys.has(BTN_RIGHT)
+    }
 }
 
 /// Kernel capability bitmap: hex words, most significant first.
@@ -178,8 +184,6 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
         Some(format!(
             "only built-in touchpads are supported, and this one is on bus {bus:#04x} (USB is 0x03, Bluetooth 0x05)"
         ))
-    } else if props.has(INPUT_PROP_PRESSUREPAD) {
-        Some("pads with host-driven haptics (tier L2s) are not supported yet".to_string())
     } else if props.has(INPUT_PROP_SEMI_MT) {
         Some("it reports only the area around the fingers (semi-mt), not each finger".to_string())
     } else if !multitouch.iter().all(|&axis| abs.has(axis)) {
@@ -374,6 +378,9 @@ pub const CODE_SENSITIVITY: u16 = 100;
 pub const CODE_MARGIN: u16 = 50;
 pub const CODE_FORCE_OFFSET: u16 = 100;
 
+/// [`Thresholds::code`] of a click.
+const PRESSED_CODE: u8 = 125;
+
 impl Thresholds {
     /// The thresholds the user set, or `None` when they are off or outside
     /// the pad's range.
@@ -415,7 +422,7 @@ impl Thresholds {
         match (self.force, force_release) {
             (Some(force), _) if raw >= force => 225,
             (_, Some(release)) if raw > release => 175,
-            _ if raw >= self.press => 125,
+            _ if raw >= self.press => PRESSED_CODE,
             _ if raw > self.release => 75,
             _ => 0,
         }
@@ -432,6 +439,12 @@ pub struct EvdevPad<I> {
     has_distance: bool,
     /// Physical buttons that reach the desktop.
     buttons_passed: u8,
+    clickpad: bool,
+    /// Finger counts whose physical click runs an action, see
+    /// [`EvdevPad::set_click_actions`].
+    click_actions: [bool; 5],
+    /// The current physical click runs an action. `None` = not clicked.
+    action_click: Option<bool>,
     thresholds: Option<Thresholds>,
     slots: Vec<Slot>,
     current: usize,
@@ -498,14 +511,17 @@ impl<I: PadIo> EvdevPad<I> {
         // A clickpad's one button is under the fingers, so libinput works out
         // right and middle from them. With pressure clicks this driver does
         // that, as on the Apple pad, and the desktop must see three buttons.
-        // Like libinput, do not trust a missing property without a right button.
-        let clickpad = info.props.has(INPUT_PROP_BUTTONPAD) || !info.keys.has(BTN_RIGHT);
+        let clickpad = info.is_clickpad();
         let mut props = vec![INPUT_PROP_POINTER];
         if thresholds.is_none() {
             props.extend(
-                [INPUT_PROP_BUTTONPAD, INPUT_PROP_TOPBUTTONPAD]
-                    .into_iter()
-                    .filter(|&prop| info.props.has(prop)),
+                [
+                    INPUT_PROP_BUTTONPAD,
+                    INPUT_PROP_TOPBUTTONPAD,
+                    INPUT_PROP_PRESSUREPAD,
+                ]
+                .into_iter()
+                .filter(|&prop| info.props.has(prop)),
             );
         }
         let mut keys = vec![
@@ -564,6 +580,9 @@ impl<I: PadIo> EvdevPad<I> {
             } else {
                 BUTTON_LEFT | BUTTON_RIGHT | BUTTON_MIDDLE
             },
+            clickpad,
+            click_actions: [false; 5],
+            action_click: None,
             thresholds,
             slots: vec![lifted; slot_count as usize],
             current: 0,
@@ -575,6 +594,15 @@ impl<I: PadIo> EvdevPad<I> {
             io,
         };
         Ok((pad, mirror))
+    }
+
+    /// Finger counts, from one, whose physical click is reported as a firm
+    /// press for the click machine instead of as the pad's button. Only for a
+    /// clickpad without pressure clicks.
+    pub fn set_click_actions(&mut self, counts: [bool; 5]) {
+        if self.clickpad && self.thresholds.is_none() {
+            self.click_actions = counts;
+        }
     }
 
     pub fn geometry(&self) -> PadGeometry {
@@ -704,9 +732,24 @@ impl<I: PadIo> EvdevPad<I> {
                 contact: true,
             });
         }
+        let mut clicks = self.buttons & self.buttons_passed;
+        if clicks & BUTTON_LEFT == 0 {
+            self.action_click = None;
+        } else {
+            // Decided once: fingers may lift or land during the click.
+            let action = *self.action_click.get_or_insert_with(|| {
+                (1..=5).contains(&fingers.len()) && self.click_actions[fingers.len() - 1]
+            });
+            if action {
+                clicks &= !BUTTON_LEFT;
+                for finger in &mut fingers {
+                    finger.pressure = PRESSED_CODE;
+                }
+            }
+        }
         TouchFrame {
             fingers,
-            clicks: self.buttons & self.buttons_passed,
+            clicks,
             timestamp_ms: 0,
         }
     }

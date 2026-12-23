@@ -215,9 +215,9 @@ What works:
 | `[gesture]` | if the pad tracks five fingers | same | same |
 | `[spoof.slide]` | yes | yes | yes |
 | `[spoof.click]` | while the pad is physically clicked | same | while a pressure click holds |
-| physical click | passed through | passed through | see below |
+| physical click | passed through, or your `click_N` | same | see below |
 | `[slide]` | yes, until the pad is physically clicked | same | yes, until a pressure click |
-| `[click] click_1..5` | inactive | inactive | yes |
+| `[click] click_1..5` | on a physical click, see below | same | yes |
 | `[force]` actions, `[spoof.force]` | inactive | inactive | with `force_pressure` |
 | `[click] sensitivity`, `margin`, `[force] force_offset` | never used (Apple units) | same | same |
 | `[haptics]`, `[device]` | inactive | inactive | inactive |
@@ -233,6 +233,15 @@ not report it is taken to be 69 x 50 mm, as libinput does, and the log says so.
 If pinches need too much or too little travel on such a pad, change
 `pinch_distance_mm`. A physical click during a five-finger touch cancels the
 gesture.
+
+**Physical clicks.** On a pad you press down, a `click_N` that differs from its
+default runs when you click with that many fingers. The defaults (left, right,
+middle) leave the click to the desktop, which also knows button areas and its
+own finger counts. Pads with separate buttons pass those on unchanged.
+
+**Pads that buzz by themselves**, as in many recent laptops, work like any pad
+you press down. The pad decides when it clicks and how that feels, so leave
+`press_pressure = 0`, or the click and the buzz come at different pressures.
 
 **Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
 another 0 to 1023, and most report how much finger touches the pad, not force.
@@ -261,8 +270,8 @@ applies to the virtual touchpad, so `right` and `middle` from pressure do
 nothing there. Leave `press_pressure = 0` on those.
 
 **Not supported:** USB and Bluetooth touchpads, Apple's built-in trackpads,
-pads with driver-controlled haptics (tier L2s), and pads that do not track each
-finger (semi-mt, single-touch, or fewer slots than the fingers they count).
+driver-controlled haptics (tier L2s), and pads that do not track each finger
+(semi-mt, single-touch, or fewer slots than the fingers they count).
 Touchscreens, tablets and virtual devices are never considered.
 
 **If something goes wrong** the native touchpad comes back: when the service

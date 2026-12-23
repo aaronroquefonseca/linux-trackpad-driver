@@ -21,6 +21,10 @@ pub fn ui_set_keybit() -> u64 {
 pub fn ui_set_absbit() -> u64 {
     iow(103, 4)
 }
+/// `UI_SET_RELBIT` = `_IOW('U', 102, int)`.
+pub fn ui_set_relbit() -> u64 {
+    iow(102, 4)
+}
 /// `UI_SET_PROPBIT` = `_IOW('U', 110, int)` (carries `INPUT_PROP_POINTER`).
 pub fn ui_set_propbit() -> u64 {
     iow(110, 4)
@@ -44,6 +48,10 @@ pub fn ui_dev_destroy() -> u64 {
 pub const UINPUT_NAME: &str = "Linux Trackpad Driver";
 pub const UINPUT_EXTRAS_NAME: &str = "Linux Trackpad Driver Extras";
 pub const UINPUT_BUSTYPE: u16 = 0x03;
+const BUS_VIRTUAL: u16 = 0x06;
+const EV_REL: u16 = 0x02;
+const REL_X: u16 = 0x00;
+const REL_Y: u16 = 0x01;
 pub const UINPUT_VENDOR: u16 = 0x05ac;
 pub const UINPUT_PRODUCT: u16 = 0x0324;
 pub const UINPUT_VERSION: u16 = 1;
@@ -55,6 +63,9 @@ pub const UINPUT_VERSION: u16 = 1;
 pub enum UinputRole {
     Pointer,
     Extras,
+    /// Extras that is also a mouse for the right and middle button. libinput
+    /// takes any button of a clickpad for a press of the pad itself.
+    MouseExtras,
 }
 
 /// Absolute axis ranges for the pointer node. Pressure/major/minor carry
@@ -137,11 +148,23 @@ pub fn split_route(ev_type: u16, code: u16) -> SplitRoute {
 pub struct DualSink<P, E> {
     pointer: P,
     extras: E,
+    /// The right and middle button go to `extras`.
+    mouse_extras: bool,
 }
 
 impl<P, E> DualSink<P, E> {
     pub fn new(pointer: P, extras: E) -> Self {
-        Self { pointer, extras }
+        Self {
+            pointer,
+            extras,
+            mouse_extras: false,
+        }
+    }
+
+    /// For a clickpad: `extras` is a [`UinputRole::MouseExtras`] node.
+    pub fn with_mouse_extras(mut self) -> Self {
+        self.mouse_extras = true;
+        self
     }
 
     pub fn pointer(&self) -> &P {
@@ -159,7 +182,13 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     }
 
     fn emit(&self, ev_type: u16, code: u16, value: i32) -> Result<()> {
-        match split_route(ev_type, code) {
+        let route =
+            if self.mouse_extras && ev_type == EV_KEY && matches!(code, BTN_RIGHT | BTN_MIDDLE) {
+                SplitRoute::Extras
+            } else {
+                split_route(ev_type, code)
+            };
+        match route {
             SplitRoute::Pointer => self.pointer.emit(ev_type, code, value),
             SplitRoute::Extras => {
                 self.emit_extras(ev_type, code, value);
@@ -313,6 +342,11 @@ impl RealUinput {
         Self::with_role(node, UinputRole::Extras)
     }
 
+    /// Extras node of a clickpad, see [`UinputRole::MouseExtras`].
+    pub fn new_mouse_extras(node: &str) -> Self {
+        Self::with_role(node, UinputRole::MouseExtras)
+    }
+
     /// Pointer-node instance that repeats a non-Apple pad's description.
     pub fn new_mirror(node: &str, mirror: PadMirror) -> Self {
         Self {
@@ -422,6 +456,18 @@ impl RealUinput {
                 &[INPUT_PROP_POINTER],
             ),
             UinputRole::Extras => Self::create_plan(extras_evbits(), &extras_keybits(), &[], &[]),
+            UinputRole::MouseExtras => {
+                let mut evbits = extras_evbits();
+                evbits.push(EV_REL);
+                let mut keys = extras_keybits();
+                keys.extend([BTN_RIGHT, BTN_MIDDLE]);
+                let mut plan = Self::create_plan(evbits, &keys, &[], &[]);
+                // Never sent, but without them it would not count as a mouse.
+                let rel = [REL_X, REL_Y]
+                    .map(|code| CreateOp::Bit(ui_set_relbit(), libc::c_int::from(code)));
+                plan.splice(0..0, rel);
+                plan
+            }
         }
     }
 
@@ -522,7 +568,7 @@ impl RealUinput {
         match (&self.mirror, self.role) {
             (Some(mirror), _) => &mirror.name,
             (None, UinputRole::Pointer) => UINPUT_NAME,
-            (None, UinputRole::Extras) => UINPUT_EXTRAS_NAME,
+            (None, UinputRole::Extras | UinputRole::MouseExtras) => UINPUT_EXTRAS_NAME,
         }
     }
 
@@ -535,7 +581,12 @@ impl RealUinput {
     pub(super) fn description(&self) -> (UinputSetup, Vec<CreateOp>) {
         let [bustype, vendor, product, version] = self.mirror.as_ref().map_or(
             [
-                UINPUT_BUSTYPE,
+                match self.role {
+                    // A mouse on the USB bus would switch the touchpad off
+                    // for users who disable it while a mouse is connected.
+                    UinputRole::MouseExtras => BUS_VIRTUAL,
+                    _ => UINPUT_BUSTYPE,
+                },
                 UINPUT_VENDOR,
                 UINPUT_PRODUCT,
                 UINPUT_VERSION,

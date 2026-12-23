@@ -44,7 +44,8 @@ impl Rig {
         let cfg: Config =
             toml::from_str(&format!("schema_version = 1\n{settings}")).expect(settings);
         cfg.validate().expect(settings);
-        let (pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
+        let (mut pad, _) = EvdevPad::new(node.clone(), &pad_info(device), &cfg.touchpad).unwrap();
+        pad.set_click_actions(click_actions(&cfg));
         let cfg = pad_config(&cfg, pad.force_active());
         let grab = PadGrab {
             io: node.clone(),
@@ -322,6 +323,39 @@ fn a_five_finger_drag_works_without_pressure() {
 }
 
 #[test]
+fn a_physical_click_runs_the_users_own_action_for_that_finger_count() {
+    let settings = "[click]\nclick_3 = \"super+left\"\nclick_4 = \"middle\"";
+    for device in [l0_device(), l1_device()] {
+        let mut rig = Rig::new(&device, settings);
+        rig.frame(&fingers(3));
+        let press = rig.frame(&[key(BTN_LEFT, 1)]);
+        assert_eq!(values(&press, 125), [1], "super");
+        assert_eq!(values(&press, BTN_LEFT), [1]);
+        // Lifting one finger while clicking changes nothing.
+        let fewer = rig.frame(&[abs(ABS_MT_SLOT, 2), abs(ABS_MT_TRACKING_ID, -1)]);
+        assert!(values(&fewer, 125).is_empty() && values(&fewer, BTN_LEFT).is_empty());
+        let release = rig.frame(&[key(BTN_LEFT, 0)]);
+        assert_eq!(values(&release, 125), [0]);
+        assert_eq!(values(&release, BTN_LEFT), [0]);
+
+        // Two fingers have the default action: the desktop decides.
+        let press = rig.frame(&[key(BTN_LEFT, 1)]);
+        assert_eq!(values(&press, BTN_LEFT), [1]);
+        assert!(values(&press, BTN_RIGHT).is_empty());
+    }
+
+    // Buttons next to the pad are never a click of the pad.
+    let mut device = l0_device();
+    device.props.pop();
+    device.keys.extend([BTN_RIGHT, BTN_MIDDLE]);
+    let mut rig = Rig::new(&device, settings);
+    rig.frame(&fingers(3));
+    let press = rig.frame(&[key(BTN_LEFT, 1)]);
+    assert_eq!(values(&press, BTN_LEFT), [1]);
+    assert!(values(&press, 125).is_empty());
+}
+
+#[test]
 fn separate_buttons_are_passed_on() {
     let mut device = l0_device();
     device.props.pop();
@@ -381,10 +415,7 @@ fn l1_clicks_forces_and_slides_at_the_users_pressures() {
 
 #[test]
 fn l1_without_thresholds_uses_the_physical_click() {
-    let mut rig = Rig::new(
-        &l1_device(),
-        "[click]\nsensitivity = 5\nclick_1 = \"right\"",
-    );
+    let mut rig = Rig::new(&l1_device(), "[click]\nsensitivity = 5");
     let mut press = fingers(1);
     press.extend([abs(ABS_MT_PRESSURE, PRESSURE_MAX), key(BTN_LEFT, 1)]);
     let press = rig.frame(&press);
@@ -493,14 +524,14 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     cfg.click.click_4 = "super".into();
     cfg.slide.slide_5 = "super+left".into();
     let changed = report(Some(&cfg), &class).text;
-    for setting in ["[haptics]", "sensitivity", "click_1..5"] {
+    for setting in ["[haptics]", "sensitivity"] {
         assert!(changed.contains(setting), "{setting} missing: {changed}");
     }
-    assert!(!changed.contains("[slide]"), "{changed}");
+    assert!(!changed.contains("[slide]") && !changed.contains("click_1..5"));
     cfg.touchpad.press_pressure = 300;
     cfg.touchpad.release_pressure = 200;
     let pressure = report(Some(&cfg), &class).text;
-    assert!(pressure.contains("sensitivity") && !pressure.contains("click_1..5"));
+    assert!(pressure.contains("sensitivity"));
 
     let mut four = l1_device();
     four.keys.retain(|&key| key != BTN_TOOL_QUINTTAP);
