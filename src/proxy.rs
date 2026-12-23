@@ -803,12 +803,7 @@ where
                 let was_first = self.machine.active().is_some();
                 let was_force = self.machine.force_active().is_some();
                 let released = self.machine.advance_releases_at(now);
-                let motion_emitted = if released {
-                    // Finish the measured drag before emitting its release.
-                    self.finish_motion()?
-                } else {
-                    self.emit_motion_tick(now)?
-                };
+                let motion_emitted = self.emit_motion_tick(now)?;
                 if released || self.pending_force.is_some() || self.pending_buttons.is_some() {
                     // Releases must win ties with staged key-down deadlines.
                     self.finish_pressure_releases(
@@ -871,11 +866,7 @@ where
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
-        let action_changed = !edges.is_empty()
-            || was_first != self.machine.active().is_some()
-            || was_force != self.machine.force_active().is_some()
-            || was_slide.is_some() != self.machine.slide_active().is_some();
-        self.emit_touch_frame(&frame, cfg, now, action_changed)?;
+        self.emit_touch_frame(&frame, cfg, now)?;
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
         // idle polls must never turn that stale latch into a late down.
@@ -1694,7 +1685,6 @@ where
         frame: &TouchFrame,
         cfg: &Config,
         now: std::time::Instant,
-        action_changed: bool,
     ) -> Result<()> {
         use std::borrow::Cow;
         use std::collections::HashSet;
@@ -1735,16 +1725,11 @@ where
                         .iter()
                         .any(|f| f.id == contact.id && clicks::touch_present(f))
                 });
-            if !continues {
-                // Close the old trajectory before a landing, liftoff, slot
-                // reuse, or spoof handoff changes what these coordinates
-                // refer to.
-                if self.finish_motion()? {
-                    self.uinput.sync()?;
-                }
-            } else if action_changed {
-                // Place an action edge at the current measured position.
-                self.motion = None;
+            // Close the old trajectory before a landing, liftoff, slot reuse,
+            // or spoof handoff changes what these coordinates refer to. An
+            // action edge alone does not: it acts where the cursor is shown.
+            if !continues && self.finish_motion()? {
+                self.uinput.sync()?;
             }
         }
         // Entering, leaving or resizing a spoof hands departing slots to
@@ -1818,11 +1803,12 @@ where
             .map(|f| (f, self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed)))
             .collect();
         // A run in progress owns the positions: ticks emit them, not reports.
-        let positions = self.slot_positions(&touching);
-        let delayed = self
-            .motion
-            .as_mut()
-            .is_some_and(|motion| motion.observe(now, positions));
+        let delayed = self.motion.is_some() && {
+            let positions = self.slot_positions(&touching);
+            self.motion
+                .as_mut()
+                .is_some_and(|motion| motion.observe(now, positions))
+        };
         // Single-touch axes follow the first touching report contact; MT
         // identity is independent of this pointer-emulation choice.
         let mut first_xy: Option<(i32, i32)> = None;

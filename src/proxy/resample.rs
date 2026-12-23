@@ -73,6 +73,7 @@ pub(super) struct MotionResampler {
     next_tick: Instant,
     samples: VecDeque<Sample>,
     intervals: VecDeque<Duration>,
+    delay: Duration,
     presented: Instant,
     motion_until: Instant,
     emitted: Positions,
@@ -87,6 +88,7 @@ impl MotionResampler {
             next_tick: at + period,
             samples: VecDeque::from([Sample { at, positions }]),
             intervals: VecDeque::with_capacity(CADENCE_WINDOW),
+            delay: Duration::ZERO,
             presented: at,
             motion_until: at,
             emitted: positions,
@@ -131,10 +133,13 @@ impl MotionResampler {
         let tick = now - Duration::from_nanos(remainder as u64);
         self.next_tick = tick + self.period;
 
-        let delay = self.intervals.iter().copied().max().unwrap_or(self.period);
+        let longest = self.intervals.iter().copied().max().unwrap_or(self.period);
+        // Shrink gradually: dropping a late report's delay in one tick would
+        // jump the pointer ahead, and libinput discards such jumps.
+        self.delay = longest.max(self.delay.saturating_sub(self.period / 4));
         let last = self.samples.back().expect("motion has an anchor");
         let target = tick
-            .checked_sub(delay)
+            .checked_sub(self.delay)
             .unwrap_or(self.presented)
             .clamp(self.presented, last.at);
         self.presented = target;
@@ -313,5 +318,25 @@ mod tests {
         assert_eq!(auto_rate_hz(120, 110.0), 240);
         assert_eq!(auto_rate_hz(144, 90.0), 288);
         assert_eq!(auto_rate_hz(360, 90.0), 500);
+    }
+
+    #[test]
+    fn recovering_from_a_late_report_never_jumps_ahead() {
+        // Constant speed at 100 Hz with one 30 ms gap.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        let mut shown = 0;
+        for ms in 1..=400 {
+            if ms % 10 == 0 && ms != 100 && ms != 110 {
+                assert!(motion.observe(at(ms), slot0(ms as i32 * 100, 0)));
+            }
+            for (_, (x, _)) in motion.advance(at(ms)) {
+                // A 4 ms tick is 400 units; catching up may run 25% faster.
+                assert!((0..=501).contains(&(x - shown)), "{shown} -> {x}");
+                shown = x;
+            }
+        }
+        assert_eq!(shown, 39_000, "back to one report behind");
     }
 }

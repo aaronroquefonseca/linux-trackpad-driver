@@ -47,7 +47,9 @@ fn resampling_keeps_actions_on_reports_and_finishes_before_lift() {
 
     let edge = px.handle_frame_at(&cfg, ms_after(t0, 20)).unwrap();
     assert!(edge.is_some());
-    assert!(sinks.pointer.has(EV_ABS, ABS_MT_POSITION_X, 140));
+    // The press lands where the cursor is shown, without a jump to 140.
+    assert!(sinks.pointer.has(EV_ABS, ABS_MT_POSITION_X, 120));
+    assert!(!sinks.pointer.has(EV_ABS, ABS_MT_POSITION_X, 140));
     assert!(sinks.pointer.has(EV_KEY, BTN_LEFT, 1));
     assert_eq!(haptic.calls.lock().unwrap().len(), 1);
     px.handle_frame_at(&cfg, ms_after(t0, 30)).unwrap();
@@ -60,6 +62,39 @@ fn resampling_keeps_actions_on_reports_and_finishes_before_lift() {
     assert_eq!(events[mark + 5], (EV_SYN, SYN_REPORT, 0));
     assert_eq!(events[mark + 7], (EV_ABS, ABS_MT_TRACKING_ID, -1));
     assert!(px.motion.is_none());
+}
+
+#[test]
+fn a_release_between_reports_keeps_the_motion_running() {
+    let sinks = TestSinks::new();
+    let haptic = Arc::new(FakeHaptic::new());
+    let mut px = drive_ready_proxy(&sinks, &haptic, vec![]);
+    let mut cfg = Config::default();
+    cfg.pointer.output_rate_hz = Some(250);
+    let t0 = std::time::Instant::now();
+    let left_up = || sinks.pointer.has(EV_KEY, BTN_LEFT, 0);
+    let mut shown = 100;
+    // Reports every 12 ms, ticks in between. A one-report press is held for
+    // the 30 ms release debounce, so it ends on its deadline.
+    for ms in 0..200 {
+        let pressure = if ms == 24 { 100 } else { 10 };
+        let x = 100 + ms as i32 * 10;
+        px.replace_source(ScriptSource::new(vec![Ok(
+            (ms % 12 == 0).then(|| frame(vec![finger(1, pressure, x, 0)], 0))
+        )]));
+        let released = left_up();
+        let mark = wire_events(&sinks.pointer).len();
+        px.handle_frame_at(&cfg, ms_after(t0, ms)).unwrap();
+        for (_, x) in slot_xs(&wire_events(&sinks.pointer)[mark..]) {
+            assert!((0..=50).contains(&(x - shown)), "{ms} ms: {shown} -> {x}");
+            shown = x;
+        }
+        if !released && left_up() {
+            assert_ne!(ms % 12, 0, "{ms} ms: ended on a report");
+            assert!(px.motion.is_some());
+        }
+    }
+    assert!(left_up() && shown > 1_900, "{shown}");
 }
 
 /// `(slot, x)` pairs of one wire segment, in order.

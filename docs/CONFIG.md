@@ -113,8 +113,8 @@ reports, for the pointer, scrolling and gestures:
   output to the monitor's frames; doubling the rate keeps each frame's position
   recent. The trackpad's rate is measured while a finger moves, so the first
   touch after connecting starts without interpolation. The monitor's rate is
-  read again when a touch starts, at most every 5 seconds, so monitor changes
-  need no restart. If it cannot be read, interpolation stays off.
+  read again when a touch starts, at most every 5 seconds, and applies from a
+  following touch, so monitor changes need no restart. If it cannot be read, interpolation stays off.
 - `0`: always off.
 - `60..=500`: always this rate.
 
@@ -132,7 +132,7 @@ can have closer host timestamps than their hardware sample times.
 
 All touches, including remapped finger counts, share one clock and move
 together. When a finger lands or lifts, every touch first reaches its last
-measured position. Pressure actions and haptics still use the physical reports
+measured position. A click acts where the cursor is shown. Pressure actions and haptics still use the physical reports
 and existing action timers. The compositor still handles pointer acceleration,
 tap recognition, scrolling, and gestures on the virtual touchpad. Actual event
 spacing depends on OS scheduling and coordinate changes.
