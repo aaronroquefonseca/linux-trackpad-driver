@@ -253,7 +253,12 @@ user file ────reader thread──┘        ▲
   editors that save during typing harmless.
   A user file is checked combined with the system file. If a new system file
   stops fitting it, the system settings apply alone until both fit again.
-- Every trackpad and the built-in touchpad change on their own, each when idle.
+- `Config` holds the settings of all trackpads. `Config::for_trackpad` resolves
+  one trackpad's from the unmerged files, because a user's shared key outranks a
+  system `[[trackpad]]` section. It runs on attach and on every change, and
+  `ClickProxy` only ever sees the result.
+- Every trackpad and the built-in touchpad change on their own, each when idle,
+  and only if their own settings changed.
   `Trackpads::cfg` is what later trackpads start with. `TouchpadSession` takes
   its pad over again only when `[touchpad]` changed.
 - `ClickProxy::reconfigure` accepts new settings only while no contact, latch,

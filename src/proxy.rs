@@ -546,6 +546,12 @@ where
             && self.native_buttons == 0
     }
 
+    /// Make [`Self::is_idle`] false.
+    #[cfg(test)]
+    pub(crate) fn hold_button_for_test(&mut self) {
+        self.physical_left_down = true;
+    }
+
     /// True when events flow untouched (gate off, pump unready, grab failed).
     pub fn is_passthrough(&self) -> bool {
         self.passthrough

@@ -11,7 +11,7 @@ use std::{io, path::Path};
 
 use anyhow::{Context, Result};
 
-use crate::config::{self, Config};
+use crate::config::{self, Config, PadId};
 use crate::{init, reload};
 
 const UNIX_TABLE: &str = "/proc/net/unix";
@@ -59,9 +59,8 @@ fn check_config_with(
                 let text = text
                     .with_context(|| format!("reading config '{path}'"))?
                     .with_context(|| format!("config '{path}' does not exist"))?;
-                let cfg: Config =
-                    toml::from_str(&text).with_context(|| format!("parsing config '{path}'"))?;
-                cfg.validate()?;
+                let cfg =
+                    Config::parse(&text).with_context(|| format!("parsing config '{path}'"))?;
                 init::validate_config_for_usb(&cfg)
             })();
             (config::loaded_config_source(path), result)
@@ -141,6 +140,47 @@ fn render_user_config(
     }
 }
 
+/// The ids of the connected trackpads and which `[[trackpad]]` sections are
+/// about them. `built_in` touchpads are listed elsewhere, with their names.
+pub fn trackpad_sections_report(
+    cfg: Option<&Config>,
+    apple: &[PadId],
+    built_in: &[PadId],
+) -> String {
+    let sections = cfg.map(Config::trackpad_ids).unwrap_or_default();
+    let mut pads: Vec<&PadId> = Vec::new();
+    for pad in apple {
+        // Every USB interface of a trackpad has the same ids.
+        if !pads.contains(&pad) {
+            pads.push(pad);
+        }
+    }
+    let is_named = |pad: &&PadId| sections.iter().any(|ids| pad.is_in(ids));
+    pads.extend(built_in.iter().filter(is_named));
+
+    let mut report = String::new();
+    for pad in &pads {
+        report.push_str(&format!("[..] trackpad {:?}", pad.name));
+        if let Some(id) = &pad.hardware {
+            report.push_str(&format!(", id {id:?}"));
+        }
+        let own: Vec<_> = sections.iter().filter(|ids| pad.is_in(ids)).collect();
+        report.push_str(&if own.is_empty() {
+            ": shared settings\n".to_string()
+        } else {
+            format!(": settings of its own, from [[trackpad]] id = {own:?}\n")
+        });
+    }
+    for ids in &sections {
+        if !pads.iter().any(|pad| pad.is_in(ids)) {
+            report.push_str(&format!(
+                "[..] [[trackpad]] id = {ids:?}: not connected now\n"
+            ));
+        }
+    }
+    report
+}
+
 /// A kernel-table observation, never an authenticated daemon health check.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SocketStatus {
@@ -218,6 +258,33 @@ fn listening_in_table(path: &str, table: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trackpads_are_listed_with_their_ids_and_sections() {
+        let pad = |hardware: Option<&str>, name: &str| PadId {
+            hardware: hardware.map(str::to_string),
+            name: name.to_string(),
+        };
+        let cfg = Config::parse(
+            "schema_version = 1\n[[trackpad]]\nid = [\"SER1\", \"x\"]\n\
+             [[trackpad]]\nid = \"Built in\"\n[[trackpad]]\nid = \"gone\"",
+        )
+        .unwrap();
+        // Two USB interfaces of one trackpad, and a second trackpad.
+        let first = pad(Some("ser1"), "Magic");
+        let apple = [first.clone(), first, pad(Some("ser2"), "Magic")];
+        let built_in = [pad(None, "Built in"), pad(None, "Unnamed")];
+        assert_eq!(
+            trackpad_sections_report(Some(&cfg), &apple, &built_in),
+            "[..] trackpad \"Magic\", id \"ser1\": settings of its own, \
+             from [[trackpad]] id = [[\"SER1\", \"x\"]]\n\
+             [..] trackpad \"Magic\", id \"ser2\": shared settings\n\
+             [..] trackpad \"Built in\": settings of its own, \
+             from [[trackpad]] id = [[\"Built in\"]]\n\
+             [..] [[trackpad]] id = [\"gone\"]: not connected now\n"
+        );
+        assert_eq!(trackpad_sections_report(None, &[], &built_in), "");
+    }
 
     const HEADER: &str = "Num       RefCount Protocol Flags    Type St Inode Path\n";
 

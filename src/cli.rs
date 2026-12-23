@@ -459,7 +459,17 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                 doctor::user_config_report(doc.config_path.as_deref());
             let system = config::load_selected_config(doc.config_path.as_deref()).ok();
             let cfg = merged.or(system.map(|(cfg, _)| cfg));
-            let touchpad = touchpad::report(cfg.as_ref(), &crate::evdev_generic::input_sysfs_dir());
+            let input_root = crate::evdev_generic::input_sysfs_dir();
+            let touchpad = touchpad::report(cfg.as_ref(), &input_root);
+            let apple: Vec<_> = nodes
+                .iter()
+                .map(|node| discovery::pad_id_for_node(&node.devnode))
+                .collect();
+            let built_in: Vec<_> = crate::evdev_generic::scan(&input_root)
+                .iter()
+                .map(crate::evdev_generic::PadInfo::pad_id)
+                .collect();
+            let sections = doctor::trackpad_sections_report(cfg.as_ref(), &apple, &built_in);
             let sock = lock::socket_path();
             let status = doctor::socket_status(&sock);
             let (report, ok) = doctor_report(
@@ -471,7 +481,7 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                 &sock,
                 &status,
             );
-            print!("{report}{user_report}");
+            print!("{report}{user_report}{sections}");
             if ok && user_ok {
                 Ok(ExitCode::SUCCESS)
             } else {

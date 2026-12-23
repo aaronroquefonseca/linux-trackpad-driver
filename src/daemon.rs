@@ -488,7 +488,13 @@ pub(crate) fn lock_bounded<'a, T>(
 type DaemonManager =
     PumpManager<RealGrab, DualSink<RealUinput, RealUinput>, AsyncHaptic<RealHaptic>, PumpSource>;
 impl DaemonManager {
-    fn attach(&self, event: &crate::init::DeviceReadyEvent) {
+    /// Switch to what `cfg` says for the trackpad at `devnode`.
+    fn apply_config_for(&self, cfg: &Config, devnode: &str) -> bool {
+        self.apply_config(&cfg.for_trackpad(&discovery::pad_id_for_node(devnode)))
+    }
+
+    /// `cfg` holds the settings of all trackpads.
+    fn attach(&self, event: &crate::init::DeviceReadyEvent, cfg: &Config) {
         use crate::init::ReadyKind;
         if event.kind != ReadyKind::Ready {
             return;
@@ -545,6 +551,11 @@ impl DaemonManager {
                     self.detach(&init::detached(&event.devnode, event.transport));
                 }
             }
+        }
+        // This manager may have served another trackpad before.
+        if !self.apply_config_for(cfg, &event.devnode) {
+            log::warn!("pump: proxy busy, deferring attach for {}", event.devnode);
+            return;
         }
         // Proven-selection log (INFO): which node, which USB interface,
         // and WHY it sorts first (If1 pump rule preferred, MT abs bits
@@ -991,7 +1002,8 @@ impl Trackpads {
                 new
             }
         };
-        manager.attach(event);
+        let cfg = self.cfg().clone();
+        manager.attach(event, &cfg);
     }
 
     fn needs_attach(&self, devnode: &str) -> bool {
@@ -1041,7 +1053,11 @@ impl DaemonSession {
         *self.trackpads.cfg() = cfg.clone();
         let mut applied = true;
         for manager in self.trackpads.all() {
-            applied &= manager.apply_config(cfg);
+            // One without a trackpad gets that trackpad's settings on attach.
+            applied &= match manager.active_session() {
+                Some(session) => manager.apply_config_for(cfg, &session.devnode),
+                None => manager.apply_config(cfg),
+            };
         }
         applied
     }
@@ -3705,7 +3721,7 @@ mod tests {
             PumpManager::new(proxy, Arc::new(AtomicBool::new(false)), || PumpSource::Idle)
                 .with_thread(std::thread::spawn(|| {}))
                 .with_control(Arc::clone(&control));
-        manager.attach(&crate::init::usb_ready("/dev/hidraw1"));
+        manager.attach(&crate::init::usb_ready("/dev/hidraw1"), &Config::default());
         assert!(
             control_wakes_within(&control, std::time::Duration::from_secs(2)),
             "attach did not notify a poll-blocked pump"
@@ -3927,6 +3943,57 @@ mod tests {
         assert_eq!(speed(&all[0]), Some(150));
         assert_eq!(trackpads.cfg().pointer.speed, 150, "for later trackpads");
         session.shutdown(&hub);
+    }
+
+    #[test]
+    fn a_trackpad_section_reaches_only_its_trackpad() {
+        let _env = crate::test_env::lock_env();
+        let sysfs = tempfile::tempdir().unwrap();
+        for n in 0..2 {
+            let device = sysfs.path().join(format!("hidraw9{n}/device"));
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(device.join("uevent"), format!("HID_UNIQ=serial{n}\n")).unwrap();
+        }
+        let old = std::env::var_os(discovery::SYSFS_CLASS_ENV);
+        unsafe { std::env::set_var(discovery::SYSFS_CLASS_ENV, sysfs.path()) };
+
+        let hub = hub();
+        let session = subscribe_click_proxy(&Config::default(), &hub);
+        let trackpads = &session.trackpads;
+        let second = spawn_manager(&trackpads.cfg(), &trackpads.display);
+        trackpads.managers.lock().unwrap().push(second);
+        let all = trackpads.all();
+        for (n, manager) in all.iter().enumerate() {
+            claim(manager, &format!("/dev/hidraw9{n}"));
+        }
+        let speeds = || {
+            [&all[0], &all[1]].map(|manager| {
+                let live = manager.proxy.lock().unwrap().live_config();
+                live.map(|cfg| cfg.pointer.speed)
+            })
+        };
+        let section = |speed: u32| {
+            let text = format!(
+                "schema_version = 1\n[[trackpad]]\nid = \"SERIAL1\"\npointer.speed = {speed}"
+            );
+            Config::parse(&text).unwrap()
+        };
+        assert!(session.apply_config(&section(150)));
+        assert_eq!(speeds(), [Some(100), Some(150)]);
+        // Only the one that changes waits until it is not in use.
+        let px = |n: usize| all[n].proxy.lock().unwrap();
+        px(0).hold_button_for_test();
+        assert!(session.apply_config(&section(160)));
+        assert_eq!(speeds(), [Some(100), Some(160)]);
+        px(1).hold_button_for_test();
+        assert!(!session.apply_config(&section(170)));
+        assert_eq!(speeds(), [Some(100), Some(160)]);
+
+        session.shutdown(&hub);
+        match old {
+            Some(old) => unsafe { std::env::set_var(discovery::SYSFS_CLASS_ENV, old) },
+            None => unsafe { std::env::remove_var(discovery::SYSFS_CLASS_ENV) },
+        }
     }
 
     #[test]

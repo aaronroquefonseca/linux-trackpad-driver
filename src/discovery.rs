@@ -26,6 +26,7 @@
 
 use anyhow::Result;
 
+use crate::config::PadId;
 use crate::init::Transport;
 
 /// Apple vendor IDs: USB (`05ac`) and Bluetooth (`004c`).
@@ -78,12 +79,32 @@ pub fn transport_for(vendor_id: u16, bus: u16) -> Transport {
 
 /// Extract `HID_ID=...` from uevent-format text. Pure, unit-tested.
 pub fn hid_id_from_uevent(text: &str) -> Option<String> {
+    uevent_value(text, "HID_ID")
+}
+
+fn uevent_value(text: &str, key: &str) -> Option<String> {
     text.lines().find_map(|line| {
-        line.strip_prefix("HID_ID=")
+        line.strip_prefix(key)?
+            .strip_prefix('=')
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .map(str::to_string)
     })
+}
+
+/// What the user's `[[trackpad]]` sections can call this trackpad.
+pub fn pad_id_for_node(devnode: &str) -> PadId {
+    pad_id_with_root(devnode, &sysfs_class_dir())
+}
+
+fn pad_id_with_root(devnode: &str, class_root: &str) -> PadId {
+    let uevent = hidraw_name(devnode)
+        .and_then(|node| std::fs::read_to_string(format!("{class_root}/{node}/device/uevent")).ok())
+        .unwrap_or_default();
+    PadId {
+        hardware: uevent_value(&uevent, "HID_UNIQ"),
+        name: uevent_value(&uevent, "HID_NAME").unwrap_or_default(),
+    }
 }
 
 /// Scan `/sys/class/hidraw` for supported trackpad nodes.
@@ -571,6 +592,23 @@ mod tests {
             Some(v) => unsafe { std::env::set_var(SYSFS_CLASS_ENV, v) },
             None => unsafe { std::env::remove_var(SYSFS_CLASS_ENV) },
         }
+    }
+
+    #[test]
+    fn pad_id_comes_from_the_hid_device() {
+        let root = tempfile::tempdir().unwrap();
+        let device = root.path().join("hidraw3/device");
+        std::fs::create_dir_all(&device).unwrap();
+        let class = root.path().to_str().unwrap();
+        for (uevent, hardware, name) in [
+            ("HID_NAME=Magic\nHID_UNIQ=aa:bb\n", Some("aa:bb"), "Magic"),
+            ("HID_NAME=Magic\nHID_UNIQ=\n", None, "Magic"),
+        ] {
+            std::fs::write(device.join("uevent"), uevent).unwrap();
+            let id = pad_id_with_root("/dev/hidraw3", class);
+            assert_eq!((id.hardware.as_deref(), id.name.as_str()), (hardware, name));
+        }
+        assert_eq!(pad_id_with_root("/dev/hidraw4", class), PadId::default());
     }
 
     #[test]

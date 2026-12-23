@@ -6,7 +6,8 @@ suspend re-init). The pressure click engine (clicks, haptics, force levels,
 touch actions) is on by default and configured in one file, with optional
 per-user overrides.
 
-Several Magic Trackpads work at the same time, with the same settings. A
+Several Magic Trackpads work at the same time, with shared or
+[separate](docs/CONFIG.md#settings-for-one-trackpad-trackpad) settings. A
 laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 
 ## Features
