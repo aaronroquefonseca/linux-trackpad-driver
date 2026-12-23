@@ -2,7 +2,7 @@
 
 Single crate: binary `ltd` (`src/main.rs` + modules `apple_parse`, `cli`,
 `clicks`, `config`, `daemon`, `discovery`, `evdev`, `evdev_generic`,
-`hw_mock`, `init`, `lock`, `proxy`, `pump`, `resume`, `test_env`).
+`gestures`, `hw_mock`, `init`, `lock`, `proxy`, `pump`, `resume`, `test_env`).
 
 ## Layering
 
@@ -75,6 +75,33 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   asks for them, never the pump thread. See [pointer output
   cadence](CONFIG.md#pointer-output-cadence).
 
+## Five-finger gestures (spec)
+
+- `src/gestures.rs` is pure recognition over raw reports; the proxy presses
+  the action and shapes the wire. With nothing bound in `[gesture]` it is inert.
+- One touch, from first finger down to all fingers up, yields at most one
+  gesture. The fifth finger must land within 250 ms of the first, which makes
+  the touch a candidate.
+- Tap: all fingers up within `tap_time_ms` of the fifth landing, at most 150 ms
+  from first to last lift, no finger moved over 5 mm.
+- Pinch: the fingers' average distance from their center changes by
+  `pinch_distance_mm` within 1 s of the fifth landing. Fires at that point.
+- A candidate becomes an ordinary touch on a press mapped to anything but
+  `none`, a sixth or replacement finger, all fingers moving 3 mm in one
+  direction, or when no bound gesture can still match. It cannot become a
+  gesture again before all fingers are up.
+- Precedence: a press that lands before the gesture completes wins; the gesture
+  wins over `slide_5` and `[spoof]`, which wait while a candidate is undecided.
+- Wire: a candidate shows its real contacts resting where they were, so
+  consumers get no motion to act on and never see a spoofed short touch.
+  Motion resumes from there if it was no gesture. After a pinch this lasts
+  until all fingers are up, and presses and slides stay off.
+- The action is pressed, held 30 ms and released, silent like a slide. Until it
+  is up the click machine sees no contacts, so its keys never overlap others.
+- Limits are checked on reports only; idle time fires nothing. Teardown
+  (detach, suspend, shutdown, output failure) releases the action's keys, and a
+  new session ignores fingers already on the pad until they lift.
+
 ## Config schema (v1 sectioned)
 
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
@@ -82,7 +109,7 @@ L1 pressure no host buzz (+`click`/`force`/`slide`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Only Apple Magic
 Trackpad 2 implemented; others planned. `[device]` independent of
 `enhanced_clicks`; `[pointer]`/`[click]`/`[haptics]`/`[force]`/`[slide]`/
-`[spoof]` require `enhanced_clicks=true` (unsupported stay saved+inactive).
+`[gesture]`/`[spoof]` require `enhanced_clicks=true` (unsupported stay saved+inactive).
 Omitted keys fall back to defaults; device-specific pressure values, not
 portable. Unknown keys error. Apply: `sudo systemctl restart
 linux-trackpad-driver` (required for now; live reload planned).
@@ -117,6 +144,10 @@ transition_mode = "cut"   # continuous|cut
 combo_stagger_ms = 50     # 0..500
 [slide]
 slide_1 = "none"          # slide_1..5, e.g. slide_5 super+left
+[gesture]
+tap_5 = "none"            # also pinch_in_5, pinch_out_5
+tap_time_ms = 300         # 100..1000
+pinch_distance_mm = 8     # 3..30
 [spoof]
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,

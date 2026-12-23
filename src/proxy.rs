@@ -97,6 +97,13 @@
 //!   force; omission preserves their immediate behavior.
 //!   A press edge hands off: identical slide/press key sets merge with no
 //!   wire flutter, differing sets release slide keys first (one SYN).
+//! - Five-finger gestures (`[gesture]`, default `none`, recognized by
+//!   [`crate::gestures`]): the bound action is pressed and released once and
+//!   is silent like a slide. While five fingers may still be a gesture, slides
+//!   wait and the wire shows the real contacts resting still, so neither a
+//!   spoofed count nor the motion reaches the compositor. A press that maps
+//!   any action wins; a recognized pinch keeps the touch until all fingers
+//!   are up.
 //! - Finger-count spoofing (`[spoof.slide]` / `[spoof.click]` /
 //!   `[spoof.force]` sparse tables, omitted = passthrough): the touch
 //!   frame (slots, `BTN_TOOL_*`, `BTN_TOUCH`) is built from virtual
@@ -117,7 +124,8 @@ use anyhow::{Context, Result};
 
 use crate::apple_parse::{FingerContact, TouchFrame, TouchSource};
 use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome};
-use crate::config::Config;
+use crate::config::{ClickAction, Config, Gesture};
+use crate::gestures::GestureTracker;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
 
 mod haptic;
@@ -268,6 +276,11 @@ impl From<&Config> for ProxySettings {
 /// collapse the gap.
 const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5);
 
+/// How long a gesture's keys stay down. Same as the shortest click, which the
+/// release debounce holds this long.
+const GESTURE_HOLD: std::time::Duration =
+    std::time::Duration::from_millis(clicks::RELEASE_DEBOUNCE_MS);
+
 /// What one pump step did. Distinguishes hidraw traffic from idle so the
 /// pump can wait on input readiness instead of polling continuously:
 /// `Frame` (traffic, drain immediately) vs `Idle` (nothing to do, block
@@ -358,6 +371,18 @@ pub struct ClickProxy<G, U, H, S> {
     /// keys live in `held_*`; pending keys carry separate ownership so cancellation
     /// cannot release a never-pressed button or revive an old action.
     pending_buttons: Option<PendingButtons>,
+    gestures: GestureTracker,
+    /// Gesture action on its way down and up again. The click machine sees no
+    /// contacts meanwhile, so its keys never overlap another level's.
+    gesture_press: Option<GesturePress>,
+}
+
+struct GesturePress {
+    held: KeyGroup,
+    /// Mouse buttons still waiting for the modifier-to-button gap.
+    buttons: KeyGroup,
+    /// Next step: `buttons` go down, or with none left everything goes up.
+    due: std::time::Instant,
 }
 
 #[derive(Clone, Copy)]
@@ -433,6 +458,8 @@ where
             force_haptic: false,
             pending_force: None,
             pending_buttons: None,
+            gestures: GestureTracker::default(),
+            gesture_press: None,
         }
     }
 
@@ -485,6 +512,7 @@ where
         };
         consider(self.machine.next_release_deadline());
         consider(self.motion.as_ref().and_then(MotionResampler::deadline));
+        consider(self.gesture_press.as_ref().map(|press| press.due));
         if let Some(pending) = &self.pending_buttons {
             for key in &pending.keys {
                 consider(Some(key.deadline));
@@ -670,14 +698,17 @@ where
             || self.max_slot > 0
             || !self.last_pos.is_empty()
             || self.pending_force.is_some()
-            || self.pending_buttons.is_some();
+            || self.pending_buttons.is_some()
+            || self.gesture_press.is_some();
+        let gesture_keys = self.gesture_press.take().map_or(Vec::new(), |p| p.held);
         // Always release the physical grab first: native input must resume
         // even when the virtual emit path is already broken. Idempotent.
         self.grab.ungrab();
         if had_wire_state && self.uinput.is_ready() {
             log::info!("proxy: tearing down session ({reason})");
             let wire = self
-                .release_held(false)
+                .emit_gesture_keys(&gesture_keys, 0)
+                .and_then(|()| self.release_held(false))
                 .and_then(|()| self.release_contacts())
                 .and_then(|()| self.uinput.sync());
             if let Err(error) = wire {
@@ -692,6 +723,7 @@ where
             self.uinput.destroy();
         }
         self.machine.reset();
+        self.gestures = GestureTracker::default();
         self.held_first.clear();
         self.held_force.clear();
         self.held_slide.clear();
@@ -800,6 +832,7 @@ where
                 // deadline expired (or input arrived but decoded empty).
                 // Advance deadlines from the last live latch, after polling
                 // so disconnect always wins.
+                let gesture_advanced = self.advance_gesture_press(now)?;
                 let was_first = self.machine.active().is_some();
                 let was_force = self.machine.force_active().is_some();
                 let released = self.machine.advance_releases_at(now);
@@ -818,7 +851,13 @@ where
                     self.flush_pending_buttons(now)?;
                     self.emit_btn_left()?;
                 } else if !motion_emitted {
-                    return Ok((None, PumpActivity::Idle));
+                    // The gesture action syncs its own step.
+                    let activity = if gesture_advanced {
+                        PumpActivity::Deadline
+                    } else {
+                        PumpActivity::Idle
+                    };
+                    return Ok((None, activity));
                 }
                 self.uinput.sync()?;
                 return Ok((None, PumpActivity::Deadline));
@@ -845,19 +884,37 @@ where
                 return Ok((None, PumpActivity::Transient));
             }
         };
+        self.advance_gesture_press(now)?;
+        let gesture = self.gestures.update(&frame.fingers, cfg, now);
+        if gesture.is_some() {
+            // At most a press mapped to `none` is latched; it holds no keys.
+            self.machine.cancel_pending_press_at(now);
+        }
+        self.machine.slides_paused = self.gestures.is_candidate();
+        let clickable: &[FingerContact] =
+            if self.gestures.owns_touch() || self.gesture_press.is_some() {
+                &[]
+            } else {
+                &frame.fingers
+            };
         let was_first = self.machine.active().is_some();
         let was_force = self.machine.force_active().is_some();
         let was_slide = self.machine.slide_active().cloned();
-        let edges = match self
-            .machine
-            .update_at(&frame.fingers, frame.clicks, cfg, now)
-        {
+        let edges = match self.machine.update_at(clickable, frame.clicks, cfg, now) {
             Ok(e) => e,
             Err(e) => {
                 log::warn!("proxy: click/force parse failed, dropping edge: {e:#}");
                 return Ok((None, PumpActivity::Frame));
             }
         };
+        // Before the touch frame, so a spoofed click count applies at once.
+        if [self.machine.active(), self.machine.force_active()]
+            .into_iter()
+            .flatten()
+            .any(|press| !press.is_none())
+        {
+            self.gestures.cancel();
+        }
         self.physical_left_down =
             frame.fingers.is_empty() && ClickMachine::physical_button(frame.clicks);
         // Haptic pressure byte = the press threshold (old-service parity:
@@ -1003,9 +1060,82 @@ where
         // Releases and replacements above must cancel before any deadline
         // is serviced, including a liftoff arriving exactly at the deadline.
         self.flush_pending_buttons(now)?;
+        if let Some(gesture) = gesture {
+            self.press_gesture(gesture, cfg, now)?;
+        }
         self.emit_btn_left()?;
         self.uinput.sync()?;
         Ok((None, PumpActivity::Frame))
+    }
+
+    /// Start a recognized gesture's action. Mixed actions send modifiers first
+    /// and wait the binding's gap (fallback `combo_stagger_ms`) like slides.
+    /// The caller reconciles `BTN_LEFT` and syncs.
+    fn press_gesture(
+        &mut self,
+        gesture: Gesture,
+        cfg: &Config,
+        now: std::time::Instant,
+    ) -> Result<()> {
+        if self.gesture_press.is_some() {
+            // Only reachable with a gap longer than a whole gesture.
+            log::debug!("proxy: {gesture:?} dropped, previous gesture action still running");
+            return Ok(());
+        }
+        let action = cfg.gesture_action(gesture)?;
+        log::debug!("proxy: gesture {gesture:?} -> {}", action.raw);
+        let (modifiers, buttons) = Self::partition_combo_keys(&action);
+        let press = if modifiers.is_empty() || buttons.is_empty() {
+            GesturePress {
+                held: [modifiers, buttons].concat(),
+                buttons: Vec::new(),
+                due: now + GESTURE_HOLD,
+            }
+        } else {
+            let gap = action.stagger_ms.unwrap_or(cfg.force.combo_stagger_ms);
+            GesturePress {
+                held: modifiers,
+                buttons,
+                due: now + std::time::Duration::from_millis(u64::from(gap)),
+            }
+        };
+        let down = press.held.clone();
+        self.gesture_press = Some(press);
+        self.emit_gesture_keys(&down, 1)?;
+        if self.gesture_press.as_ref().is_some_and(|p| p.due <= now) {
+            self.uinput.sync()?;
+            self.advance_gesture_press(now)?;
+        }
+        Ok(())
+    }
+
+    /// Run the gesture action's next step once it is due. Returns whether
+    /// anything was sent.
+    fn advance_gesture_press(&mut self, now: std::time::Instant) -> Result<bool> {
+        let Some(mut press) = self.gesture_press.take_if(|press| now >= press.due) else {
+            return Ok(false);
+        };
+        if press.buttons.is_empty() {
+            self.emit_gesture_keys(&press.held, 0)?;
+        } else {
+            let down = std::mem::take(&mut press.buttons);
+            press.held.extend_from_slice(&down);
+            press.due = now + GESTURE_HOLD;
+            self.gesture_press = Some(press);
+            self.emit_gesture_keys(&down, 1)?;
+        }
+        self.emit_btn_left()?;
+        self.uinput.sync()?;
+        Ok(true)
+    }
+
+    /// `BTN_LEFT` is left to [`ClickProxy::emit_btn_left`] and
+    /// [`ClickProxy::release_held`], which own its wire state.
+    fn emit_gesture_keys(&self, keys: &[(u16, u16)], value: i32) -> Result<()> {
+        for &(ty, code) in keys.iter().filter(|&&key| key != (EV_KEY, BTN_LEFT)) {
+            self.uinput.emit(ty, code, value)?;
+        }
+        Ok(())
     }
 
     /// Complete pressure-latch transitions on both reports and idle polls.
@@ -1096,6 +1226,7 @@ where
             .iter()
             .chain(self.held_force.iter())
             .chain(self.held_slide.iter())
+            .chain(self.gesture_press.iter().flat_map(|press| &press.held))
             .any(|&(ty, code)| ty == EV_KEY && code == BTN_LEFT);
         let down = held_left || self.physical_left_down;
         if down != self.btn_left_down {
@@ -1173,7 +1304,7 @@ where
         delay: std::time::Duration,
         now: std::time::Instant,
     ) -> Result<()> {
-        let (mods, buttons) = Self::partition_combo_keys(ev);
+        let (mods, buttons) = Self::partition_combo_keys(&ev.action);
         let mixed = !mods.is_empty() && !buttons.is_empty();
         for pair in mods {
             self.emit_key_down(pair, ev.level)?;
@@ -1303,9 +1434,9 @@ where
     /// Split an action's keys into (modifiers, buttons): extras-routed
     /// first group, pointer-routed second. Non-key actions yield two empty
     /// groups (cut never stores those; defensive).
-    fn partition_combo_keys(ev: &ClickEvent) -> (KeyGroup, KeyGroup) {
+    fn partition_combo_keys(action: &ClickAction) -> (KeyGroup, KeyGroup) {
         use crate::config::ActionKind;
-        match &ev.action.kind {
+        match &action.kind {
             ActionKind::Keys(keys) => Self::resolve_keys(keys)
                 .into_iter()
                 .partition(|&(ty, code)| !matches!(split_route(ty, code), SplitRoute::Pointer)),
@@ -1359,7 +1490,7 @@ where
             if now.saturating_duration_since(released_at) < CUT_REPRESS_GAP {
                 return Ok(());
             }
-            let (mods, btns) = Self::partition_combo_keys(&ev);
+            let (mods, btns) = Self::partition_combo_keys(&ev.action);
             if mods.is_empty() || btns.is_empty() {
                 self.press_level(&ev, pressure, now)?;
                 self.pending_force = None;
@@ -1379,7 +1510,7 @@ where
         let mods_at = self.pending_force.as_ref().and_then(|p| p.mods_at);
         if let Some(t) = mods_at {
             if now.saturating_duration_since(t) >= stagger {
-                let (_, btns) = Self::partition_combo_keys(&ev);
+                let (_, btns) = Self::partition_combo_keys(&ev.action);
                 for pair in &btns {
                     self.emit_key_down(*pair, ev.level)?;
                 }
@@ -1700,7 +1831,15 @@ where
         } else {
             "slide"
         };
-        let mapped = cfg.spoofed_count(status, real_touching.min(255) as u8);
+        // A possible gesture shows its real contacts at rest: only their raw
+        // anchors advance, so motion resumes without a jump if it was none.
+        let quiet = self.gestures.is_quiet();
+        let speed = if quiet { 0 } else { cfg.pointer.speed };
+        let mapped = if quiet {
+            real_touching.min(255) as u8
+        } else {
+            cfg.spoofed_count(status, real_touching.min(255) as u8)
+        };
         // Passthrough (or an unindexed real count > 5) borrows the real
         // fingers untouched: no per-frame clone, no synthetic jitter, no
         // dropped slots. Only a live spoof allocates.
@@ -1800,7 +1939,7 @@ where
         let touching: Vec<(&FingerContact, (i32, i32))> = fingers
             .iter()
             .filter(|f| clicks::touch_present(f))
-            .map(|f| (f, self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed)))
+            .map(|f| (f, self.scaled_pos(f.id, f.x, f.y, speed)))
             .collect();
         // A run in progress owns the positions: ticks emit them, not reports.
         let delayed = self.motion.is_some() && {
@@ -2287,6 +2426,7 @@ impl GrabDevice for RealGrab {
 mod tests {
     use super::*;
 
+    mod gestures;
     mod haptic;
     mod resample;
     mod touch_slots;

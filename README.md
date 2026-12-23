@@ -15,6 +15,7 @@ other trackpads is planned.
 - Two pressure levels (normal and Force Touch) with independent actions.
 - Configurable 1–5 finger clicks and keyboard shortcuts.
 - Touch-without-press actions (slide mode).
+- Five-finger tap and pinch bound to keys or mouse buttons.
 - Finger-count remapping for gesture support.
 - Adjustable pointer speed.
 - Smoother pointer, scroll and gesture motion on high-refresh monitors.
@@ -150,7 +151,7 @@ enhanced_clicks = true   # false: kernel passthrough, device setup still runs
 ```
 
 `[device]` settings work on their own; `[pointer]`, `[click]`,
-`[haptics]`, `[force]`, `[slide]` and `[spoof]` need `enhanced_clicks = true`.
+`[haptics]`, `[force]`, `[slide]`, `[gesture]` and `[spoof]` need `enhanced_clicks = true`.
 USB proxy failure falls back to passthrough (grab released). Bluetooth keeps
 native input available until an enhanced proxy session successfully grabs the
 physical evdev node; failed attach and one-shot setup leave driver bindings

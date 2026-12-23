@@ -1,7 +1,7 @@
 # Configuration reference
 
 Source truth: `src/config.rs` (`Config`, `DeviceConfig`, `PointerConfig`,
-`ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `SpoofConfig`,
+`ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `GestureConfig`, `SpoofConfig`,
 `Config::validate`, `parse_click_action`), `src/clicks.rs` (thresholds, force
 level), `src/init.rs` (`resolve_polling`), `src/daemon.rs` (startup snapshot,
 no live reload), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
@@ -71,13 +71,19 @@ restart (live reload planned).
 | `force.force_4` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 4-finger force-level action. |
 | `force.force_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 5-finger force-level action. |
 | `force.transition_mode` | string enum | `continuous\|cut` | `"cut"` | `enhanced_clicks` | Force-edge behavior over an active click. `continuous`: force keys join held click keys. `cut` (default): release click keys first, then press force keys. |
-| `force.combo_stagger_ms` | integer (ms) | `0..=500` | `50` | `enhanced_clicks` | Fallback gap for fresh mixed slides and cut-force fresh presses when the selected binding omits `stagger_ms`. |
+| `force.combo_stagger_ms` | integer (ms) | `0..=500` | `50` | `enhanced_clicks` | Fallback gap for fresh mixed slides, gestures and cut-force fresh presses when the selected binding omits `stagger_ms`. |
 | `slide` | table | — | — | `enhanced_clicks` | Touch-but-not-pressed maps. |
 | `slide.slide_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger slide action (contact present, every pressure at/below `sensitivity - margin`). Fires/holds while sliding; silent (never pulses). |
 | `slide.slide_2` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 2-finger slide action (same handoff/release semantics). |
 | `slide.slide_3` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 3-finger slide action (same handoff/release semantics). |
 | `slide.slide_4` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 4-finger slide action (same handoff/release semantics). |
 | `slide.slide_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 5-finger slide action (same handoff/release semantics). |
+| `gesture` | table | — | — | `enhanced_clicks` | Five-finger gestures (see Five-finger gestures). |
+| `gesture.tap_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | Five fingers touch and lift. |
+| `gesture.pinch_in_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | Five fingers move together. |
+| `gesture.pinch_out_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | Five fingers spread apart. |
+| `gesture.tap_time_ms` | integer (ms) | `100..=1000` | `300` | `enhanced_clicks` | Longest tap, from the fifth finger landing to the last one lifting. Raise if taps are missed. |
+| `gesture.pinch_distance_mm` | integer (mm) | `3..=30` | `8` | `enhanced_clicks` | Pinch travel: change of the fingers' average distance from their common center. **Lower = more sensitive.** |
 | `spoof` | table | — | empty (= all passthrough) | `enhanced_clicks` | Finger-count spoofing (what the computer sees). TOML-safe: `actions_follow_spoof` first, then sparse subtables. |
 | `spoof.actions_follow_spoof` | bool | `true\|false` | `false` | `enhanced_clicks` | Action-selection source. `false` (recommended): actions use the real count while the wire always reports the virtual count. `true` (advanced): selection uses the virtual count too. |
 | `spoof.slide` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while sliding. Omitted = real. |
@@ -88,11 +94,38 @@ For a silent five-finger window drag, use `slide_5 = "super+left"` under
 `[slide]`, `[spoof.slide]` with `5 = 1`, `[spoof] actions_follow_spoof = false`,
 `click_5 = "none"` under `[click]`, and `force_5 = "none"` under `[force]`.
 
+## Five-finger gestures
+
+```toml
+schema_version = 1
+[gesture]
+tap_5 = "ctrl+w"
+pinch_in_5 = "alt+f4"
+pinch_out_5 = { action = "super+up", stagger_ms = 0 }
+```
+
+The driver recognizes these itself, so they work without compositor or
+libinput support. The action is pressed and released once per gesture, without
+haptic feedback. All fingers must lift before the next gesture.
+
+- **Presses win.** Pressing hard enough for a `click_5` or `force_5` that maps
+  any action cancels the gesture. A press mapped to `none` does not.
+- **Gestures win over `slide_5` and `[spoof]`.** While five fingers may still
+  be a bound gesture, the slide action and spoofed count wait, and the desktop
+  sees five resting fingers. They start once the fingers move about 3 mm in one
+  direction, or after resting past the time limit (`tap_time_ms`, or 1 second
+  if a pinch is bound).
+- **After a pinch**, nothing else happens until all fingers are up.
+- Maps for fewer fingers are not delayed: a `slide_3` can still start briefly
+  while five fingers land one after another.
+- With all three set to `none`, five-finger touches behave as if this table did
+  not exist.
+
 ## Gate semantics (`enhanced_clicks`)
 
 - `false`: device works via init alone — plain kernel/libinput passthrough.
   The proxy still subscribes but short-circuits to passthrough; all `[pointer]` /
-  `[click]` / `[haptics]` / `[force]` / `[slide]` / `[spoof]` tuning is parsed
+  `[click]` / `[haptics]` / `[force]` / `[slide]` / `[gesture]` / `[spoof]` tuning is parsed
   but **not acted on**. `[device]` still acts.
 - `true` (default): proxy grabs the physical node once the pump is ready and
   emits the click/button/key pipeline. Grab failure degrades to passthrough
@@ -155,9 +188,9 @@ Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
   BT fallback logs a DOUBLE-INPUT warning on a multi-device rig, or to pin
   a stable node across renumbering.
 
-## Action values (`click_*`, `force_*`, `slide_*`)
+## Action values (`click_*`, `force_*`, `slide_*`, `[gesture]`)
 
-- `none`: no action, no haptic. `empty`: no keys, but haptic still fires on the button levels (`click_*`, `force_*`); `slide_* = empty` stays silent (prefer `none`).
+- `none`: no action, no haptic. `empty`: no keys, but haptic still fires on the button levels (`click_*`, `force_*`); `slide_* = empty` stays silent (prefer `none`). A gesture set to `empty` is recognized and does nothing.
 - `left | right | middle | back | forward`: mouse buttons.
 - Anything else: `+`-joined key combo (e.g. `ctrl+c`). Case-insensitive;
   every segment must be a known key.
@@ -167,8 +200,8 @@ Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
 
 ## Per-binding timing
 
-All fifteen `click_N`, `force_N`, and `slide_N` settings accept the existing
-string or an inline action object under their owning table. The object requires
+All fifteen `click_N`, `force_N`, and `slide_N` settings and the three
+`[gesture]` actions accept the existing string or an inline action object under their owning table. The object requires
 `action` and optionally accepts `stagger_ms`, an integer in **0..=500
 milliseconds**; unknown fields, wrong types, missing actions and invalid ranges
 fail with the binding named.
@@ -189,7 +222,7 @@ slide_5 = { action = "super+left", stagger_ms = 50 }
 - **Explicit `0`:** no timed wait. Extras are emitted before pointer buttons in
   the same poll. Slides and cut fresh presses retain the SYN between the groups.
 - **Omitted timing:** a string and `{ action = "..." }` are equivalent. Fresh
-  mixed slides and cut-force fresh presses use `combo_stagger_ms` (default 50).
+  mixed slides, gestures and cut-force fresh presses use `combo_stagger_ms` (default 50).
 - **Cut floor:** when cut releases a first-level hold to restart force, its
   independent **5 ms release/repress floor** applies before the extras group.
 - **Single-group actions:** keyboard-only `alt+f4` and pointer-only `left` have
@@ -236,6 +269,12 @@ slide_2 = "none"
 slide_3 = "none"
 slide_4 = "none"
 slide_5 = "none"
+[gesture]
+tap_5 = "none"
+pinch_in_5 = "none"
+pinch_out_5 = "none"
+tap_time_ms = 300
+pinch_distance_mm = 8
 [spoof]
 actions_follow_spoof = false
 ```
@@ -386,6 +425,10 @@ actions_follow_spoof = false
 - **No haptic but buttons work** → `[haptics]` `haptic = 0` = silent (same for
   `force_haptic = Some(0)`), or the action is `none` (use `empty` for
   haptic-without-keys).
+- **Five-finger gesture never fires** → land all fingers together. Tap: lift
+  sooner or raise `[gesture]` `tap_time_ms`. Pinch: lower `pinch_distance_mm`.
+  Both: a mapped `click_5` or `force_5` wins when you press too hard. `log_level
+  = "debug"` logs every recognized gesture.
 - **`invalid [device] polling_rate` / init floor error** → config accepts
   `16..=110` at init, `1..=110` at parse with `> 110` rejected; stay in `16..=110`.
 - **`unknown field` on load** → typo (`deny_unknown_fields` at every level);

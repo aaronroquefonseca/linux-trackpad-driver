@@ -5,8 +5,8 @@
 # active (Apple proprietary today, ChromeOS standard planned). Only Apple
 # Magic Trackpad 2 implemented; others planned.
 # [device] stands alone (independent of enhanced_clicks); [pointer]/[click]/
-# [haptics]/[force]/[slide]/[spoof] require enhanced_clicks=true (unsupported
-# stay saved+inactive). Omitted keys fall back to defaults. Device-specific
+# [haptics]/[force]/[slide]/[gesture]/[spoof] require enhanced_clicks=true
+# (unsupported stay saved+inactive). Omitted keys fall back to defaults. Device-specific
 # pressure values, not portable. Unknown keys error.
 # Apply: sudo systemctl restart linux-trackpad-driver (required for now; live
 # reload planned).
@@ -74,6 +74,17 @@ slide_4 = "none"
 slide_5 = "none"
 # Five-finger drag opt-in:
 # slide_5 = { action = "super+left", stagger_ms = 50 }
+
+# Five-finger gestures: the action is pressed and released once per gesture.
+# "none" = not recognized. Examples: tap_5 = "ctrl+w", pinch_in_5 = "alt+f4".
+[gesture]
+tap_5 = "none"
+pinch_in_5 = "none"
+pinch_out_5 = "none"
+# Longest tap 100..1000 ms, default 300.
+tap_time_ms = 300
+# Pinch travel 3..30 mm, default 8. Lower = more sensitive.
+pinch_distance_mm = 8
 
 # TOML-safe: parent first, then sparse subtables. Omitted = real count,
 # 0 = passthrough, 1..5 = virtual. Wire always virtual; false = real-count

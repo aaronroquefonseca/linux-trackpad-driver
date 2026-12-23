@@ -175,6 +175,10 @@ USB init on /dev/hidrawN accepted (iface ..., polling [99 F2 23])
       The isolated `proxy::tests::touch_slots` regressions cover contact
       continuity through hovering arrivals, reordering, liftoff and spoofing;
       physical testing is still needed to validate the compositor behavior.
+- [ ] With `[gesture]` `tap_5`, `pinch_in_5` and `pinch_out_5` bound, do each
+      ten times and count misses. Then move, rest and swipe with five fingers
+      and tap, scroll and swipe with fewer: no gesture may fire. The limits in
+      `src/gestures.rs` are estimates until this has been done.
 
 ### 2b. `reconnect` on live daemon (udev path)
 
