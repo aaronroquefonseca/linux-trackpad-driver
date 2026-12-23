@@ -10,6 +10,7 @@ pub mod display;
 pub mod doctor;
 pub mod evdev;
 pub mod evdev_generic;
+pub mod gestures;
 pub mod hotplug;
 #[cfg(test)]
 pub mod hw_mock;

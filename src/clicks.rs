@@ -332,6 +332,9 @@ pub struct ClickMachine {
     /// Compared against the real count (not the spoof-aware select count)
     /// so an `[spoof] actions_follow_spoof` remap never re-fires every frame.
     slide_real: Option<u8>,
+    /// Set by the proxy per frame while five fingers may still be a gesture:
+    /// a held slide ends and none starts. Presses are unaffected.
+    pub(crate) slides_paused: bool,
     last_press_at: Option<Instant>,
     last_release_at: Option<Instant>,
     /// Last frame clock that still held any force bit. A bit-less frame
@@ -577,8 +580,10 @@ impl ClickMachine {
                 .iter()
                 .filter(|f| touch_present(f))
                 .all(|f| f.pressure <= release);
-        let slide_wanted =
-            cfg.any_slide_mapped() && idle_no_edge && (self.slide_active.is_some() || slide_entry);
+        let slide_wanted = !self.slides_paused
+            && cfg.any_slide_mapped()
+            && idle_no_edge
+            && (self.slide_active.is_some() || slide_entry);
         let slide_action = if slide_wanted {
             Some(cfg.slide_action(slide_select)?)
         } else {
@@ -691,7 +696,7 @@ impl ClickMachine {
         // continues with no wire flutter). A debounce-swallowed press
         // hands off nothing: the slide holds until the retried press lands.
         let press_fired = (first_action.is_some() || force_action.is_some()) && !press_suppressed;
-        if contacting == 0 || press_fired {
+        if contacting == 0 || press_fired || self.slides_paused {
             self.slide_active = None;
             self.slide_real = None;
         }

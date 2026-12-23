@@ -41,6 +41,14 @@ pub const MIN_SPEED: u32 = 1;
 pub const MAX_SPEED: u32 = 1000;
 const MIN_OUTPUT_RATE_HZ: u32 = 60;
 pub const MAX_OUTPUT_RATE_HZ: u32 = 500;
+/// Bounds for `[gesture] tap_time_ms`: below 100 ms five fingers cannot land
+/// and lift, above 1000 ms resting fingers would count as a tap.
+pub const MIN_TAP_TIME_MS: u16 = 100;
+pub const MAX_TAP_TIME_MS: u16 = 1000;
+/// Bounds for `[gesture] pinch_distance_mm`: below 3 mm fingertip jitter could
+/// fire it, above 30 mm a hand cannot reach it.
+pub const MIN_PINCH_DISTANCE_MM: u16 = 3;
+pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
 
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
@@ -92,6 +100,9 @@ pub struct Config {
     /// Touch-but-not-pressed maps (requires `enhanced_clicks`).
     #[serde(default)]
     pub slide: SlideConfig,
+    /// Five-finger tap and pinch (requires `enhanced_clicks`).
+    #[serde(default)]
+    pub gesture: GestureConfig,
     /// Finger-count spoofing (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub spoof: SpoofConfig,
@@ -197,8 +208,8 @@ pub struct ForceConfig {
     /// (default: release click keys first, then press force keys).
     #[serde(default = "default_transition_mode")]
     pub transition_mode: String,
-    /// Modifier-to-button gap for fresh mixed slide combos and cut force
-    /// fresh-presses, in milliseconds (`0..=500`, default 50). Extras go
+    /// Modifier-to-button gap for fresh mixed slide and gesture combos and
+    /// cut force fresh-presses, in milliseconds (`0..=500`, default 50). Extras go
     /// down + SYN first; pointer buttons follow on the monotonic pump
     /// clock, including idle polls. `0` emits both groups in the same poll.
     /// Cut force presses additionally keep their 5 ms release floor.
@@ -246,6 +257,38 @@ fn auto_or_hz<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<u32>,
         ))),
     }
 }
+
+/// Five-finger gestures. Requires `enhanced_clicks` to act.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct GestureConfig {
+    /// Actions pressed and released once per gesture. Defaults all `none`
+    /// (= not recognized). Each also accepts
+    /// `{ action = "...", stagger_ms = 0..=500 }`.
+    /// See [`crate::gestures`] for recognition.
+    pub tap_5: ActionBinding,
+    pub pinch_in_5: ActionBinding,
+    pub pinch_out_5: ActionBinding,
+    /// Longest tap in milliseconds, from the fifth finger landing to the
+    /// last one lifting. `100..=1000`. Default 300.
+    pub tap_time_ms: u16,
+    /// Pinch travel in millimeters: change of the fingers' average distance
+    /// from their common center. `3..=30`. Default 4.
+    pub pinch_distance_mm: u16,
+}
+
+/// A gesture that can be bound in `[gesture]`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    Tap,
+    PinchIn,
+    PinchOut,
+}
+
+impl Gesture {
+    pub const ALL: [Self; 3] = [Self::Tap, Self::PinchIn, Self::PinchOut];
+}
+
 fn default_log_level() -> String {
     "info".to_string()
 }
@@ -362,6 +405,18 @@ impl Default for SlideConfig {
     }
 }
 
+impl Default for GestureConfig {
+    fn default() -> Self {
+        Self {
+            tap_5: default_action_none(),
+            pinch_in_5: default_action_none(),
+            pinch_out_5: default_action_none(),
+            tap_time_ms: 300,
+            pinch_distance_mm: 4,
+        }
+    }
+}
+
 /// Sparse finger-count spoof table: TOML integer keys (`2 = 3`) arrive
 /// as strings, so this parses them to `u8`. Unknown key shapes fail
 /// here; out-of-range keys/values fail in [`Config::validate`].
@@ -421,6 +476,7 @@ impl Default for Config {
             haptics: HapticsConfig::default(),
             force: ForceConfig::default(),
             slide: SlideConfig::default(),
+            gesture: GestureConfig::default(),
             spoof: SpoofConfig::default(),
         }
     }
@@ -498,6 +554,12 @@ impl ActionBinding {
         let mut action = parse_click_action(&self.action)?;
         action.stagger_ms = self.stagger_ms;
         Ok(action)
+    }
+
+    /// Anything but `none`, without parsing: an invalid value still reaches
+    /// the parse path and errors instead of being silently skipped.
+    fn is_mapped(&self) -> bool {
+        !self.action.trim().eq_ignore_ascii_case("none")
     }
 }
 
@@ -697,10 +759,27 @@ impl Config {
             ("[slide] slide_3", &self.slide.slide_3),
             ("[slide] slide_4", &self.slide.slide_4),
             ("[slide] slide_5", &self.slide.slide_5),
+            ("[gesture] tap_5", &self.gesture.tap_5),
+            ("[gesture] pinch_in_5", &self.gesture.pinch_in_5),
+            ("[gesture] pinch_out_5", &self.gesture.pinch_out_5),
         ] {
             value
                 .parse()
                 .map_err(|e| anyhow::anyhow!("invalid {key}: {e}"))?;
+        }
+        if !(MIN_TAP_TIME_MS..=MAX_TAP_TIME_MS).contains(&self.gesture.tap_time_ms) {
+            anyhow::bail!(
+                "invalid [gesture] tap_time_ms {} (want {MIN_TAP_TIME_MS}..={MAX_TAP_TIME_MS})",
+                self.gesture.tap_time_ms
+            );
+        }
+        if !(MIN_PINCH_DISTANCE_MM..=MAX_PINCH_DISTANCE_MM)
+            .contains(&self.gesture.pinch_distance_mm)
+        {
+            anyhow::bail!(
+                "invalid [gesture] pinch_distance_mm {} (want {MIN_PINCH_DISTANCE_MM}..={MAX_PINCH_DISTANCE_MM})",
+                self.gesture.pinch_distance_mm
+            );
         }
         for (table, map) in [
             ("[spoof.slide]", &self.spoof.slide),
@@ -789,7 +868,7 @@ impl Config {
             &self.slide.slide_5,
         ]
         .iter()
-        .any(|s| !s.action.trim().eq_ignore_ascii_case("none"))
+        .any(|s| s.is_mapped())
     }
 
     /// Slide-level action for finger count `n` (`1..=5`).
@@ -804,6 +883,26 @@ impl Config {
         };
         raw.parse()
             .map_err(|e| anyhow::anyhow!("invalid [slide] slide_{n}: {e}"))
+    }
+
+    fn gesture_binding(&self, gesture: Gesture) -> &ActionBinding {
+        match gesture {
+            Gesture::Tap => &self.gesture.tap_5,
+            Gesture::PinchIn => &self.gesture.pinch_in_5,
+            Gesture::PinchOut => &self.gesture.pinch_out_5,
+        }
+    }
+
+    /// True when `gesture` maps an action (anything but `none`).
+    pub fn gesture_bound(&self, gesture: Gesture) -> bool {
+        self.gesture_binding(gesture).is_mapped()
+    }
+
+    /// Action for `gesture`.
+    pub fn gesture_action(&self, gesture: Gesture) -> Result<ClickAction> {
+        self.gesture_binding(gesture)
+            .parse()
+            .map_err(|e| anyhow::anyhow!("invalid [gesture] {gesture:?} action: {e}"))
     }
 
     /// Raw spoof cell for (`status`, real count `n`): `0` = passthrough
@@ -1281,6 +1380,37 @@ mod tests {
             .to_string();
             assert!(error.contains("\"auto\" or a whole number"), "{error}");
         }
+    }
+
+    #[test]
+    fn gestures_are_off_by_default_and_validated() {
+        let c = Config::default();
+        assert!(Gesture::ALL.iter().all(|&g| !c.gesture_bound(g)));
+        let c: Config = toml::from_str(
+            "schema_version = 1\n[gesture]\ntap_5 = \"ctrl+w\"\npinch_in_5 = { action = \"super+left\", stagger_ms = 0 }",
+        )
+        .unwrap();
+        c.validate().unwrap();
+        assert!(c.gesture_bound(Gesture::Tap) && c.gesture_bound(Gesture::PinchIn));
+        assert!(!c.gesture_bound(Gesture::PinchOut));
+        assert_eq!(
+            c.gesture_action(Gesture::PinchIn).unwrap().stagger_ms,
+            Some(0)
+        );
+        for (key, value) in [
+            ("tap_5", "\"bogus\""),
+            ("pinch_in_5", "{ action = \"left\", stagger_ms = 501 }"),
+            ("pinch_out_5", "\"\""),
+            ("tap_time_ms", "99"),
+            ("tap_time_ms", "1001"),
+            ("pinch_distance_mm", "2"),
+            ("pinch_distance_mm", "31"),
+        ] {
+            let bad: Config = toml::from_str(&toml_in("gesture", key, value)).unwrap();
+            let err = bad.validate().unwrap_err().to_string();
+            assert!(err.contains(&format!("[gesture] {key}")), "{key}: {err}");
+        }
+        assert!(toml::from_str::<Config>(&toml_in("gesture", "tap_4", "\"left\"")).is_err());
     }
 
     #[test]
