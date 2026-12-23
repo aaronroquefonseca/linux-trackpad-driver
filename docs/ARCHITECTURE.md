@@ -49,7 +49,9 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   (L0/L1a): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
-## Built-in touchpads (`[touchpad]`)
+## Non-Apple touchpads (`[touchpad]`)
+
+MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
 
 - `TouchpadSession` (`src/touchpad.rs`) runs next to the Apple session with its
   own proxy, pump thread and virtual nodes. The daemon loop calls its `tick`;

@@ -1,4 +1,4 @@
-//! Opt-in session for a laptop's own, touchpad (`[touchpad]`).
+//! Opt-in session for a laptop's own touchpad (`[touchpad]`).
 //!
 //! It is separate from the Apple session: its own proxy, pump thread and
 //! virtual devices, so both can run at once and neither changes the other.
