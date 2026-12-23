@@ -106,6 +106,26 @@ pub struct Config {
     /// Finger-count spoofing (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub spoof: SpoofConfig,
+    /// Non-Apple built-in touchpad (requires `enhanced_clicks` to act).
+    #[serde(default)]
+    pub touchpad: TouchpadConfig,
+}
+
+/// Opt-in for a laptop's own, non-Apple touchpad. The Apple trackpad does not
+/// need it and is not affected by it.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct TouchpadConfig {
+    /// `""` = off (default), `"auto"` = the only supported touchpad, else its
+    /// exact name as `ltd doctor` prints it.
+    pub device: String,
+    /// Pressure that counts as a click, in the pad's own units. `0` = off
+    /// (default): the pad's physical click is used. No portable value exists.
+    pub press_pressure: u32,
+    /// Pressure at or below which a click ends. Needed with `press_pressure`.
+    pub release_pressure: u32,
+    /// Pressure of the force level. `0` = off (default).
+    pub force_pressure: u32,
 }
 
 /// USB device tuning. Independent of `enhanced_clicks`.
@@ -478,6 +498,7 @@ impl Default for Config {
             slide: SlideConfig::default(),
             gesture: GestureConfig::default(),
             spoof: SpoofConfig::default(),
+            touchpad: TouchpadConfig::default(),
         }
     }
 }
@@ -822,6 +843,27 @@ impl Config {
                 );
             }
         }
+        let TouchpadConfig {
+            press_pressure: press,
+            release_pressure: release,
+            force_pressure: force,
+            ..
+        } = self.touchpad;
+        if press == 0 {
+            anyhow::ensure!(
+                release == 0 && force == 0,
+                "invalid [touchpad]: release_pressure and force_pressure need press_pressure"
+            );
+        } else {
+            anyhow::ensure!(
+                (1..press).contains(&release),
+                "invalid [touchpad] release_pressure {release} (want 1..{press}, below press_pressure)"
+            );
+            anyhow::ensure!(
+                force == 0 || force > press,
+                "invalid [touchpad] force_pressure {force} (want 0 = off, or above press_pressure {press})"
+            );
+        }
         Ok(())
     }
 
@@ -1131,6 +1173,34 @@ mod tests {
 
     fn toml_in(section: &str, key: &str, value: &str) -> String {
         format!("schema_version = 1\n[{section}]\n{key} = {value}\n")
+    }
+
+    #[test]
+    fn touchpad_is_off_by_default_and_its_pressures_are_ordered() {
+        assert_eq!(Config::default().touchpad.device, "");
+        let check = |table: &str| {
+            toml::from_str::<Config>(&format!("schema_version = 1\n[touchpad]\n{table}"))
+                .map_err(anyhow::Error::from)
+                .and_then(|cfg| cfg.validate())
+        };
+        for valid in [
+            "device = \"auto\"",
+            "press_pressure = 60\nrelease_pressure = 40",
+            "press_pressure = 600\nrelease_pressure = 1\nforce_pressure = 601",
+        ] {
+            check(valid).expect(valid);
+        }
+        for invalid in [
+            "press_pressure = 60",
+            "press_pressure = 60\nrelease_pressure = 60",
+            "press_pressure = 60\nrelease_pressure = 40\nforce_pressure = 60",
+            "release_pressure = 40",
+            "force_pressure = 90",
+            "press_pressure = -1",
+            "sensitivity = 30",
+        ] {
+            assert!(check(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]

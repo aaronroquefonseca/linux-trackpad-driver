@@ -77,10 +77,19 @@ pub(super) struct MotionResampler {
     presented: Instant,
     motion_until: Instant,
     emitted: Positions,
+    /// The source sends nothing while no finger moves (evdev), so a gap is a
+    /// rest and not a late report.
+    silent_at_rest: bool,
 }
 
 impl MotionResampler {
-    pub(super) fn new(primary: usize, rate_hz: u32, at: Instant, positions: Positions) -> Self {
+    pub(super) fn new(
+        primary: usize,
+        rate_hz: u32,
+        at: Instant,
+        positions: Positions,
+        silent_at_rest: bool,
+    ) -> Self {
         let period = Duration::from_nanos(1_000_000_000 / u64::from(rate_hz));
         Self {
             primary,
@@ -92,15 +101,27 @@ impl MotionResampler {
             presented: at,
             motion_until: at,
             emitted: positions,
+            silent_at_rest,
         }
     }
 
     /// Returns false when the caller should emit directly and start a new run.
     pub(super) fn observe(&mut self, at: Instant, positions: Positions) -> bool {
         let last = *self.samples.back().expect("motion has an anchor");
-        let interval = at.saturating_duration_since(last.at);
-        if interval.is_zero() || interval > MAX_SAMPLE_GAP || self.samples.len() == MAX_SAMPLES {
+        let mut interval = at.saturating_duration_since(last.at);
+        if interval.is_zero() || interval > MAX_SAMPLE_GAP || self.samples.len() >= MAX_SAMPLES - 1
+        {
             return false;
+        }
+        let usual = self.usual_interval();
+        if let Some(usual) = usual.filter(|&usual| self.silent_at_rest && interval > usual * 2) {
+            // Still until one report ago, or the rest would become slow
+            // motion and its length a delay.
+            self.samples.push_back(Sample {
+                at: at - usual,
+                positions: last.positions,
+            });
+            interval = usual;
         }
         if interval >= MIN_CADENCE_INTERVAL {
             if self.intervals.len() == CADENCE_WINDOW {
@@ -121,6 +142,12 @@ impl MotionResampler {
         let cutoff = at.checked_sub(MAX_SAMPLE_GAP).unwrap_or(self.presented);
         self.prune(self.presented.max(cutoff));
         true
+    }
+
+    fn usual_interval(&self) -> Option<Duration> {
+        let mut intervals: Vec<Duration> = self.intervals.iter().copied().collect();
+        intervals.sort_unstable();
+        intervals.get(intervals.len() / 2).copied()
     }
 
     pub(super) fn deadline(&self) -> Option<Instant> {
@@ -243,7 +270,7 @@ mod tests {
     fn late_wake_skips_ticks_and_drains_to_the_measured_endpoint() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0), false);
         assert!(motion.observe(at(10), slot0(100, -100)));
         assert_eq!(motion.advance(at(13)), [(0, (20, -20))]);
         assert_eq!(motion.deadline(), Some(at(16)));
@@ -263,7 +290,7 @@ mod tests {
     fn delay_growth_cannot_move_presentation_backward() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0), false);
         motion.observe(at(8), slot0(80, 0));
         motion.observe(at(16), slot0(160, 0));
         assert_eq!(motion.advance(at(20)), [(0, (120, 0))]);
@@ -329,7 +356,7 @@ mod tests {
         // Constant speed at 100 Hz with one 30 ms gap.
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0), false);
         let mut shown = 0;
         for ms in 1..=400 {
             if ms % 10 == 0 && ms != 100 && ms != 110 {
@@ -345,10 +372,38 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_rest_is_not_a_late_report() {
+        // 100 Hz motion, silence from 100 to 160 ms, then motion again.
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let run = |silent_at_rest| {
+            let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0), silent_at_rest);
+            let mut shown = 0;
+            let mut worst = 0;
+            for ms in 1u64..=300 {
+                let x = ms.min(100).max(ms.saturating_sub(60)) as i32 * 100;
+                if ms % 10 == 0 && !(110..=160).contains(&ms) {
+                    assert!(motion.observe(at(ms), slot0(x, 0)));
+                }
+                for (_, (x, _)) in motion.advance(at(ms)) {
+                    shown = x;
+                }
+                if ms > 180 {
+                    worst = worst.max(x - shown);
+                }
+            }
+            worst
+        };
+        // Units are 100 per ms of motion: one report, one tick and rounding.
+        assert!(run(true) <= 1500, "{}", run(true));
+        assert!(run(false) > 3000, "{}", run(false));
+    }
+
+    #[test]
     fn a_rest_clears_the_delay_of_a_late_report() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0));
+        let mut motion = MotionResampler::new(0, 250, start, slot0(0, 0), false);
         // Move with one 60 ms gap, rest from 100 ms, move again after 300 ms.
         let x = |ms: u64| ms.min(100).max(ms.saturating_sub(200)) as i32;
         let mut restarted = None;

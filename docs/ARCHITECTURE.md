@@ -2,7 +2,8 @@
 
 Single crate: binary `ltd` (`src/main.rs` + modules `apple_parse`, `cli`,
 `clicks`, `config`, `daemon`, `discovery`, `evdev`, `evdev_generic`,
-`gestures`, `hw_mock`, `init`, `lock`, `proxy`, `pump`, `resume`, `test_env`).
+`gestures`, `hw_mock`, `init`, `lock`, `proxy`, `pump`, `resume`, `test_env`,
+`touchpad`).
 
 ## Layering
 
@@ -44,7 +45,46 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   contact is handed over in place; an unchanged count of two or more
   starts and ends contacts as before. A real finger landing or lifting
   under an unchanged spoof does not move the emitted pattern.
-- `EvdevGeneric` (`src/evdev_generic.rs`) is an L0/L1a stub; full decode is future work.
+- `EvdevPad` (`src/evdev_generic.rs`) is the source for non-Apple touchpads
+  (L0/L1a): Type B slots, `SYN_DROPPED` recovery from the device state, hover
+  and palm contacts, and the pad's buttons in `clicks`.
+
+## Non-Apple touchpads (`[touchpad]`)
+
+- `TouchpadSession` (`src/touchpad.rs`) runs next to the Apple session with its
+  own proxy, pump thread and virtual nodes. The daemon loop calls its `tick`;
+  with `[touchpad] device` empty that does nothing. The Apple path, its hotplug
+  handling and its virtual nodes do not change.
+- Selection reads sysfs only. Built-in buses only: for USB pads libinput takes
+  "internal or external" from udev data that a virtual device cannot carry, and
+  a wrong guess would disable an external pad when the lid closes.
+- The grabbed open file is also the one that is read, because the kernel
+  delivers a grabbed node's events only to it.
+- The pad is taken over only while no finger or button is down, checked before
+  and after the grab, so the desktop never keeps half a touch. State from
+  before is discarded and read from the device.
+- The virtual pointer repeats the pad's name, IDs, axis ranges, resolution and
+  properties, and passes on its pressure, size and palm values unchanged.
+  libinput and the desktop then apply the same internal/external handling,
+  disable-while-typing, quirks and per-device settings. It is not tagged
+  external like the Apple node. With pressure clicks on it drops the buttonpad
+  property and adds right and middle buttons, since the driver picks the button.
+- Motion smoothing and five-finger gestures are the proxy's own, with the pad's
+  resolution for distances. An evdev pad sends nothing while no finger moves,
+  so `MotionResampler` treats a gap as a rest, not as a late report.
+- Pressure is compared in the pad's units with the user's thresholds and handed
+  to the click machine as one of five levels (`Thresholds::code`), so no Apple
+  threshold applies and any range fits.
+- Recovery: an I/O error tears the session down (grab first) and the pad is
+  looked for again every 2 s, which also covers suspend and driver reloads. A
+  dead or hanging pump makes `tick` release the grab directly and stop the
+  daemon. A crash or kill closes the file, which releases the grab.
+- Pads with haptics keep driving those themselves. A host-haptic backend (L2s)
+  would add its own haptic sender.
+- libinput takes any button of a clickpad for a press of the pad, so buttons
+  from actions come from the extras node, which is then a mouse too (bus
+  virtual, so it does not count as an external one). The virtual pad sends only
+  the pad's own press.
 
 ## Click state machine (spec)
 
@@ -107,11 +147,13 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 ## Config schema (v1 sectioned)
 
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
-L1 pressure no host buzz (+`click`/`force`/`slide`); L2 pressure+host buzz all
-active (Apple proprietary today, ChromeOS standard planned). Only Apple Magic
-Trackpad 2 implemented; others planned. `[device]` independent of
+L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
+active (Apple proprietary today, ChromeOS standard planned). Apple Magic
+Trackpad 2 implemented, plus built-in L0/L1 touchpads through `[touchpad]`.
+`[device]` independent of
 `enhanced_clicks`; `[pointer]`/`[click]`/`[haptics]`/`[force]`/`[slide]`/
-`[gesture]`/`[spoof]` require `enhanced_clicks=true` (unsupported stay saved+inactive).
+`[gesture]`/`[spoof]`/`[touchpad]` require `enhanced_clicks=true` (unsupported stay
+saved+inactive).
 Omitted keys fall back to defaults; device-specific pressure values, not
 portable. Unknown keys error. Apply: `sudo systemctl restart
 linux-trackpad-driver` (required for now; live reload planned).
@@ -154,6 +196,11 @@ pinch_distance_mm = 4     # 3..30
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,
 # 0 = passthrough, 1..5 = virtual; wire always virtual
+[touchpad]                # non-Apple built-in touchpad, off by default
+device = ""               # "auto" or the name from `ltd doctor`
+press_pressure = 0        # pad's own units; 0 = physical click only
+release_pressure = 0
+force_pressure = 0
 ```
 
 Strict v1: `schema_version = 1` required, `deny_unknown_fields` everywhere

@@ -123,7 +123,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::{FingerContact, TouchFrame, TouchSource};
-use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome};
+use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry};
 use crate::config::{ClickAction, Config, Gesture};
 use crate::gestures::GestureTracker;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
@@ -234,6 +234,11 @@ pub trait UinputSink: Send {
     /// never-created node. [`DualSink`] overrides this to destroy BOTH
     /// nodes so teardown never leaks the sibling.
     fn destroy(&self) {}
+    /// The node for a clickpad's own press, when `BTN_LEFT` from actions goes
+    /// to another one.
+    fn clickpad_button(&self) -> Option<&dyn UinputSink> {
+        None
+    }
 }
 
 /// Map a config key/button token (lowercased) to `(ev_type, code)`.
@@ -280,6 +285,10 @@ const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5)
 /// release debounce holds this long.
 const GESTURE_HOLD: std::time::Duration =
     std::time::Duration::from_millis(clicks::RELEASE_DEBOUNCE_MS);
+
+/// `hid-multitouch` lifts contacts that a pad stopped reporting this long ago.
+/// Many pads leave out the report of the last fingers lifting.
+const KERNEL_LIFT_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// What one pump step did. Distinguishes hidraw traffic from idle so the
 /// pump can wait on input readiness instead of polling continuously:
@@ -371,6 +380,13 @@ pub struct ClickProxy<G, U, H, S> {
     /// keys live in `held_*`; pending keys carry separate ownership so cancellation
     /// cannot release a never-pressed button or revive an old action.
     pending_buttons: Option<PendingButtons>,
+    /// Coordinate space of a non-Apple pad. `None` = Apple.
+    native_pad: Option<PadGeometry>,
+    kernel_lifts_late: bool,
+    /// When the last report was handled.
+    last_report: Option<std::time::Instant>,
+    /// Right/middle bits of a non-Apple pad's own buttons on the wire.
+    native_buttons: u8,
     gestures: GestureTracker,
     /// Gesture action on its way down and up again. The click machine sees no
     /// contacts meanwhile, so its keys never overlap another level's.
@@ -458,6 +474,10 @@ where
             force_haptic: false,
             pending_force: None,
             pending_buttons: None,
+            native_pad: None,
+            kernel_lifts_late: false,
+            last_report: None,
+            native_buttons: 0,
             gestures: GestureTracker::default(),
             gesture_press: None,
         }
@@ -466,6 +486,19 @@ where
     /// Share the display rate the daemon loop keeps up to date.
     pub fn set_display(&mut self, display: std::sync::Arc<crate::display::DisplayRate>) {
         self.display = display;
+    }
+
+    /// Serve a non-Apple pad: use its coordinate space and pass on the
+    /// buttons its source reports, also while fingers rest on it.
+    /// `kernel_lifts_late`: see [`KERNEL_LIFT_DELAY`].
+    pub fn with_native_pad(mut self, geometry: PadGeometry, kernel_lifts_late: bool) -> Self {
+        self.native_pad = Some(geometry);
+        self.kernel_lifts_late = kernel_lifts_late;
+        self
+    }
+
+    fn geometry(&self) -> PadGeometry {
+        self.native_pad.unwrap_or(PadGeometry::APPLE)
     }
 
     pub fn is_attached(&self) -> bool {
@@ -708,6 +741,7 @@ where
             log::info!("proxy: tearing down session ({reason})");
             let wire = self
                 .emit_gesture_keys(&gesture_keys, 0)
+                .and_then(|()| self.emit_native_buttons(0))
                 .and_then(|()| self.release_held(false))
                 .and_then(|()| self.release_contacts())
                 .and_then(|()| self.uinput.sync());
@@ -736,6 +770,7 @@ where
         self.haptic.retire_session();
         self.pending_force = None;
         self.pending_buttons = None;
+        self.native_buttons = 0;
         self.last_pos.clear();
         self.motion = None;
         // The next connection may report at another rate.
@@ -885,12 +920,30 @@ where
             }
         };
         self.advance_gesture_press(now)?;
-        let gesture = self.gestures.update(&frame.fingers, cfg, now);
+        // Or a quick tap would count as `KERNEL_LIFT_DELAY` longer than it was.
+        let silence = self
+            .last_report
+            .replace(now)
+            .map_or(std::time::Duration::ZERO, |last| now - last);
+        let late_lift = self.kernel_lifts_late
+            && frame.fingers.is_empty()
+            // The timer starts a little before the driver reads the report.
+            && silence >= KERNEL_LIFT_DELAY * 9 / 10;
+        let touched_at = if late_lift {
+            now - KERNEL_LIFT_DELAY.min(silence)
+        } else {
+            now
+        };
+        let gesture = self
+            .gestures
+            .update(&frame.fingers, &self.geometry(), cfg, touched_at);
         if gesture.is_some() {
             // At most a press mapped to `none` is latched; it holds no keys.
             self.machine.cancel_pending_press_at(now);
         }
-        self.machine.slides_paused = self.gestures.is_candidate();
+        // Without pressure, the pad's own button is what ends a slide.
+        self.machine.slides_paused = self.gestures.is_candidate()
+            || (self.native_pad.is_some() && ClickMachine::physical_button(frame.clicks));
         let clickable: &[FingerContact] =
             if self.gestures.owns_touch() || self.gesture_press.is_some() {
                 &[]
@@ -912,18 +965,26 @@ where
             .into_iter()
             .flatten()
             .any(|press| !press.is_none())
+            || (self.native_pad.is_some() && frame.clicks != 0)
         {
             self.gestures.cancel();
         }
+        let pad_pressed = ClickMachine::physical_button(frame.clicks);
+        // Whether the pad itself holds the `BTN_LEFT` that actions use.
+        let phys_down = pad_pressed && self.uinput.clickpad_button().is_none();
         self.physical_left_down =
-            frame.fingers.is_empty() && ClickMachine::physical_button(frame.clicks);
+            (self.native_pad.is_some() || frame.fingers.is_empty()) && phys_down;
         // Haptic pressure byte = the press threshold (old-service parity:
         // `pressure=sensitivity`, `intensity=haptic`; never the strength
         // echoed as pressure).
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
-        self.emit_touch_frame(&frame, cfg, now)?;
+        let new_click = !was_first && self.machine.active().is_some();
+        self.emit_touch_frame(&frame, cfg, now, new_click)?;
+        if self.native_pad.is_some() {
+            self.emit_native_buttons(frame.clicks)?;
+        }
         // A slide handed to a press can still be inside that press's
         // release debounce on clean liftoff. Cancel staged work outright:
         // idle polls must never turn that stale latch into a late down.
@@ -933,7 +994,7 @@ where
             && !frame.fingers.iter().any(clicks::touch_present)
         {
             self.machine.cancel_pending_press_at(now);
-            self.release_held(ClickMachine::physical_button(frame.clicks))?;
+            self.release_held(phys_down)?;
         }
         // Slide re-select: a count change onto a different action ends the
         // old session (keys up, never a pulse — slide is silent) before
@@ -947,7 +1008,7 @@ where
                 .is_some_and(|old| old.action.kind.is_same_action(&ev.action.kind));
             if !merged {
                 if was_slide.is_some() {
-                    self.release_slide_held(ClickMachine::physical_button(frame.clicks))?;
+                    self.release_slide_held(phys_down)?;
                 }
                 self.press_slide(ev, cfg, now)?;
             }
@@ -959,11 +1020,7 @@ where
         // only — slide never pulsed, so the firing press always emits
         // its own down-pulse).
         let absorbed = if edges.first.is_some() || edges.force.is_some() {
-            self.handoff_slide(
-                &edges,
-                was_slide.clone(),
-                ClickMachine::physical_button(frame.clicks),
-            )?
+            self.handoff_slide(&edges, was_slide.clone(), phys_down)?
         } else {
             None
         };
@@ -1047,15 +1104,9 @@ where
         }
         // A held slide that vanished without a handoff releases its keys.
         let slide_gone = was_slide.is_some() && self.machine.slide_active().is_none();
-        if !self.finish_pressure_releases(
-            was_first,
-            was_force,
-            ClickMachine::physical_button(frame.clicks),
-            cfg,
-            now,
-        )? && slide_gone
+        if !self.finish_pressure_releases(was_first, was_force, phys_down, cfg, now)? && slide_gone
         {
-            self.release_slide_held(ClickMachine::physical_button(frame.clicks))?;
+            self.release_slide_held(phys_down)?;
         }
         // Releases and replacements above must cancel before any deadline
         // is serviced, including a liftoff arriving exactly at the deadline.
@@ -1233,6 +1284,26 @@ where
             self.uinput.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
             self.btn_left_down = down;
         }
+        Ok(())
+    }
+
+    /// Right and middle buttons of a non-Apple pad, and the press of a
+    /// clickpad with a node of its own, on change only. A code a pressure
+    /// action holds is left to that action.
+    fn emit_native_buttons(&mut self, buttons: u8) -> Result<()> {
+        use crate::evdev_generic::{BUTTON_LEFT, BUTTON_MIDDLE, BUTTON_RIGHT};
+        for (bit, code) in [(BUTTON_RIGHT, BTN_RIGHT), (BUTTON_MIDDLE, BTN_MIDDLE)] {
+            if (self.native_buttons ^ buttons) & bit != 0 && !self.is_down((EV_KEY, code)) {
+                self.uinput
+                    .emit(EV_KEY, code, i32::from(buttons & bit != 0))?;
+            }
+        }
+        if let Some(pad) = self.uinput.clickpad_button() {
+            if (self.native_buttons ^ buttons) & BUTTON_LEFT != 0 {
+                pad.emit(EV_KEY, BTN_LEFT, i32::from(buttons & BUTTON_LEFT != 0))?;
+            }
+        }
+        self.native_buttons = buttons;
         Ok(())
     }
 
@@ -1816,6 +1887,7 @@ where
         frame: &TouchFrame,
         cfg: &Config,
         now: std::time::Instant,
+        new_click: bool,
     ) -> Result<()> {
         use std::borrow::Cow;
         use std::collections::HashSet;
@@ -1826,17 +1898,24 @@ where
             .count();
         let status = if self.machine.force_active().is_some() {
             "force"
-        } else if self.machine.active().is_some() {
+        } else if self.machine.active().is_some()
+            || (self.native_pad.is_some() && ClickMachine::physical_button(frame.clicks))
+        {
             "click"
         } else {
             "slide"
         };
+        let geometry = self.geometry();
         // A possible gesture shows its real contacts at rest: only their raw
         // anchors advance, so motion resumes without a jump if it was none.
         let quiet = self.gestures.is_quiet();
         let speed = if quiet { 0 } else { cfg.pointer.speed };
         let mapped = if quiet {
             real_touching.min(255) as u8
+        } else if new_click && real_touching < 4 && self.uinput.clickpad_button().is_some() {
+            // libinput does not see this press of the pad, so a quick one would
+            // also be a tap. A fourth finger rules that out until all lift.
+            4
         } else {
             cfg.spoofed_count(status, real_touching.min(255) as u8)
         };
@@ -1846,7 +1925,7 @@ where
         let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
         let fingers: Cow<'_, [FingerContact]> = match spoof {
             None => Cow::Borrowed(&frame.fingers),
-            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped)),
+            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &geometry)),
         };
         let real_mask = frame
             .fingers
@@ -1994,6 +2073,12 @@ where
                 self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, sx)?;
                 self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, sy)?;
             }
+            if let Some(axes) = self.source.native_axes(f.id) {
+                for (code, value) in axes {
+                    self.uinput.emit(EV_ABS, code, value)?;
+                }
+                continue;
+            }
             self.uinput
                 .emit(EV_ABS, ABS_MT_PRESSURE, TOUCH_PRESSURE_NORM)?;
             self.uinput
@@ -2019,6 +2104,7 @@ where
                     hz,
                     now,
                     self.slot_positions(&touching),
+                    self.native_pad.is_some(),
                 )),
                 _ => None,
             };
@@ -2047,7 +2133,10 @@ where
         self.uinput.emit(
             EV_KEY,
             BTN_TOUCH,
-            i32::from(any_touch || ClickMachine::physical_button(frame.clicks)),
+            i32::from(
+                any_touch
+                    || (self.native_pad.is_none() && ClickMachine::physical_button(frame.clicks)),
+            ),
         )?;
         self.emit_tool_bits(present_count)?;
         self.emit_motion_tick(now)?;
@@ -2197,6 +2286,7 @@ where
     /// an edge. Only on a touch-count change, where consumers reset motion
     /// history, so the step to the new pattern is not read as motion.
     fn regroup(&mut self, fingers: &[FingerContact]) {
+        let PadGeometry { x, y } = self.geometry();
         let touching: Vec<&FingerContact> = fingers
             .iter()
             .filter(|f| clicks::touch_present(f))
@@ -2220,19 +2310,19 @@ where
         };
         let shift_x = inward(
             &mut touching.iter().map(|f| i64::from(f.x) + offset.0),
-            POSITION_MIN_X,
-            POSITION_MAX_X,
+            x.min,
+            x.max,
         );
         let shift_y = inward(
             &mut touching.iter().map(|f| i64::from(f.y) + offset.1),
-            POSITION_MIN_Y,
-            POSITION_MAX_Y,
+            y.min,
+            y.max,
         );
         for f in touching {
-            let ex = (i64::from(f.x) + offset.0 + shift_x)
-                .clamp(i64::from(POSITION_MIN_X), i64::from(POSITION_MAX_X));
-            let ey = (i64::from(f.y) + offset.1 + shift_y)
-                .clamp(i64::from(POSITION_MIN_Y), i64::from(POSITION_MAX_Y));
+            let ex =
+                (i64::from(f.x) + offset.0 + shift_x).clamp(i64::from(x.min), i64::from(x.max));
+            let ey =
+                (i64::from(f.y) + offset.1 + shift_y).clamp(i64::from(y.min), i64::from(y.max));
             self.last_pos.insert(
                 f.id,
                 PointerAnchor {
@@ -2248,13 +2338,14 @@ where
     /// with fractional-remainder carry. `speed` comes from the per-frame
     /// `&Config` (single source), never a frozen snapshot.
     fn scaled_pos(&mut self, id: u8, x: i32, y: i32, speed: u32) -> (i32, i32) {
+        let pad = self.geometry();
         match self.last_pos.entry(id) {
             Entry::Vacant(vacant) => {
                 // Clamp the first EMITTED report to the advertised bounds so
                 // a stationary out-of-range contact cannot step on its second
                 // frame; raw stays unclamped as the delta origin.
-                let ex = x.clamp(POSITION_MIN_X, POSITION_MAX_X);
-                let ey = y.clamp(POSITION_MIN_Y, POSITION_MAX_Y);
+                let ex = x.clamp(pad.x.min, pad.x.max);
+                let ey = y.clamp(pad.y.min, pad.y.max);
                 vacant.insert(PointerAnchor {
                     raw: (x, y),
                     emitted: (ex, ey),
@@ -2277,10 +2368,10 @@ where
                 anchor.rem = (num_x % 100, num_y % 100);
                 anchor.raw = (x, y);
                 let nx = (i64::from(anchor.emitted.0) + step_x)
-                    .clamp(i64::from(POSITION_MIN_X), i64::from(POSITION_MAX_X))
+                    .clamp(i64::from(pad.x.min), i64::from(pad.x.max))
                     as i32;
                 let ny = (i64::from(anchor.emitted.1) + step_y)
-                    .clamp(i64::from(POSITION_MIN_Y), i64::from(POSITION_MAX_Y))
+                    .clamp(i64::from(pad.y.min), i64::from(pad.y.max))
                     as i32;
                 anchor.emitted = (nx, ny);
                 (nx, ny)

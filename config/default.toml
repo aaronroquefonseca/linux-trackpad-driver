@@ -1,9 +1,9 @@
 # Default configuration for linux-trackpad-driver (v1 sectioned schema).
 #
 # Device tiers: L0 basic no-pressure (pointer speed + finger-count remapping);
-# L1 pressure no host buzz (+click/force/slide); L2 pressure+host buzz all
-# active (Apple proprietary today, ChromeOS standard planned). Only Apple
-# Magic Trackpad 2 implemented; others planned.
+# L1 pressure no host buzz (+click/force); L2 pressure+host buzz all
+# active (Apple proprietary today, ChromeOS standard planned). Implemented:
+# Apple Magic Trackpad 2, and built-in L0/L1 touchpads through [touchpad].
 # [device] stands alone (independent of enhanced_clicks); [pointer]/[click]/
 # [haptics]/[force]/[slide]/[gesture]/[spoof] require enhanced_clicks=true
 # (unsupported stay saved+inactive). Omitted keys fall back to defaults. Device-specific
@@ -97,3 +97,14 @@ actions_follow_spoof = false
 # 2 = 3
 # [spoof.force]
 # 1 = 1
+
+# Opt-in for a laptop's own, non-Apple touchpad; docs/CONFIG.md explains it.
+# "" = off, "auto" = the only supported touchpad, else its exact name as
+# printed by `ltd doctor`.
+[touchpad]
+device = ""
+# Pressure clicks, in the pad's own units (no value fits every pad).
+# 0 = off: the physical click works as before.
+press_pressure = 0
+release_pressure = 0
+force_pressure = 0

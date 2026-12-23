@@ -98,6 +98,7 @@ fn doctor_output(
         .arg("doctor")
         .args(args)
         .env("LTD_CONFIG", config)
+        .env("LTD_INPUT_SYSFS", "/nonexistent") // no host touchpads
         .env("LTD_SOCKET", socket)
         .env("PATH", "") // doctor requires no systemctl or other command
         .stdout(Stdio::piped())

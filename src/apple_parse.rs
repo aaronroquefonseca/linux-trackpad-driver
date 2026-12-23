@@ -161,6 +161,11 @@ pub trait TouchSource {
     fn has_pending_frame(&self) -> bool {
         false
     }
+    /// Per-contact axes of a non-Apple pad, emitted as they are. `None`
+    /// (the Apple pad) emits the normalized pressure, size and orientation.
+    fn native_axes(&self, _contact: u8) -> Option<Vec<(u16, i32)>> {
+        None
+    }
 }
 
 /// Apple Magic Trackpad 2 hidraw source (decode only in this task).

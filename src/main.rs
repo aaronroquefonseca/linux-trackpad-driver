@@ -21,6 +21,7 @@ pub mod pump;
 pub mod resume;
 #[cfg(test)]
 pub mod test_env;
+pub mod touchpad;
 
 use std::process::ExitCode;
 

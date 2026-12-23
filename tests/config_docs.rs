@@ -63,6 +63,7 @@ fn all_fields(src: &str) -> Vec<String> {
         "SlideConfig",
         "GestureConfig",
         "SpoofConfig",
+        "TouchpadConfig",
     ] {
         all.extend(struct_fields(src, s));
     }

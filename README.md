@@ -122,6 +122,10 @@ Maintainer release process: [`docs/RELEASING.md`](docs/RELEASING.md).
 driver had good Bluetooth compatibility, so it is expected to work — but
 bugs are possible. See issue #42.
 
+Built-in touchpads of other makers can be used too, as an opt-in; see
+[Other touchpads](#other-touchpads). This is new: so far tested on one laptop
+(Dell Inspiron 5406, no pressure).
+
 Polling is an Apple-trackpad USB setting (default 110 Hz, usable 16–110).
 It is independent of the click engine and ignored on Bluetooth and other pads.
 
@@ -151,7 +155,7 @@ enhanced_clicks = true   # false: kernel passthrough, device setup still runs
 ```
 
 `[device]` settings work on their own; `[pointer]`, `[click]`,
-`[haptics]`, `[force]`, `[slide]`, `[gesture]` and `[spoof]` need `enhanced_clicks = true`.
+`[haptics]`, `[force]`, `[slide]`, `[gesture]`, `[spoof]` and `[touchpad]` need `enhanced_clicks = true`.
 USB proxy failure falls back to passthrough (grab released). Bluetooth keeps
 native input available until an enhanced proxy session successfully grabs the
 physical evdev node; failed attach and one-shot setup leave driver bindings
@@ -239,7 +243,8 @@ process; doctor checks files **on disk**, so edits may differ from the
 running daemon's config until restart. `ltd doctor -c <file>` validates a
 specific file.
 
-Exit 0 means the config is valid and a trackpad node was seen. Socket status
+Exit 0 means the config is valid and a trackpad node, or the touchpad chosen in
+`[touchpad]`, was seen. Socket status
 is informational; check `systemctl is-active linux-trackpad-driver.service`
 for service status.
 
@@ -253,13 +258,31 @@ for service status.
 
 Full udev/systemd/permissions notes: [`INSTALL.md`](INSTALL.md).
 
+## Other touchpads
+
+A laptop's own touchpad can use pointer speed, motion smoothing, five-finger
+gestures (if it tracks five fingers), slide actions such as a five-finger
+window drag, click actions and finger-count remapping, plus force actions if it
+reports pressure. It is off by default.
+Run `ltd doctor` to see whether yours is supported, then:
+
+```toml
+[touchpad]
+device = "auto"          # or the name `ltd doctor` prints
+```
+
+The native touchpad comes back when the service stops or fails. Haptics,
+USB and Bluetooth touchpads are not supported. Read
+[the reference](docs/CONFIG.md#other-touchpads-touchpad) first, above all for
+pressure clicks, which need values measured on your pad.
+
 ## Device support tiers and future compatibility
 
-Planned tiers for future trackpads (only Apple Magic Trackpad 2 is
-implemented today):
+Implemented today: Apple Magic Trackpad 2 (L2), and built-in L0 and L1
+touchpads through `[touchpad]`.
 
-- **L0** — basic trackpads without pressure detection: pointer speed and
-finger-count remapping.
+- **L0** — basic trackpads without pressure detection: pointer speed, motion
+smoothing, five-finger gestures, slide actions and finger-count remapping.
 - **L1** — pressure detection, no software-controlled haptic feedback:
 pressure clicks, force levels and touch actions work; haptic settings stay
 configured but inactive.

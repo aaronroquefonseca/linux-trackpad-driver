@@ -1,0 +1,511 @@
+//! Opt-in session for a laptop's own, non-Apple touchpad (`[touchpad]`).
+//!
+//! It is separate from the Apple session: its own proxy, pump thread and
+//! virtual devices, so both can run at once and neither changes the other.
+//! Nothing here opens or grabs a device unless `[touchpad] device` is set.
+//!
+//! The native touchpad comes back in every case. A read or output error ends
+//! the session through the proxy's teardown, which releases the grab first.
+//! Shutdown does the same. A crash closes the grabbed file, which releases it
+//! in the kernel. A pump thread that panics or hangs is noticed by
+//! [`TouchpadSession::tick`], which releases the grab without needing that
+//! thread and then stops the daemon.
+
+use std::fs::File;
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use anyhow::{bail, Context, Result};
+
+use crate::apple_parse::TouchSource;
+use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
+use crate::daemon::{lock_bounded, PumpManager};
+use crate::display::DisplayRate;
+use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
+use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
+use crate::proxy::{
+    ClickProxy, DualSink, GrabDevice, HapticSender, LogHaptic, ProxySettings, RealUinput,
+    UinputSink,
+};
+use crate::pump::{spawn_pump, PumpSource};
+
+/// Between looks for a pad that is absent or whose session ended.
+const SCAN_INTERVAL: Duration = Duration::from_secs(2);
+/// Between looks at a pad that is being touched and so cannot be taken over.
+const BUSY_INTERVAL: Duration = Duration::from_millis(250);
+/// After a pad could not be taken over.
+const FAILURE_INTERVAL: Duration = Duration::from_secs(30);
+/// A pump thread that holds the proxy this long is stuck: frames take well
+/// under a millisecond.
+const STUCK_AFTER: Duration = Duration::from_secs(3);
+
+/// The pad `[touchpad] device` means, or why there is none.
+fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
+    let auto = device == "auto";
+    let matching: Vec<&PadInfo> = pads
+        .iter()
+        .filter(|pad| {
+            if auto {
+                pad.unsupported.is_none()
+            } else {
+                pad.name == device
+            }
+        })
+        .collect();
+    match matching[..] {
+        [pad] => match &pad.unsupported {
+            None => Ok(pad),
+            Some(reason) => bail!("'{device}' is not supported: {reason}"),
+        },
+        [] if auto => bail!("no supported touchpad found"),
+        [] => bail!("no touchpad named '{device}' found"),
+        _ if auto => bail!(
+            "several touchpads found, set [touchpad] device to one of: {}",
+            matching
+                .iter()
+                .map(|pad| format!("'{}'", pad.name))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        _ => bail!("several touchpads are named '{device}', so none can be chosen"),
+    }
+}
+
+/// Settings changed from their defaults that do nothing on a non-Apple pad.
+/// `click` and `force` say which pressure levels work there.
+fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> Vec<&'static str> {
+    let default = Config::default();
+    let click_actions = ClickConfig {
+        sensitivity: default.click.sensitivity,
+        margin: default.click.margin,
+        ..cfg.click.clone()
+    };
+    let force_actions = ForceConfig {
+        force_offset: default.force.force_offset,
+        // Also used by slides and gestures.
+        combo_stagger_ms: default.force.combo_stagger_ms,
+        ..cfg.force.clone()
+    };
+    [
+        (
+            "[device] polling_rate (Apple USB only)",
+            cfg.device != default.device,
+        ),
+        (
+            "[haptics] (no driver-controlled haptics)",
+            cfg.haptics != default.haptics,
+        ),
+        (
+            "[click] sensitivity and margin (Apple units; use [touchpad] press_pressure and release_pressure)",
+            cfg.click.sensitivity != default.click.sensitivity
+                || cfg.click.margin != default.click.margin,
+        ),
+        (
+            "[force] force_offset (Apple units; use [touchpad] force_pressure)",
+            cfg.force.force_offset != default.force.force_offset,
+        ),
+        (
+            "[click] click_1..5 (separate buttons)",
+            !click && !pad.is_clickpad() && click_actions != default.click,
+        ),
+        (
+            "[force] actions and timing",
+            !force && force_actions != default.force,
+        ),
+        (
+            "[gesture] (it cannot track five fingers)",
+            !pad.counts_five() && cfg.gesture != default.gesture,
+        ),
+        ("[spoof.force]", !force && !cfg.spoof.force.is_empty()),
+        (
+            "[touchpad] pressures",
+            !click && cfg.touchpad.press_pressure > 0,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(setting, inactive)| inactive.then_some(setting))
+    .collect()
+}
+
+/// The user's settings as they apply to this pad: no haptics, and pressure
+/// limits that match the codes [`EvdevPad`] reports instead of Apple's.
+fn pad_config(cfg: &Config, force: bool) -> Config {
+    let mut cfg = cfg.clone();
+    cfg.haptics = HapticsConfig {
+        haptic: 0,
+        force_haptic: None,
+        ..HapticsConfig::default()
+    };
+    cfg.click.sensitivity = evdev_generic::CODE_SENSITIVITY;
+    cfg.click.margin = evdev_generic::CODE_MARGIN;
+    cfg.force.force_offset = if force {
+        evdev_generic::CODE_FORCE_OFFSET
+    } else {
+        0
+    };
+    cfg
+}
+
+/// Finger counts, from one, with a `[click]` action of the user's own. For the
+/// others the pad's click stays with the desktop, which knows button areas.
+fn click_actions(cfg: &Config) -> [bool; 5] {
+    let default = Config::default();
+    std::array::from_fn(|index| {
+        let count = cfg.select_count("click", index as u8 + 1);
+        cfg.click_action(count).ok() != default.click_action(count).ok()
+    })
+}
+
+/// `ltd doctor`'s view of the touchpads, from sysfs only.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub text: String,
+    /// The configured touchpad was found, and the service will try to use it.
+    pub selected: bool,
+    /// A touchpad is configured but cannot be used.
+    pub failed: bool,
+}
+
+pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
+    let pads = evdev_generic::scan(input_root);
+    let mut report = Report::default();
+    let device = cfg.map_or("", |cfg| cfg.touchpad.device.as_str());
+    let chosen = (!device.is_empty()).then(|| select(device, &pads));
+    for pad in &pads {
+        let tier = if pad.has_pressure {
+            "L1: pressure, no driver haptics"
+        } else {
+            "L0: no pressure"
+        };
+        let used = matches!(chosen, Some(Ok(found)) if found == pad);
+        let (mark, state) = match &pad.unsupported {
+            Some(reason) => ("..", format!("not supported: {reason}")),
+            None if used => ("ok", "selected in [touchpad]".to_string()),
+            None => (
+                "..",
+                format!(
+                    "supported but not used; opt in with [touchpad] device = \"{}\"",
+                    pad.name
+                ),
+            ),
+        };
+        report.text.push_str(&format!(
+            "[{mark}] touchpad '{}' (/dev/input/{}, tier {tier}): {state}\n",
+            pad.name, pad.event
+        ));
+    }
+    let Some(cfg) = cfg else { return report };
+    match chosen {
+        None => {}
+        Some(Err(error)) => {
+            report
+                .text
+                .push_str(&format!("[FAIL] [touchpad]: {error:#}\n"));
+            report.failed = true;
+        }
+        Some(Ok(pad)) => {
+            report.selected = cfg.enhanced_clicks;
+            if !cfg.enhanced_clicks {
+                report
+                    .text
+                    .push_str("[warn] [touchpad] is inactive: enhanced_clicks = false\n");
+            }
+            let click = pad.has_pressure && cfg.touchpad.press_pressure > 0;
+            let force = click && cfg.touchpad.force_pressure > 0;
+            for setting in inactive_settings(cfg, pad, click, force) {
+                report
+                    .text
+                    .push_str(&format!("[..] inactive on this touchpad: {setting}\n"));
+            }
+            if pad.has_pressure && !click {
+                report.text.push_str(
+                    "[..] pressure clicks are off: set [touchpad] press_pressure and release_pressure to use click and force\n",
+                );
+            }
+            // Reading these needs the device itself, which doctor leaves alone.
+            report.text.push_str(
+                "[..] not checked here: whether the touchpad tracks every finger and the pressures fit its range; the service checks when it starts, see `journalctl -u linux-trackpad-driver`\n",
+            );
+        }
+    }
+    report
+}
+
+/// Grabs the open file a touchpad is read from, and only while the pad is not
+/// in use: a touch the desktop saw begin must also be seen ending there.
+struct PadGrab<I> {
+    io: I,
+    grabbed: AtomicBool,
+}
+
+impl<I: PadIo + Send> GrabDevice for PadGrab<I> {
+    fn grab(&self) -> Result<()> {
+        if self.is_grabbed() {
+            return Ok(());
+        }
+        self.io.set_grab(true).context("grabbing the touchpad")?;
+        if !evdev_generic::is_idle(&self.io).unwrap_or(false) {
+            self.ungrab();
+            bail!("the touchpad is being touched");
+        }
+        self.grabbed.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn ungrab(&self) {
+        // Fails only when the pad is gone or not grabbed.
+        let _ = self.io.set_grab(false);
+        self.grabbed.store(false, Ordering::SeqCst);
+    }
+
+    fn is_grabbed(&self) -> bool {
+        self.grabbed.load(Ordering::SeqCst)
+    }
+}
+
+type PadManager =
+    PumpManager<PadGrab<File>, DualSink<RealUinput, RealUinput>, LogHaptic, PumpSource>;
+
+/// A touchpad that is grabbed and served.
+struct LivePad {
+    manager: PadManager,
+    worker: JoinHandle<()>,
+    /// The grabbed open file, to release it without the pump's help.
+    grabbed: File,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Health {
+    Serving,
+    /// The session released the pad itself: unplugged or an I/O error.
+    Ended,
+    /// The pump thread died or hangs. Its grab is released.
+    Stuck,
+}
+
+/// Check the session, releasing the pad directly if its pump cannot.
+fn health<G, U, H, S>(
+    proxy: &Mutex<ClickProxy<G, U, H, S>>,
+    pad: &impl PadIo,
+    worker_finished: bool,
+    patience: Duration,
+) -> Health
+where
+    G: GrabDevice,
+    U: UinputSink,
+    H: HapticSender,
+    S: TouchSource,
+{
+    if !worker_finished {
+        if let Some(proxy) = lock_bounded(proxy, patience) {
+            return if proxy.is_attached() {
+                Health::Serving
+            } else {
+                Health::Ended
+            };
+        }
+    }
+    let _ = pad.set_grab(false);
+    Health::Stuck
+}
+
+/// The daemon's handle on the configured touchpad.
+pub struct TouchpadSession {
+    /// `None` when the feature is off.
+    cfg: Option<Config>,
+    /// Kept up to date by the daemon loop.
+    display: Arc<DisplayRate>,
+    live: Option<LivePad>,
+    next_scan: Instant,
+    /// Last problem logged, so a lasting one is logged once.
+    last_problem: String,
+}
+
+impl TouchpadSession {
+    pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
+        let wanted = !cfg.touchpad.device.is_empty();
+        if wanted && !cfg.enhanced_clicks {
+            log::warn!("touchpad: [touchpad] is inactive because enhanced_clicks = false");
+        }
+        Self {
+            cfg: (wanted && cfg.enhanced_clicks).then(|| cfg.clone()),
+            display,
+            live: None,
+            next_scan: Instant::now(),
+            last_problem: String::new(),
+        }
+    }
+
+    /// Check the live session, or look for the pad when it is time to. An
+    /// error means the pump failed: the pad is native again and the daemon
+    /// must exit, which also removes the virtual devices.
+    pub fn tick(&mut self, now: Instant) -> Result<()> {
+        let Some(cfg) = &self.cfg else { return Ok(()) };
+        if let Some(live) = &self.live {
+            match live.health() {
+                Health::Serving => {}
+                Health::Ended => {
+                    log::warn!("touchpad: session ended, the native touchpad is back");
+                    self.shutdown();
+                    self.next_scan = now + SCAN_INTERVAL;
+                }
+                Health::Stuck => bail!("the touchpad pump failed; the native touchpad is back"),
+            }
+            return Ok(());
+        }
+        if now < self.next_scan {
+            return Ok(());
+        }
+        let pads = evdev_generic::scan(&evdev_generic::input_sysfs_dir());
+        let (wait, problem) = match select(&cfg.touchpad.device, &pads) {
+            Err(e) => (SCAN_INTERVAL, format!("{e:#}")),
+            Ok(pad) => match attach(cfg, pad, &self.display) {
+                Ok(Some(live)) => {
+                    self.live = Some(live);
+                    (SCAN_INTERVAL, String::new())
+                }
+                Ok(None) => (
+                    BUSY_INTERVAL,
+                    format!("waiting until nothing touches '{}'", pad.name),
+                ),
+                Err(e) => (FAILURE_INTERVAL, format!("'{}': {e:#}", pad.name)),
+            },
+        };
+        self.next_scan = now + wait;
+        if problem != self.last_problem {
+            if !problem.is_empty() {
+                log::warn!("touchpad: {problem}; the native touchpad stays in use");
+            }
+            self.last_problem = problem;
+        }
+        Ok(())
+    }
+
+    /// Give the pad back and remove its virtual devices. Safe to repeat.
+    pub fn shutdown(&mut self) {
+        if let Some(live) = self.live.take() {
+            live.close();
+        }
+    }
+}
+
+impl Drop for TouchpadSession {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+impl LivePad {
+    fn health(&self) -> Health {
+        health(
+            self.manager.proxy(),
+            &self.grabbed,
+            self.worker.is_finished(),
+            STUCK_AFTER,
+        )
+    }
+
+    fn close(self) {
+        // Stops the pump and tears the session down, within a time limit.
+        drop(self.manager);
+        // Already released unless the pump is stuck.
+        let _ = self.grabbed.set_grab(false);
+        if let crate::pump::WorkerJoin::Panicked(message) =
+            crate::pump::join_bounded(self.worker, Duration::from_secs(1))
+        {
+            log::error!("touchpad: pump thread panicked: {message}");
+        }
+    }
+}
+
+/// Whether the virtual pad is a clickpad, whose buttons libinput reinterprets.
+/// With pressure clicks it has three plain buttons instead.
+fn needs_mouse_extras(pad: &PadInfo, pressure_clicks: bool) -> bool {
+    pad.is_clickpad() && !pressure_clicks
+}
+
+/// Take over `pad`. `None` = it is being touched, try again soon.
+fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Option<LivePad>> {
+    let node = format!("/dev/input/{}", pad.event);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&node)
+        .with_context(|| format!("opening {node}"))?;
+    if !evdev_generic::is_idle(&file).with_context(|| format!("reading {node}"))? {
+        return Ok(None);
+    }
+    let (mut source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
+    source.set_click_actions(click_actions(cfg));
+    let (click, force) = (source.pressure_active(), source.force_active());
+    let cfg = pad_config(cfg, force);
+
+    let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
+    let pointer = RealUinput::new_mirror(&uinput, mirror);
+    let sink = if needs_mouse_extras(pad, click) {
+        DualSink::new(pointer, RealUinput::new_mouse_extras(&uinput)).with_mouse_extras()
+    } else {
+        DualSink::new(pointer, RealUinput::new_extras(&uinput))
+    };
+    sink.create_pointer()?;
+    if let Err(e) = sink.create_extras() {
+        log::warn!("touchpad: no virtual keyboard and mouse, their actions are dropped: {e:#}");
+    }
+    let mut proxy = ClickProxy::new(
+        ProxySettings::from(&cfg),
+        PadGrab {
+            io: file.try_clone()?,
+            grabbed: AtomicBool::new(false),
+        },
+        sink,
+        LogHaptic,
+        PumpSource::Idle,
+    )
+    .with_native_pad(source.geometry(), pad.kernel_lifts_late);
+    proxy.set_display(Arc::clone(display));
+    let proxy = Arc::new(Mutex::new(proxy));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (worker, control) = spawn_pump(
+        "touchpad".to_string(),
+        Arc::clone(&proxy),
+        cfg.clone(),
+        Arc::clone(&stop),
+    );
+    let live = LivePad {
+        manager: PumpManager::new(proxy, cfg, stop, || PumpSource::Idle).with_control(control),
+        worker,
+        grabbed: file,
+    };
+    let event = DeviceReadyEvent {
+        devnode: node,
+        // Only the Apple path reads the transport.
+        transport: Transport::Usb,
+        kind: ReadyKind::Ready,
+    };
+    live.manager
+        .finish_attach(&event, PumpSource::Touchpad(source), |_| {});
+    if live.health() != Health::Serving {
+        // A finger may have landed since the first look.
+        let touched = matches!(evdev_generic::is_idle(&live.grabbed), Ok(false));
+        live.close();
+        if touched {
+            return Ok(None);
+        }
+        bail!("could not grab {}", event.devnode);
+    }
+    log::info!(
+        "touchpad: serving '{}' ({}), pressure clicks {}, force {}",
+        pad.name,
+        event.devnode,
+        if click { "on" } else { "off" },
+        if force { "on" } else { "off" },
+    );
+    Ok(Some(live))
+}
+
+#[cfg(test)]
+mod tests;

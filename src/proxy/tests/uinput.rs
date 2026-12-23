@@ -180,6 +180,37 @@ fn uinput_create_plan_pins_working_sequence() {
 }
 
 #[test]
+fn mirrored_node_is_created_as_the_pad_describes_itself() {
+    let node = RealUinput::new_mirror(
+        "/dev/null",
+        PadMirror {
+            name: "Pad".to_string(),
+            id: [0x18, 0x04f3, 0x3140, 0x100],
+            keys: vec![BTN_LEFT],
+            axes: vec![(ABS_X, 0, 3200, 31)],
+            props: vec![INPUT_PROP_POINTER, 2],
+        },
+    );
+    let (setup, plan) = node.description();
+    assert_eq!(&setup.name[..4], b"Pad\0");
+    let id = &setup.id;
+    assert_eq!(
+        [id.bustype, id.vendor, id.product, id.version],
+        [0x18, 0x04f3, 0x3140, 0x100]
+    );
+    let rest = [
+        CreateOp::Bit(ui_set_keybit(), BTN_LEFT.into()),
+        CreateOp::Bit(ui_set_absbit(), ABS_X.into()),
+        CreateOp::Abs(ABS_X, 0, 3200, 31),
+        CreateOp::Bit(ui_set_propbit(), INPUT_PROP_POINTER.into()),
+        CreateOp::Bit(ui_set_propbit(), 2),
+        CreateOp::DevSetup,
+        CreateOp::DevCreate,
+    ];
+    assert_eq!(plan[pointer_evbits().len()..], rest);
+}
+
+#[test]
 fn extras_create_plan_has_no_abs_no_prop() {
     // The extras node is a pure keyboard outlet: evbits → keybits →
     // dev-setup → dev-create. No ABS bit/setup ops (it has no axes)
@@ -409,4 +440,37 @@ fn real_uinput_normal_frame_is_batched_and_stays_ready() {
     assert_eq!(sink.staged_len(), 0);
     sink.destroy();
     assert!(!sink.is_ready() && !sink.fd_open());
+}
+
+#[test]
+fn buttons_from_actions_on_a_clickpad_come_from_a_mouse_node() {
+    let sink = DualSink::new(FakeUinput::new(), FakeUinput::new()).with_mouse_extras();
+    for code in [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE] {
+        sink.emit(EV_KEY, code, 1).unwrap();
+    }
+    let pad = sink.clickpad_button().unwrap();
+    pad.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    assert_eq!(
+        *sink.pointer().events.lock().unwrap(),
+        [(EV_KEY, BTN_LEFT, 1)]
+    );
+    assert_eq!(
+        *sink.extras().events.lock().unwrap(),
+        [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE].map(|code| (EV_KEY, code, 1))
+    );
+
+    let (setup, plan) = RealUinput::new_mouse_extras("").description();
+    // Not USB or Bluetooth: libinput would call it an external mouse.
+    assert_eq!(setup.id.bustype, 6);
+    for bit in [
+        CreateOp::Bit(ui_set_evbit(), 2),
+        CreateOp::Bit(ui_set_relbit(), 0),
+        CreateOp::Bit(ui_set_relbit(), 1),
+        CreateOp::Bit(ui_set_relbit(), 8),
+        CreateOp::Bit(ui_set_keybit(), i32::from(BTN_LEFT)),
+        CreateOp::Bit(ui_set_keybit(), i32::from(BTN_RIGHT)),
+        CreateOp::Bit(ui_set_keybit(), i32::from(BTN_MIDDLE)),
+    ] {
+        assert!(plan.contains(&bit), "{bit:?}");
+    }
 }

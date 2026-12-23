@@ -384,6 +384,28 @@ sudo ltd resume 2>&1 | tee /tmp/ltd-resume.log
 | unknown node | `sudo ltd reconnect /dev/hidraw999 -f` | `not a recognized trackpad` error, nothing sent to hardware |
 | below-floor rate | `sudo ltd reconnect /dev/hidrawN -f -p 5` | rejected (`below device floor ~16 Hz`), init untouched |
 
+## 6b. Built-in touchpad (`[touchpad]`, non-Apple laptop)
+
+Have a second way in first: an SSH session or a TTY login (Ctrl+Alt+F3), and a
+USB mouse if you own one. Run with a separate config that sets
+`[touchpad] device = "auto"` and `log_level = "info"`.
+
+| Check | Expected |
+|---|---|
+| `ltd doctor -c <config>` | names the pad and its tier; lists inactive settings |
+| start while a finger rests on the pad | taken over only after it lifts (`touchpad: serving`) |
+| move, scroll, tap, physical click, two-finger click | same as before the driver |
+| `[pointer] speed = 200` | pointer twice as fast, scrolling too |
+| `[spoof.slide] 3 = 4` | three fingers trigger the four-finger gesture |
+| monitor faster than the pad reports; touch, move, touch again | log shows `automatic output rate`; motion has no lag or jump after a pause |
+| pad tracks five fingers, `tap_5`, `pinch_in_5`, `pinch_out_5` set | each fires once per touch; a physical click with five fingers fires none |
+| type while touching the pad; close the lid; tablet mode | same as before the driver |
+| `slide_5 = "super+left"` and `[spoof.slide] 5 = 1` | five fingers drag the window; the drag ends on a click or lift |
+| clickpad without pressure clicks: `click_3 = "right"`, click with three fingers | right click |
+| L1: `press_pressure` and `release_pressure` set | `click_1..5` at that pressure; on a clickpad no second click from the switch |
+| Ctrl+C, then again with `sudo kill -9 $(pidof ltd)` | native touchpad works at once |
+| suspend and resume | touchpad works; `touchpad: serving` again if the node was replaced |
+
 ## 7. What-good-looks-like (log excerpts)
 
 Healthy USB `run` (debug):

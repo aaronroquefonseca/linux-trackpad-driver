@@ -21,6 +21,10 @@ pub fn ui_set_keybit() -> u64 {
 pub fn ui_set_absbit() -> u64 {
     iow(103, 4)
 }
+/// `UI_SET_RELBIT` = `_IOW('U', 102, int)`.
+pub fn ui_set_relbit() -> u64 {
+    iow(102, 4)
+}
 /// `UI_SET_PROPBIT` = `_IOW('U', 110, int)` (carries `INPUT_PROP_POINTER`).
 pub fn ui_set_propbit() -> u64 {
     iow(110, 4)
@@ -44,6 +48,11 @@ pub fn ui_dev_destroy() -> u64 {
 pub const UINPUT_NAME: &str = "Linux Trackpad Driver";
 pub const UINPUT_EXTRAS_NAME: &str = "Linux Trackpad Driver Extras";
 pub const UINPUT_BUSTYPE: u16 = 0x03;
+const BUS_VIRTUAL: u16 = 0x06;
+const EV_REL: u16 = 0x02;
+const REL_X: u16 = 0x00;
+const REL_Y: u16 = 0x01;
+const REL_WHEEL: u16 = 0x08;
 pub const UINPUT_VENDOR: u16 = 0x05ac;
 pub const UINPUT_PRODUCT: u16 = 0x0324;
 pub const UINPUT_VERSION: u16 = 1;
@@ -55,6 +64,9 @@ pub const UINPUT_VERSION: u16 = 1;
 pub enum UinputRole {
     Pointer,
     Extras,
+    /// Extras that is also a mouse, for buttons from actions. libinput takes
+    /// any button of a clickpad for a press of the pad itself.
+    MouseExtras,
 }
 
 /// Absolute axis ranges for the pointer node. Pressure/major/minor carry
@@ -137,11 +149,23 @@ pub fn split_route(ev_type: u16, code: u16) -> SplitRoute {
 pub struct DualSink<P, E> {
     pointer: P,
     extras: E,
+    /// Buttons from actions go to `extras`; the pointer keeps the pad's own.
+    mouse_extras: bool,
 }
 
 impl<P, E> DualSink<P, E> {
     pub fn new(pointer: P, extras: E) -> Self {
-        Self { pointer, extras }
+        Self {
+            pointer,
+            extras,
+            mouse_extras: false,
+        }
+    }
+
+    /// For a clickpad: `extras` is a [`UinputRole::MouseExtras`] node.
+    pub fn with_mouse_extras(mut self) -> Self {
+        self.mouse_extras = true;
+        self
     }
 
     pub fn pointer(&self) -> &P {
@@ -159,7 +183,13 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     }
 
     fn emit(&self, ev_type: u16, code: u16, value: i32) -> Result<()> {
-        match split_route(ev_type, code) {
+        let button = ev_type == EV_KEY && matches!(code, BTN_LEFT | BTN_RIGHT | BTN_MIDDLE);
+        let route = if self.mouse_extras && button {
+            SplitRoute::Extras
+        } else {
+            split_route(ev_type, code)
+        };
+        match route {
             SplitRoute::Pointer => self.pointer.emit(ev_type, code, value),
             SplitRoute::Extras => {
                 self.emit_extras(ev_type, code, value);
@@ -185,6 +215,11 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     fn destroy(&self) {
         self.pointer.destroy();
         self.extras.destroy();
+    }
+
+    fn clickpad_button(&self) -> Option<&dyn UinputSink> {
+        self.mouse_extras
+            .then_some(&self.pointer as &dyn UinputSink)
     }
 }
 
@@ -229,17 +264,17 @@ pub fn extras_keybits() -> Vec<u16> {
 }
 
 #[repr(C)]
-struct InputId {
-    bustype: u16,
-    vendor: u16,
-    product: u16,
-    version: u16,
+pub(super) struct InputId {
+    pub(super) bustype: u16,
+    pub(super) vendor: u16,
+    pub(super) product: u16,
+    pub(super) version: u16,
 }
 
 #[repr(C)]
 pub struct UinputSetup {
-    id: InputId,
-    name: [u8; 80],
+    pub(super) id: InputId,
+    pub(super) name: [u8; 80],
     ff_effects_max: u32,
 }
 
@@ -260,6 +295,19 @@ pub struct UinputAbsSetup {
     absinfo: InputAbsinfo,
 }
 
+/// Description of a non-Apple pad's own node, repeated on the virtual one so
+/// libinput and the desktop treat it like the original.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PadMirror {
+    pub name: String,
+    /// Bus, vendor, product, version.
+    pub id: [u16; 4],
+    pub keys: Vec<u16>,
+    /// Code, minimum, maximum, resolution.
+    pub axes: Vec<(u16, i32, i32, i32)>,
+    pub props: Vec<u16>,
+}
+
 /// Best-effort uinput sink with real device creation (`UI_DEV_SETUP` +
 /// `UI_SET_EVBIT/KEYBIT/ABSBIT` + `UI_ABS_SETUP` + `UI_DEV_CREATE`).
 /// One instance drives ONE virtual node ([`UinputRole`]); the daemon owns
@@ -270,6 +318,7 @@ pub struct UinputAbsSetup {
 pub struct RealUinput {
     node: String,
     role: UinputRole,
+    mirror: Option<PadMirror>,
     pub(super) fd: Mutex<Option<std::fs::File>>,
     pub(super) created: std::sync::atomic::AtomicBool,
     /// Staged `input_event` bytes, flushed as one `write(2)` per `sync()`
@@ -299,10 +348,24 @@ impl RealUinput {
         Self::with_role(node, UinputRole::Extras)
     }
 
+    /// Extras node of a clickpad, see [`UinputRole::MouseExtras`].
+    pub fn new_mouse_extras(node: &str) -> Self {
+        Self::with_role(node, UinputRole::MouseExtras)
+    }
+
+    /// Pointer-node instance that repeats a non-Apple pad's description.
+    pub fn new_mirror(node: &str, mirror: PadMirror) -> Self {
+        Self {
+            mirror: Some(mirror),
+            ..Self::new(node)
+        }
+    }
+
     fn with_role(node: &str, role: UinputRole) -> Self {
         Self {
             node: node.to_string(),
             role,
+            mirror: None,
             fd: Mutex::new(None),
             created: std::sync::atomic::AtomicBool::new(false),
             staging: Mutex::new(Vec::new()),
@@ -391,30 +454,50 @@ impl RealUinput {
     /// each role independently and continues pointer-only when extras
     /// fails (and vice versa on teardown, where both destroys always run).
     pub(super) fn create_plan_for(role: UinputRole) -> Vec<CreateOp> {
+        match role {
+            UinputRole::Pointer => Self::create_plan(
+                pointer_evbits(),
+                &pointer_keybits(),
+                &uinput_abs_setup(),
+                &[INPUT_PROP_POINTER],
+            ),
+            UinputRole::Extras => Self::create_plan(extras_evbits(), &extras_keybits(), &[], &[]),
+            UinputRole::MouseExtras => {
+                let mut evbits = extras_evbits();
+                evbits.push(EV_REL);
+                let mut keys = extras_keybits();
+                keys.extend([BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]);
+                let mut plan = Self::create_plan(evbits, &keys, &[], &[]);
+                // Never sent, but without the first two it would not count as a
+                // mouse, and without a wheel libinput keeps a middle press for
+                // scrolling until its release.
+                let rel = [REL_X, REL_Y, REL_WHEEL]
+                    .map(|code| CreateOp::Bit(ui_set_relbit(), libc::c_int::from(code)));
+                plan.splice(0..0, rel);
+                plan
+            }
+        }
+    }
+
+    pub(super) fn create_plan(
+        evbits: Vec<u16>,
+        keybits: &[u16],
+        axes: &[(u16, i32, i32, i32)],
+        props: &[u16],
+    ) -> Vec<CreateOp> {
         let mut plan = Vec::new();
-        let evbits = match role {
-            UinputRole::Pointer => pointer_evbits(),
-            UinputRole::Extras => extras_evbits(),
-        };
         for ev in evbits {
             plan.push(CreateOp::Bit(ui_set_evbit(), ev as libc::c_int));
         }
-        let keybits = match role {
-            UinputRole::Pointer => pointer_keybits(),
-            UinputRole::Extras => extras_keybits(),
-        };
-        for key in keybits {
+        for &key in keybits {
             plan.push(CreateOp::Bit(ui_set_keybit(), key as libc::c_int));
         }
-        if role == UinputRole::Pointer {
-            for (code, mn, mx, res) in uinput_abs_setup() {
-                plan.push(CreateOp::Bit(ui_set_absbit(), code as libc::c_int));
-                plan.push(CreateOp::Abs(code, mn, mx, res));
-            }
-            plan.push(CreateOp::Bit(
-                ui_set_propbit(),
-                INPUT_PROP_POINTER as libc::c_int,
-            ));
+        for &(code, mn, mx, res) in axes {
+            plan.push(CreateOp::Bit(ui_set_absbit(), code as libc::c_int));
+            plan.push(CreateOp::Abs(code, mn, mx, res));
+        }
+        for &prop in props {
+            plan.push(CreateOp::Bit(ui_set_propbit(), prop as libc::c_int));
         }
         plan.push(CreateOp::DevSetup);
         plan.push(CreateOp::DevCreate);
@@ -469,17 +552,17 @@ impl RealUinput {
         }
         let mut guard = self.fd.lock().unwrap_or_else(|e| e.into_inner());
         let fd = Self::open_locked(&mut guard, &self.node)?;
-        let r = Self::create_on(fd, self.role);
+        let r = self.create_on(fd);
         if r.is_err() {
             *guard = None;
         } else {
             self.created
                 .store(true, std::sync::atomic::Ordering::SeqCst);
-            let dev_name = match self.role {
-                UinputRole::Pointer => UINPUT_NAME,
-                UinputRole::Extras => UINPUT_EXTRAS_NAME,
-            };
-            log::info!("proxy: uinput node {} created ({dev_name})", self.node);
+            log::info!(
+                "proxy: uinput node {} created ({})",
+                self.node,
+                self.device_name()
+            );
         }
         r
     }
@@ -489,25 +572,55 @@ impl RealUinput {
         self.fd.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 
-    fn create_on(fd: std::os::unix::io::RawFd, role: UinputRole) -> Result<()> {
+    fn device_name(&self) -> &str {
+        match (&self.mirror, self.role) {
+            (Some(mirror), _) => &mirror.name,
+            (None, UinputRole::Pointer) => UINPUT_NAME,
+            (None, UinputRole::Extras | UinputRole::MouseExtras) => UINPUT_EXTRAS_NAME,
+        }
+    }
+
+    fn create_on(&self, fd: std::os::unix::io::RawFd) -> Result<()> {
+        let (setup, plan) = self.description();
+        Self::run_plan(fd, &plan, &setup)
+    }
+
+    /// Identity and create plan of this node.
+    pub(super) fn description(&self) -> (UinputSetup, Vec<CreateOp>) {
+        let [bustype, vendor, product, version] = self.mirror.as_ref().map_or(
+            [
+                match self.role {
+                    // A mouse on the USB bus would switch the touchpad off
+                    // for users who disable it while a mouse is connected.
+                    UinputRole::MouseExtras => BUS_VIRTUAL,
+                    _ => UINPUT_BUSTYPE,
+                },
+                UINPUT_VENDOR,
+                UINPUT_PRODUCT,
+                UINPUT_VERSION,
+            ],
+            |mirror| mirror.id,
+        );
         let mut setup = UinputSetup {
             id: InputId {
-                bustype: UINPUT_BUSTYPE,
-                vendor: UINPUT_VENDOR,
-                product: UINPUT_PRODUCT,
-                version: UINPUT_VERSION,
+                bustype,
+                vendor,
+                product,
+                version,
             },
             name: [0u8; 80],
             ff_effects_max: 0,
         };
-        let dev_name = match role {
-            UinputRole::Pointer => UINPUT_NAME,
-            UinputRole::Extras => UINPUT_EXTRAS_NAME,
-        };
-        let name = dev_name.as_bytes();
+        let name = self.device_name().as_bytes();
         let n = name.len().min(79);
         setup.name[..n].copy_from_slice(&name[..n]);
-        Self::run_plan(fd, &Self::create_plan_for(role), &setup)
+        let plan = match &self.mirror {
+            Some(mirror) => {
+                Self::create_plan(pointer_evbits(), &mirror.keys, &mirror.axes, &mirror.props)
+            }
+            None => Self::create_plan_for(self.role),
+        };
+        (setup, plan)
     }
 
     /// `write_all` completes partial writes, retries EINTR, and treats zero

@@ -17,9 +17,8 @@
 use std::time::{Duration, Instant};
 
 use crate::apple_parse::FingerContact;
-use crate::clicks::touch_present;
+use crate::clicks::{touch_present, PadGeometry};
 use crate::config::{Config, Gesture};
-use crate::proxy::{POSITION_RES_X, POSITION_RES_Y};
 
 const FINGERS: usize = 5;
 /// First to fifth finger. About 27 reports at 110 Hz: room for an uneven hand,
@@ -85,6 +84,7 @@ impl GestureTracker {
     pub fn update(
         &mut self,
         fingers: &[FingerContact],
+        pad: &PadGeometry,
         cfg: &Config,
         now: Instant,
     ) -> Option<Gesture> {
@@ -118,7 +118,7 @@ impl GestureTracker {
                 }
                 None
             }
-            State::Candidate(candidate) => match candidate.advance(&touching, cfg, now) {
+            State::Candidate(candidate) => match candidate.advance(&touching, pad, cfg, now) {
                 Progress::Undecided => None,
                 Progress::Ordinary => {
                     self.cancel();
@@ -181,14 +181,20 @@ impl Candidate {
             && now.saturating_duration_since(self.landed_at) <= PINCH_WINDOW
     }
 
-    fn advance(&mut self, touching: &[FingerContact], cfg: &Config, now: Instant) -> Progress {
+    fn advance(
+        &mut self,
+        touching: &[FingerContact],
+        pad: &PadGeometry,
+        cfg: &Config,
+        now: Instant,
+    ) -> Progress {
         let mut moved = Vec::with_capacity(FINGERS);
         for f in touching {
             // A contact that was not among the five is a new finger.
             let Some(start) = self.start.iter().find(|s| s.id == f.id) else {
                 return Progress::Ordinary;
             };
-            let (from, to) = (position_mm(start), position_mm(f));
+            let (from, to) = (position_mm(start, pad), position_mm(f, pad));
             moved.push((to.0 - from.0, to.1 - from.1));
         }
         self.still &= moved.iter().all(|m| m.0.hypot(m.1) <= TAP_MOVE_MM);
@@ -200,7 +206,7 @@ impl Candidate {
         } else {
             self.lifting_since = None;
             if self.may_pinch(cfg, now) {
-                let change = spread_mm(touching) - spread_mm(&self.start);
+                let change = spread_mm(touching, pad) - spread_mm(&self.start, pad);
                 if change.abs() >= f64::from(cfg.gesture.pinch_distance_mm) {
                     let gesture = if change < 0.0 {
                         Gesture::PinchIn
@@ -227,10 +233,10 @@ impl Candidate {
     }
 }
 
-fn position_mm(f: &FingerContact) -> (f64, f64) {
+fn position_mm(f: &FingerContact, pad: &PadGeometry) -> (f64, f64) {
     (
-        f64::from(f.x) / f64::from(POSITION_RES_X),
-        f64::from(f.y) / f64::from(POSITION_RES_Y),
+        f64::from(f.x) / f64::from(pad.x.resolution),
+        f64::from(f.y) / f64::from(pad.y.resolution),
     )
 }
 
@@ -243,8 +249,8 @@ fn mean(points: &[(f64, f64)]) -> (f64, f64) {
 }
 
 /// Average distance of the contacts from their common center.
-fn spread_mm(fingers: &[FingerContact]) -> f64 {
-    let points: Vec<(f64, f64)> = fingers.iter().map(position_mm).collect();
+fn spread_mm(fingers: &[FingerContact], pad: &PadGeometry) -> f64 {
+    let points: Vec<(f64, f64)> = fingers.iter().map(|f| position_mm(f, pad)).collect();
     let center = mean(&points);
     points
         .iter()

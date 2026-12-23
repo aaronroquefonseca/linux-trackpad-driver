@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use crate::{config, daemon, discovery, doctor, lock};
+use crate::{config, daemon, discovery, doctor, lock, touchpad};
 
 /// Parsed `run` invocation.
 #[derive(Debug, PartialEq, Eq)]
@@ -114,6 +114,7 @@ pub fn doctor_report(
     config_error: Option<&str>,
     config_warnings: &[String],
     nodes: &[DoctorNode],
+    touchpad: &touchpad::Report,
     socket_path: &str,
     socket_status: &doctor::SocketStatus,
 ) -> (String, bool) {
@@ -129,7 +130,9 @@ pub fn doctor_report(
     for warning in config_warnings {
         out.push_str(&format!("[warn] config: {warning}\n"));
     }
-    if nodes.is_empty() {
+    if nodes.is_empty() && touchpad.selected {
+        out.push_str("[..] no Apple trackpad seen; using the touchpad below\n");
+    } else if nodes.is_empty() {
         out.push_str("[FAIL] no trackpad seen: no 05ac:0265/0324 or 004c:0265/0324 hidraw node\n");
         ok = false;
     } else {
@@ -149,6 +152,8 @@ pub fn doctor_report(
             }
         }
     }
+    out.push_str(&touchpad.text);
+    ok &= !touchpad.failed;
     match socket_status {
         doctor::SocketStatus::Listening => out.push_str(&format!(
             "[ok] listening stream socket observed ({socket_path}; /proc/net/unix, current network namespace)\n"
@@ -440,6 +445,11 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                     Vec::new()
                 }
             };
+            let cfg = config::load_selected_config(doc.config_path.as_deref()).ok();
+            let touchpad = touchpad::report(
+                cfg.as_ref().map(|(cfg, _)| cfg),
+                &crate::evdev_generic::input_sysfs_dir(),
+            );
             let sock = lock::socket_path();
             let status = doctor::socket_status(&sock);
             let (report, ok) = doctor_report(
@@ -447,6 +457,7 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                 config_error.as_deref(),
                 &config_warnings,
                 &nodes,
+                &touchpad,
                 &sock,
                 &status,
             );
@@ -631,6 +642,7 @@ mod tests {
             None,
             &[],
             &[doctor_node()],
+            &touchpad::Report::default(),
             "/run/linux-trackpad-driver/driver.sock",
             &doctor::SocketStatus::Listening,
         );
@@ -649,6 +661,7 @@ mod tests {
             None,
             &[],
             &[],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::NotObserved,
         );
@@ -662,10 +675,39 @@ mod tests {
             None,
             &[],
             &[doctor_node()],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::NotObserved,
         );
         assert!(ok);
+    }
+
+    #[test]
+    fn doctor_report_accepts_a_configured_touchpad_instead_of_an_apple_one() {
+        for (selected, failed, expected) in [
+            (true, false, true),
+            (false, false, false),
+            (false, true, false),
+        ] {
+            let touchpad = touchpad::Report {
+                text: "touchpad line\n".to_string(),
+                selected,
+                failed,
+            };
+            let status = doctor::SocketStatus::Listening;
+            let (report, ok) = doctor_report("cfg", None, &[], &[], &touchpad, "/sock", &status);
+            assert_eq!(ok, expected);
+            assert_eq!(report.contains("[FAIL] no trackpad seen"), !selected);
+            assert!(report.contains("touchpad line"));
+        }
+        // A broken [touchpad] fails even next to a working Apple trackpad.
+        let touchpad = touchpad::Report {
+            failed: true,
+            ..touchpad::Report::default()
+        };
+        let status = doctor::SocketStatus::Listening;
+        let nodes = [doctor_node()];
+        assert!(!doctor_report("cfg", None, &[], &nodes, &touchpad, "/sock", &status).1);
     }
 
     #[test]
@@ -675,6 +717,7 @@ mod tests {
             None,
             &[],
             &[doctor_node()],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::Unknown("cannot read /proc/net/unix".into()),
         );
@@ -693,6 +736,7 @@ mod tests {
             Some("invalid polling_rate 500 (want 1..=110)"),
             &[],
             &[],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::NotObserved,
         );
@@ -706,6 +750,7 @@ mod tests {
             None,
             &[],
             &[gone],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::Listening,
         );
@@ -722,6 +767,7 @@ mod tests {
             None,
             &warnings,
             &[doctor_node()],
+            &touchpad::Report::default(),
             "/sock",
             &doctor::SocketStatus::Listening,
         );
