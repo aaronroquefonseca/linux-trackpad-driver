@@ -331,6 +331,8 @@ pub struct ClickProxy<G, U, H, S> {
     /// action) leave this false so the release stays silent too.
     pressed_haptic: bool,
     /// Same for the live force-level latch (`force_haptic_triggered`).
+    /// With `single_release_haptic` it stays set after easing off, until
+    /// the full release pays it.
     /// The slide level never pulses (touch is silent): no flag, no debt.
     force_haptic: bool,
     /// Cut-mode deferred force press: the force edge (frame N) emits the

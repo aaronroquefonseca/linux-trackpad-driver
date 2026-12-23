@@ -176,6 +176,7 @@ click_5 = "none"
 haptic = 2
 quiet_click = true
 force_quiet_click = false
+single_release_haptic = true
 [force]
 force_offset = 0
 force_1 = "none"
