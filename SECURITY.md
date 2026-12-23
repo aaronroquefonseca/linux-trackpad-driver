@@ -120,6 +120,9 @@ that hardware validation — do not paste blindly):
 
 What is in place today:
 
+- Monitor refresh rates are read from `/dev/dri/card*` with read-only mode
+  queries, at most every 5 seconds while the trackpad is used, and only with
+  `output_rate_hz = "auto"` (`src/display.rs`).
 - No network listener or remote API. A local Unix socket is used for single-instance locking and daemon liveness detection.
 - No secret storage.
 - HID report lengths are validated before parsing (`src/apple_parse.rs`).

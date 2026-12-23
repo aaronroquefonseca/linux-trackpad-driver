@@ -124,7 +124,7 @@ mod haptic;
 mod resample;
 mod uinput;
 pub use haptic::*;
-use resample::MotionResampler;
+use resample::{auto_rate_hz, MotionResampler, Positions, ReportRate};
 pub use uinput::*;
 
 // ---- evdev/uinput constants (linux/input-event-codes.h) ----
@@ -310,6 +310,11 @@ pub struct ClickProxy<G, U, H, S> {
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
     motion: Option<MotionResampler>,
+    /// Measured trackpad rate and the display rate, for the automatic
+    /// output rate; `auto_rate` is the last one chosen (for logging).
+    report_rate: ReportRate,
+    display: std::sync::Arc<crate::display::DisplayRate>,
+    auto_rate: Option<u32>,
     /// Last frame's spoofed count and touching real-id mask (`None` = real
     /// contacts emitted).
     spoof_key: Option<(u8, u16)>,
@@ -415,6 +420,9 @@ where
             held_slide: Vec::new(),
             last_pos: HashMap::new(),
             motion: None,
+            report_rate: ReportRate::default(),
+            display: Default::default(),
+            auto_rate: None,
             spoof_key: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
@@ -426,6 +434,11 @@ where
             pending_force: None,
             pending_buttons: None,
         }
+    }
+
+    /// Share the display rate the daemon loop keeps up to date.
+    pub fn set_display(&mut self, display: std::sync::Arc<crate::display::DisplayRate>) {
+        self.display = display;
     }
 
     pub fn is_attached(&self) -> bool {
@@ -693,6 +706,8 @@ where
         self.pending_buttons = None;
         self.last_pos.clear();
         self.motion = None;
+        // The next connection may report at another rate.
+        self.report_rate = ReportRate::default();
         self.contact_slots.fill(None);
         self.spoof_key = None;
         self.max_slot = 0;
@@ -1709,17 +1724,21 @@ where
             .iter()
             .filter(|f| clicks::touch_present(f))
             .fold(0u16, |mask, f| mask | 1 << (f.id & 15));
-        let resample = cfg.pointer.output_rate_hz != 0 && spoof.is_none() && real_touching == 1;
-        if let Some(motion) = &self.motion {
-            let continues = resample
-                && self.contact_slots[motion.slot].is_some_and(|contact| {
+        let key = spoof.map(|n| (n, real_mask));
+        let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
+        let live_before = self.contact_slots.iter().flatten().count();
+        if self.motion.is_some() {
+            let continues = key == self.spoof_key
+                && present_count == live_before
+                && self.contact_slots.iter().flatten().all(|contact| {
                     fingers
                         .iter()
                         .any(|f| f.id == contact.id && clicks::touch_present(f))
                 });
             if !continues {
-                // Close the old trajectory before a liftoff, slot reuse, or
-                // spoof handoff changes what these coordinates refer to.
+                // Close the old trajectory before a landing, liftoff, slot
+                // reuse, or spoof handoff changes what these coordinates
+                // refer to.
                 if self.finish_motion()? {
                     self.uinput.sync()?;
                 }
@@ -1728,7 +1747,6 @@ where
                 self.motion = None;
             }
         }
-        let key = spoof.map(|n| (n, real_mask));
         // Entering, leaving or resizing a spoof hands departing slots to
         // arriving contacts: an end+begin under a quick press reads as a tap.
         let handoff = spoof != self.spoof_key.map(|(n, _)| n);
@@ -1744,12 +1762,10 @@ where
             }
             self.spoof_key = key;
         }
-        let present_count = fingers.iter().filter(|f| clicks::touch_present(f)).count();
         let any_touch = present_count > 0;
         // Release missing/lifted owners before allocating slots to newcomers.
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
-        let live_before = self.contact_slots.iter().flatten().count();
         // An unchanged count of two or more only follows a physical landing
         // or liftoff, so main's end+begin stays (a handoff would step the
         // continued touches without a consumer motion reset).
@@ -1785,14 +1801,33 @@ where
                 }
             }
         }
+        if any_touch {
+            if live_before == 0 && cfg.pointer.output_rate_hz.is_none() {
+                self.display.request();
+            }
+            let moved = fingers.iter().any(|f| {
+                self.last_pos
+                    .get(&f.id)
+                    .is_some_and(|anchor| anchor.raw != (f.x, f.y))
+            });
+            self.report_rate.observe(now, moved);
+        }
+        let touching: Vec<(&FingerContact, (i32, i32))> = fingers
+            .iter()
+            .filter(|f| clicks::touch_present(f))
+            .map(|f| (f, self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed)))
+            .collect();
+        // A run in progress owns the positions: ticks emit them, not reports.
+        let positions = self.slot_positions(&touching);
+        let delayed = self
+            .motion
+            .as_mut()
+            .is_some_and(|motion| motion.observe(now, positions));
         // Single-touch axes follow the first touching report contact; MT
         // identity is independent of this pointer-emulation choice.
         let mut first_xy: Option<(i32, i32)> = None;
-        for f in fingers.iter().filter(|f| clicks::touch_present(f)) {
-            let existing = self
-                .contact_slots
-                .iter()
-                .position(|contact| contact.is_some_and(|contact| contact.id == f.id));
+        for &(f, (sx, sy)) in &touching {
+            let existing = self.contact_slot(f.id);
             // Prefer a previously unused slot: an end+begin in the same slot
             // and SYN can be coalesced by consumers into a continued touch.
             let free = || {
@@ -1827,21 +1862,7 @@ where
                 self.next_tracking_id = self.next_tracking_id.wrapping_add(1);
                 self.max_slot = self.max_slot.max(slot);
             }
-            let (sx, sy) = self.scaled_pos(f.id, f.x, f.y, cfg.pointer.speed);
-            let delayed = resample
-                && self
-                    .motion
-                    .as_mut()
-                    .is_some_and(|motion| motion.observe(now, (sx, sy)));
             if !delayed {
-                if resample {
-                    self.motion = Some(MotionResampler::new(
-                        slot,
-                        cfg.pointer.output_rate_hz,
-                        now,
-                        (sx, sy),
-                    ));
-                }
                 if first_xy.is_none() {
                     first_xy = Some((sx, sy));
                 }
@@ -1863,6 +1884,15 @@ where
         if let Some((sx, sy)) = first_xy {
             self.uinput.emit(EV_ABS, ABS_X, sx)?;
             self.uinput.emit(EV_ABS, ABS_Y, sy)?;
+        }
+        if !delayed {
+            // Everything above went out as measured: anchor a new run on it.
+            let primary = touching.first().and_then(|(f, _)| self.contact_slot(f.id));
+            let positions = self.slot_positions(&touching);
+            self.motion = match (primary, self.output_rate_hz(cfg)) {
+                (Some(slot), hz) if hz != 0 => Some(MotionResampler::new(slot, hz, now, positions)),
+                _ => None,
+            };
         }
         // Drop stale motion anchors: ids absent from this frame must not
         // anchor a future delta (stale-anchor jump on id reuse). Evict on
@@ -1896,33 +1926,74 @@ where
     }
 
     fn emit_motion_tick(&mut self, now: std::time::Instant) -> Result<bool> {
-        let update = self
-            .motion
-            .as_mut()
-            .and_then(|motion| motion.advance(now).map(|position| (motion.slot, position)));
-        if let Some((slot, position)) = update {
-            self.emit_motion_position(slot, position)?;
-        }
-        Ok(update.is_some())
+        let Some(motion) = &mut self.motion else {
+            return Ok(false);
+        };
+        let primary = motion.primary;
+        let moved = motion.advance(now);
+        self.emit_motion_positions(primary, moved)
     }
 
     fn finish_motion(&mut self) -> Result<bool> {
-        if let Some(motion) = self.motion.take() {
-            let slot = motion.slot;
-            if let Some(position) = motion.finish() {
-                self.emit_motion_position(slot, position)?;
-                return Ok(true);
-            }
+        match self.motion.take() {
+            Some(motion) => self.emit_motion_positions(motion.primary, motion.finish()),
+            None => Ok(false),
         }
-        Ok(false)
     }
 
-    fn emit_motion_position(&self, slot: usize, (x, y): (i32, i32)) -> Result<()> {
-        self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
-        self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, x)?;
-        self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, y)?;
-        self.uinput.emit(EV_ABS, ABS_X, x)?;
-        self.uinput.emit(EV_ABS, ABS_Y, y)
+    /// Returns whether anything was written (the caller owes the `SYN`).
+    fn emit_motion_positions(
+        &self,
+        primary: usize,
+        moved: Vec<(usize, (i32, i32))>,
+    ) -> Result<bool> {
+        for &(slot, (x, y)) in &moved {
+            self.uinput.emit(EV_ABS, ABS_MT_SLOT, slot as i32)?;
+            self.uinput.emit(EV_ABS, ABS_MT_POSITION_X, x)?;
+            self.uinput.emit(EV_ABS, ABS_MT_POSITION_Y, y)?;
+            if slot == primary {
+                self.uinput.emit(EV_ABS, ABS_X, x)?;
+                self.uinput.emit(EV_ABS, ABS_Y, y)?;
+            }
+        }
+        Ok(!moved.is_empty())
+    }
+
+    fn contact_slot(&self, id: u8) -> Option<usize> {
+        self.contact_slots
+            .iter()
+            .position(|contact| contact.is_some_and(|contact| contact.id == id))
+    }
+
+    fn slot_positions(&self, touching: &[(&FingerContact, (i32, i32))]) -> Positions {
+        let mut positions = Positions::default();
+        for &(f, position) in touching {
+            if let Some(slot) = self.contact_slot(f.id) {
+                positions[slot] = position;
+            }
+        }
+        positions
+    }
+
+    /// Output rate for a new run of motion; `0` leaves positions as reported.
+    fn output_rate_hz(&mut self, cfg: &Config) -> u32 {
+        if let Some(hz) = cfg.pointer.output_rate_hz {
+            return hz;
+        }
+        let Some((display, report)) = self.display.hz().zip(self.report_rate.hz()) else {
+            return 0;
+        };
+        let hz = auto_rate_hz(display, report);
+        if self.auto_rate.replace(hz) != Some(hz) {
+            let state = match hz {
+                0 => "off".to_string(),
+                hz => format!("{hz} Hz"),
+            };
+            log::info!(
+                "pointer: automatic output rate {state} (display {display} Hz, trackpad {report:.0} Hz)"
+            );
+        }
+        hz
     }
 
     /// `BTN_TOOL_*` classification row from the touching count (old-service

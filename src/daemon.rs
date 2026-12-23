@@ -905,6 +905,7 @@ impl DaemonManager {
 /// until process exit.
 pub struct DaemonSession {
     manager: std::sync::Arc<DaemonManager>,
+    display: std::sync::Arc<crate::display::DisplayRate>,
 }
 
 impl DaemonSession {
@@ -1018,7 +1019,7 @@ impl Drop for DaemonSession {
 /// always stopped and joined, never forgotten.
 pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> DaemonSession {
     let uinput_node = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
-    let proxy = std::sync::Arc::new(std::sync::Mutex::new(DaemonProxy::new(
+    let mut proxy = DaemonProxy::new(
         ProxySettings::from(cfg),
         RealGrab::new(""),
         DualSink::new(
@@ -1027,7 +1028,10 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
         ),
         AsyncHaptic::new(RealHaptic::new()),
         PumpSource::Idle,
-    )));
+    );
+    let display = std::sync::Arc::<crate::display::DisplayRate>::default();
+    proxy.set_display(std::sync::Arc::clone(&display));
+    let proxy = std::sync::Arc::new(std::sync::Mutex::new(proxy));
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (thread, control) = crate::pump::spawn_pump(
         "daemon".to_string(),
@@ -1056,7 +1060,7 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
         "click proxy subscribed (enhanced_clicks={})",
         cfg.enhanced_clicks
     );
-    DaemonSession { manager }
+    DaemonSession { manager, display }
 }
 
 // Unknown layouts (including Bluetooth) keep their existing source path.
@@ -1220,12 +1224,6 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
         cfg.device.polling_rate,
         cfg.enhanced_clicks
     );
-    if cfg.enhanced_clicks && cfg.pointer.output_rate_hz != 0 {
-        log::info!(
-            "config: pointer output target {} Hz",
-            cfg.pointer.output_rate_hz
-        );
-    }
     if cfg.device.polling_rate > EFFECTIVE_CAP_HZ as u32 {
         log::warn!(
             "requested {} Hz above device cap; clamped to ~110 Hz (X=0x23)",
@@ -1286,6 +1284,7 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
         schedule.wake(std::time::Instant::now());
     }
     let mut overflow_reported = false;
+    let mut display_due = std::time::Instant::now();
     while shutdown_running() {
         std::thread::sleep(crate::hotplug::LOOP_INTERVAL);
         if session.worker_died() {
@@ -1294,6 +1293,10 @@ pub fn run_daemon(cfg: &Config) -> Result<()> {
             break;
         }
         let now = std::time::Instant::now();
+        if now >= display_due && session.display.take_request() {
+            session.display.set(crate::display::fastest_refresh_hz());
+            display_due = now + crate::display::CHECK_INTERVAL;
+        }
         if let Some(source) = &monitor {
             match source.drain() {
                 Ok(true) => schedule.wake(now),
@@ -3930,6 +3933,7 @@ mod tests {
                     .with_thread(worker)
                     .with_control(control),
             ),
+            display: Default::default(),
         };
 
         retire_healthy_pump(&session);

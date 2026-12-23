@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn resampling_only_changes_single_finger_coordinates_and_finishes_before_lift() {
+fn resampling_keeps_actions_on_reports_and_finishes_before_lift() {
     let sinks = TestSinks::new();
     let haptic = Arc::new(FakeHaptic::new());
     let touch = |x, pressure| Ok(Some(frame(vec![finger(1, pressure, x, 0)], 0)));
@@ -18,7 +18,7 @@ fn resampling_only_changes_single_finger_coordinates_and_finishes_before_lift() 
         ],
     );
     let mut cfg = Config::default();
-    cfg.pointer.output_rate_hz = 250;
+    cfg.pointer.output_rate_hz = Some(250);
     cfg.pointer.speed = 200;
     let t0 = std::time::Instant::now();
     px.handle_frame_at(&cfg, t0).unwrap();
@@ -62,36 +62,116 @@ fn resampling_only_changes_single_finger_coordinates_and_finishes_before_lift() 
     assert!(px.motion.is_none());
 }
 
+/// `(slot, x)` pairs of one wire segment, in order.
+fn slot_xs(events: &[(u16, u16, i32)]) -> Vec<(i32, i32)> {
+    let mut slot = 0;
+    let mut xs = Vec::new();
+    for &(_, code, value) in events {
+        match code {
+            ABS_MT_SLOT => slot = value,
+            ABS_MT_POSITION_X => xs.push((slot, value)),
+            _ => {}
+        }
+    }
+    xs
+}
+
 #[test]
-fn resampling_passes_multitouch_and_spoofed_positions_through() {
+fn resampling_moves_all_fingers_together() {
+    // A two-finger scroll, then one finger remapped to two virtual touches.
     for spoof in [false, true] {
         let sinks = TestSinks::new();
         let haptic = Arc::new(FakeHaptic::new());
         let contacts = |x| {
             let mut fingers = vec![finger(1, 10, x, 0)];
             if !spoof {
-                fingers.push(finger(2, 10, x + 20, 0));
+                fingers.push(finger(2, 10, x + 200, 0));
             }
             Ok(Some(frame(fingers, 0)))
         };
-        let mut px = drive_ready_proxy(&sinks, &haptic, vec![contacts(100), contacts(110)]);
+        let mut px = drive_ready_proxy(
+            &sinks,
+            &haptic,
+            vec![
+                contacts(100),
+                contacts(110),
+                Ok(None),
+                Ok(Some(frame(vec![finger(1, 10, 120, 0)], 0))),
+            ],
+        );
         let mut cfg = Config::default();
-        cfg.pointer.output_rate_hz = 240;
+        cfg.pointer.output_rate_hz = Some(250);
         if spoof {
             cfg.spoof.slide.insert(1, 2);
         }
         let t0 = std::time::Instant::now();
         px.handle_frame_at(&cfg, t0).unwrap();
+        let start = slot_xs(&wire_events(&sinks.pointer));
+        assert_eq!(start.len(), 2, "spoof {spoof}");
+        let moved = |by| start.iter().map(|&(s, x)| (s, x + by)).collect::<Vec<_>>();
+
+        // The report itself moves nothing; the tick moves both by the same.
         let mark = wire_events(&sinks.pointer).len();
         px.handle_frame_at(&cfg, ms_after(t0, 10)).unwrap();
-        let wire = wire_events(&sinks.pointer);
+        assert!(slot_xs(&wire_events(&sinks.pointer)[mark..]).is_empty());
+        let mark = wire_events(&sinks.pointer).len();
+        px.handle_frame_at(&cfg, ms_after(t0, 16)).unwrap();
+        let tick = wire_events(&sinks.pointer)[mark..].to_vec();
+        assert_eq!(slot_xs(&tick), moved(6));
         assert_eq!(
-            wire[mark..]
-                .iter()
-                .filter(|e| e.1 == ABS_MT_POSITION_X)
+            tick.iter()
+                .filter(|e| (e.0, e.1) == (EV_ABS, ABS_X))
                 .count(),
-            2
+            1
         );
-        assert!(px.next_deadline().is_none());
+        assert_eq!(tick.iter().filter(|e| e.0 == EV_SYN).count(), 1);
+
+        if !spoof {
+            // Lifting one finger first lands both on their measured spot.
+            let mark = wire_events(&sinks.pointer).len();
+            px.handle_frame_at(&cfg, ms_after(t0, 20)).unwrap();
+            let lift = wire_events(&sinks.pointer)[mark..].to_vec();
+            let synced = lift.iter().position(|e| e.0 == EV_SYN).unwrap();
+            assert_eq!(slot_xs(&lift[..synced]), moved(10));
+            assert!(!lift[..synced].iter().any(|e| e.1 == ABS_MT_TRACKING_ID));
+            assert!(lift[synced..].contains(&(EV_ABS, ABS_MT_TRACKING_ID, -1)));
+            assert_eq!(slot_xs(&lift[synced..]), [(0, 120)]);
+        }
+    }
+}
+
+#[test]
+fn automatic_rate_follows_a_display_faster_than_the_trackpad() {
+    for (display_hz, tick_us) in [
+        (Some(144), Some(1_000_000 / 288)),
+        (Some(60), None),
+        (None, None),
+    ] {
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FakeHaptic::new());
+        let reports = (0..20)
+            .map(|n| Ok(Some(frame(vec![finger(1, 10, 100 + n * 10, 0)], 0))))
+            .collect();
+        let mut px = drive_ready_proxy(&sinks, &haptic, reports);
+        let display = Arc::new(crate::display::DisplayRate::default());
+        display.set(display_hz);
+        px.set_display(Arc::clone(&display));
+        let cfg = Config::default();
+        let t0 = std::time::Instant::now();
+        for n in 0..17 {
+            // Off until the trackpad's own rate has been measured.
+            assert!(px.motion.is_none(), "report {n}");
+            px.handle_frame_at(&cfg, ms_after(t0, n * 10)).unwrap();
+        }
+        assert!(display.take_request(), "a new touch asks for the rate");
+        px.handle_frame_at(&cfg, ms_after(t0, 170)).unwrap();
+        assert!(!display.take_request(), "once per touch");
+        let next = px.next_deadline().map(|at| at - ms_after(t0, 160));
+        // Late ticks keep the phase, so compare modulo the tick length.
+        assert_eq!(next.is_some(), tick_us.is_some(), "{display_hz:?}");
+        if let (Some(next), Some(tick)) = (next, tick_us) {
+            let ticks = next.as_micros() as f64 / tick as f64;
+            assert!((ticks - ticks.round()).abs() < 0.01, "{ticks}");
+        }
     }
 }

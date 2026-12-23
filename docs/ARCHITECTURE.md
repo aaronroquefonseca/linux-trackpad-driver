@@ -68,9 +68,11 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   deep; an already-latched first level takes the force edge immediately.
 - `haptic` 0..=255 output strength; `quiet_click` selects soft waveform.
 - `speed` scales pointer motion only in proxy path; never touches init.
-- Optional `output_rate_hz` schedules interpolated single-finger position
-  updates on the pump's monotonic clock after speed scaling. The click
-  state machine still consumes physical reports. See [pointer output
+- `output_rate_hz` schedules interpolated touch positions on the pump's
+  monotonic clock after speed scaling; all contacts share one clock. The
+  click state machine still consumes physical reports. For `"auto"`, the
+  daemon loop reads monitor refresh rates (`src/display.rs`) when a touch
+  asks for them, never the pump thread. See [pointer output
   cadence](CONFIG.md#pointer-output-cadence).
 
 ## Config schema (v1 sectioned)
@@ -93,7 +95,7 @@ enhanced_clicks = true    # opt-in gate for entire clicks pipeline
 polling_rate = 110        # Apple USB only, 16..110
 [pointer]
 speed = 100               # 1..1000
-output_rate_hz = 0        # 0 = off, 60..500 = single-finger output cadence
+output_rate_hz = "auto"   # 0 = off, 60..500 = fixed touch output cadence
 [click]
 sensitivity = 30          # 1..255, firmer alt 64
 margin = 5                # 0..255
