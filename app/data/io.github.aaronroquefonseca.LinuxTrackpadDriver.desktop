@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Trackpad
+GenericName=Trackpad Settings
+Comment=Set how your trackpad clicks, buzzes and moves the pointer
+Exec=ltd-app
+Icon=io.github.aaronroquefonseca.LinuxTrackpadDriver
+Terminal=false
+StartupNotify=true
+Categories=Settings;HardwareSettings;GTK;
+Keywords=touchpad;click;force;haptic;gesture;pointer;
