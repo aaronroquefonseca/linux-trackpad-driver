@@ -192,6 +192,8 @@ pub struct Press {
     pub touching: u8,
     /// The trackpad has a press held, as the driver sees it.
     pub pressed: bool,
+    /// The most fingers there were in this touch.
+    most: u8,
     tapped: bool,
     replay: Option<(Vec<Sample>, f64)>,
     idle: f64,
@@ -217,20 +219,30 @@ impl Press {
     }
 
     /// Follows the trackpad: how many fingers, how hard the hardest one
-    /// presses, and the level the driver has it at.
+    /// presses, and the level the driver has it at. Returns the number of
+    /// fingers once it says what the user is trying: three or more that land,
+    /// or a press with two. One moves the pointer, and two may only scroll.
     pub fn touch(
         &mut self,
         fingers: u8,
         pressure: Option<f64>,
         pressed: Option<&str>,
         feel: &Feel,
-    ) {
-        if fingers > 0 && self.touching == 0 {
-            self.held = false;
-            self.begin();
+    ) -> Option<u8> {
+        if self.touching == 0 {
+            self.most = 0;
+            if fingers > 0 {
+                self.held = false;
+                self.begin();
+            }
         }
         self.touching = fingers;
+        let was_pressed = self.pressed;
         self.pressed = matches!(pressed, Some("click" | "force"));
+        let starts = self.pressed && !was_pressed;
+        // Not fewer again while they lift one by one.
+        let tries = (fingers > 2 && fingers > self.most) || (fingers > 1 && starts);
+        self.most = self.most.max(fingers);
         // A peak between two messages is only seen by the driver.
         let least = match pressed {
             Some("force") => feel.force.unwrap_or(feel.click),
@@ -247,6 +259,7 @@ impl Press {
         };
         let pressure = pressure.unwrap_or(pressing);
         self.target = pressure.max(least).min(feel.max);
+        tries.then_some(fingers)
     }
 
     pub fn hold(&mut self, feel: &Feel) {
@@ -514,6 +527,27 @@ mod tests {
             assert_eq!(run(&mut press, 3000), [Event::Click, Event::Release]);
             assert!(press.advance(10., &feel).is_none());
         }
+    }
+
+    #[test]
+    fn tells_which_number_of_fingers_the_user_tries() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        let mut touch = |fingers, pressed| press.touch(fingers, Some(10.), pressed, &feel);
+        // Pointing, clicking and scrolling in the window.
+        assert_eq!(touch(1, None), None);
+        assert_eq!(touch(1, Some("click")), None);
+        assert_eq!(touch(2, None), None);
+        assert_eq!(touch(2, Some("click")), Some(2));
+        assert_eq!(touch(2, Some("force")), None);
+        assert_eq!(touch(0, None), None);
+        // A hand lands and lifts one finger after the other.
+        assert_eq!(touch(3, None), Some(3));
+        assert_eq!(touch(5, None), Some(5));
+        assert_eq!(touch(4, None), None);
+        assert_eq!(touch(0, None), None);
+        assert_eq!(touch(4, None), Some(4));
     }
 
     #[test]

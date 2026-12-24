@@ -120,6 +120,15 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         c.read(|s| draw_pad(cr, s, &c, w as f64, h as f64, t));
     });
     pressable(ctx, &area, 1.6);
+    // One finger also moves the pointer, so it only counts on the picture.
+    let click = gtk::GestureClick::new();
+    let c = ctx.clone();
+    click.connect_pressed(move |_, _, _, _| {
+        if c.read(|s| s.press.touching) == 1 {
+            c.show_fingers(1);
+        }
+    });
+    area.add_controller(click);
     let hint = soft("");
     hint.set_justify(gtk::Justification::Center);
     hint.set_halign(gtk::Align::Center);
@@ -254,13 +263,18 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         shown.iter().for_each(|g| g.set_visible(s.fingers == 5));
     });
 
+    let text = if ctx.read(State::is_demo) {
+        "Pick how many fingers, then choose what each kind of touch does."
+    } else {
+        "Press the trackpad with some fingers or pick how many, then choose what each kind of touch does."
+    };
     let mut children: Vec<&gtk::Widget> = vec![chooser.upcast_ref(), &main];
     children.extend(gestures.as_ref());
     children.extend([every_title.upcast_ref::<gtk::Widget>(), &every]);
     super::widgets::page(
         ctx,
         "What your fingers do",
-        "Pick how many fingers, then choose what each kind of touch does.",
+        text,
         "click.click_1",
         &children,
     )

@@ -356,7 +356,7 @@ impl Ctx {
     }
 
     fn touched(&self, live: HashMap<String, Live>) {
-        {
+        let tries = {
             let mut s = self.state.borrow_mut();
             if s.pads.is_empty() {
                 return;
@@ -369,10 +369,20 @@ impl Ctx {
             let hardest = hardest.max_by(f64::total_cmp);
             let fingers = pad.touches.len().min(5) as u8;
             s.press
-                .touch(fingers, hardest, pad.pressed.as_deref(), &feel);
+                .touch(fingers, hardest, pad.pressed.as_deref(), &feel)
+        };
+        if self.page() == 1 && self.window.visible_dialog().is_none() {
+            tries.into_iter().for_each(|n| self.show_fingers(n));
         }
         self.play_due();
         self.wake();
+    }
+
+    /// Shows what this many fingers do on the Actions page.
+    pub fn show_fingers(&self, n: u8) {
+        if self.read(|s| s.fingers != n && n <= s.pad().fingers) {
+            self.change(|s| s.fingers = n);
+        }
     }
 
     /// Plays a buzz on the trackpad, or as soon as it can.
