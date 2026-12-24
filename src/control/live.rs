@@ -22,12 +22,11 @@ const SCREEN_TRUST: Duration = Duration::from_secs(2);
 /// Actions kept for an app that does not read.
 const MAX_FIRED: usize = 256;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// Not where it is: any app of the user may watch, also while they use another
+/// one, and positions would tell what they tap on an on-screen keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Touch {
     pub id: u8,
-    /// Millimetres from the top left corner.
-    pub x: f64,
-    pub y: f64,
     /// In the pad's own units. `None` = it has no pressure.
     pub pressure: Option<i32>,
 }
@@ -289,11 +288,9 @@ mod tests {
 
     #[test]
     fn messages_have_the_latest_touches_and_every_action() {
-        let touch = |x| Touch {
+        let touch = |pressure| Touch {
             id: 1,
-            x,
-            y: 2.5,
-            pressure: Some(60),
+            pressure: Some(pressure),
         };
         let fired = |key: &str| Fired {
             key: key.into(),
@@ -306,13 +303,13 @@ mod tests {
             pads.news()
         };
         assert_eq!(news(&mut pads), None);
-        for (x, key) in [(1.0, "click.click_1"), (2.0, "force.force_1")] {
+        for (pressure, key) in [(10, "click.click_1"), (20, "force.force_1")] {
             feed.report(Sample {
                 fired: vec![fired(key)],
-                ..sample(Some(vec![touch(x)]), Some("force"))
+                ..sample(Some(vec![touch(pressure)]), Some("force"))
             });
         }
-        let touches = json!([{ "id": 1, "x": 2.0, "y": 2.5, "pressure": 60 }]);
+        let touches = json!([{ "id": 1, "pressure": 20 }]);
         assert_eq!(
             news(&mut pads).unwrap(),
             json!({ "hidraw4": { "touches": touches, "pressed": "force", "fired": [
@@ -320,7 +317,7 @@ mod tests {
                 { "key": "force.force_1", "action": "a" },
             ]}})
         );
-        feed.report(sample(Some(vec![touch(2.0)]), Some("force")));
+        feed.report(sample(Some(vec![touch(20)]), Some("force")));
         assert_eq!(news(&mut pads), None, "nothing changed");
         feed.report(sample(None, None));
         assert_eq!(
@@ -330,9 +327,9 @@ mod tests {
         feed.report(sample(Some(Vec::new()), None));
         assert_eq!(news(&mut pads).unwrap()["hidraw4"]["touches"], json!([]));
         assert!(pads.0.is_empty());
-        feed.report(sample(Some(vec![touch(2.0)]), None));
+        feed.report(sample(Some(vec![touch(20)]), None));
         news(&mut pads);
-        feed.report(sample(Some(vec![touch(3.0)]), Some("click")));
+        feed.report(sample(Some(vec![touch(30)]), Some("click")));
         feed.take();
         pads.lift_all();
         assert_eq!(
@@ -349,7 +346,7 @@ mod tests {
         // The lost one may have been the lift.
         feed.report(Sample {
             fired: vec![fired("click.click_1")],
-            ..sample(Some(vec![touch(2.0)]), Some("click"))
+            ..sample(Some(vec![touch(20)]), Some("click"))
         });
         pads.add(&feed.take().0);
         pads.lift();
@@ -364,8 +361,6 @@ mod tests {
     fn no_touch_outlives_a_lost_lift() {
         let touch = Touch {
             id: 1,
-            x: 1.0,
-            y: 1.0,
             pressure: None,
         };
         let feed = Feed::default();

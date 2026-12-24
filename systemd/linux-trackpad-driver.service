@@ -49,8 +49,7 @@ ProtectControlGroups=yes
 # read-only without it; re-add only with a version floor + hw validation.
 ProtectHostname=yes
 ProtectKernelLogs=yes
-# Privilege reduction: the only child processes are `loginctl` (screen lock)
-# and `pkcheck` (asks the user about an app, see docs/CONTROL.md),
+# Privilege reduction: the only child process is `loginctl` (screen lock),
 # no setuid/setgid files, no realtime scheduling, no personality(2).
 NoNewPrivileges=yes
 RestrictSUIDSGID=yes

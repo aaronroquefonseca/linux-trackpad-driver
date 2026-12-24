@@ -281,8 +281,6 @@ user file ────reader thread──┘        ▲
 - `src/control/live.rs`: while an app watches, the input threads put touches into
   a bounded channel without ever waiting, and the socket thread sends what
   changed. Nothing is sampled otherwise, or with the screen locked.
-- `src/control/permission.rs`: `watch`, `try` and `buzz` need the user's yes for
-  that connection. `pkcheck` runs as a child process while the dialog is open.
 - Tried settings are a table that `Reloader` uses in place of the user file's.
   The daemon loop ends them by the clock, so neither an app nor the socket thread
   can keep them.

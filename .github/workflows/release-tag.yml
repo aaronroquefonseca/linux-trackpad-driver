@@ -142,11 +142,10 @@ jobs:
           set -euo pipefail
           bin="target/${{ matrix.target }}/release/ltd"
           stage="dist-stage/linux-trackpad-driver-${TAG}-${{ matrix.target }}"
-          mkdir -p "$stage"/{config,udev,polkit,systemd/system-sleep}
+          mkdir -p "$stage"/{config,udev,systemd/system-sleep}
           cp "$bin" "$stage/ltd"
           cp config/default.toml "$stage/config/"
           cp udev/99-linux-trackpad-driver.rules "$stage/udev/"
-          cp polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy "$stage/polkit/"
           cp systemd/*.service "$stage/systemd/"
           cp systemd/system-sleep/ltd-resume "$stage/systemd/system-sleep/"
           cp README.md INSTALL.md LICENSE-MIT LICENSE-APACHE "$stage/"

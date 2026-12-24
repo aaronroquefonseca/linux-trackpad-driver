@@ -1,9 +1,8 @@
 # Control socket
 
 `/run/linux-trackpad-driver/control.sock` lets a settings app see the connected
-trackpads, the settings that apply to each, and every setting's limits. With the
-user's [permission](#allow) it also sees touches and can try settings for up to a
-minute. To change settings for
+trackpads and their touches, the settings that apply to each, and every
+setting's limits, and try settings for up to a minute. To change settings for
 good, an app writes the [user file](CONFIG.md#user-file), which the driver
 applies at once. The driver never writes a file or presses a key for an app.
 
@@ -32,7 +31,7 @@ and `params` if the method takes any:
 
 Events have an `event` instead of an `id` and can come before an answer.
 
-Error codes: `bad_request`, `unknown_method`, `refused`, `not_allowed`. When the request could
+Error codes: `bad_request`, `unknown_method`, `refused`. When the request could
 not be read, `id` is `null`. `message` is for developers.
 
 ## `hello`
@@ -125,20 +124,6 @@ trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
 Values are written as in the file. The same Magic Trackpad on USB and on
 Bluetooth is two entries with different ids.
 
-## `allow`
-
-Asks the user to let this app see touches and try settings. Without that, `try`,
-`watch` and `buzz` get the error `not_allowed`. The user's desktop shows a dialog
-that names the program and wants their password. So ask when the user opens
-something that needs it, not at the start.
-
-The answer comes when the user has decided: `{}`, or the error `not_allowed`, also
-without polkit or a desktop that can show its dialog. Other requests are answered
-meanwhile; a second `allow`, or one within a second of any app's last one, is
-`refused`. Closing the connection closes the dialog.
-
-It counts for this connection only, until it is closed.
-
 ## `try`
 
 Uses `params.text`, the whole text of a user file, in place of the user file for
@@ -170,7 +155,7 @@ Sends touches until `params.on` is `false`, for example:
 
 ```json
 {"event": "live", "data": {"hidraw4": {
-  "touches": [{"id": 1, "x": 80.2, "y": 41.0, "pressure": 57}],
+  "touches": [{"id": 1, "pressure": 57}],
   "pressed": "click",
   "fired": [{"key": "click.click_1", "action": "left"}]
 }}}
@@ -180,11 +165,11 @@ Sends touches until `params.on` is `false`, for example:
 
 | field | meaning |
 | --- | --- |
-| `touches` | All fingers on it. `x` and `y` in mm from its top left corner, `pressure` in the same units as in `subscribe`, or `null`. `id` stays the same until the finger lifts. |
+| `touches` | All fingers on it. `pressure` in the same units as in `subscribe`, or `null`. `id` stays the same until the finger lifts. There are no positions: they would tell any app what is tapped on an on-screen keyboard. |
 | `pressed` | `click`, `force` or `slide` while that level is held, or `null`. A built-in touchpad's own button counts as `click`, even if the desktop handles it and nothing is `fired`. |
 | `fired` | Actions that started since the last message: the setting and its value. |
 
-At most 60 messages a second. An app that reads slowly gets fewer positions, but
+At most 60 messages a second. An app that reads slowly gets fewer touches, but
 every action. The last message of a touch has no `touches` and no `pressed`,
 also when the trackpad is unplugged. Nothing is sent while the screen is locked,
 as far as logind knows, from at most two seconds after locking.

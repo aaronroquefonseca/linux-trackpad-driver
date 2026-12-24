@@ -53,7 +53,6 @@ packaging/arch/render-aur.sh --version 0.1.0 \
   `linux-trackpad-driver-vX.Y.Z-{x86_64,aarch64}-unknown-linux-gnu.tar.gz`,
   top dir of the same name, containing: `ltd` (0755),
   `config/default.toml`, `udev/99-linux-trackpad-driver.rules`,
-  `polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy`,
   `systemd/*.service` (3 units), `systemd/system-sleep/ltd-resume` (0755),
   `README.md`, `INSTALL.md`, **`LICENSE-MIT`, `LICENSE-APACHE`**.
   The release job stages both licenses (bin `package()` installs them and
@@ -65,7 +64,6 @@ packaging/arch/render-aur.sh --version 0.1.0 \
 
 `/usr/bin/ltd` 0755 · `/etc/linux-trackpad-driver/config.toml` 0644
 (`backup=`) · `/usr/lib/udev/rules.d/…` 0644 (never `/etc/udev/rules.d`) ·
-`/usr/share/polkit-1/actions/…` 0644 ·
 `/usr/lib/systemd/system/…` 0644 (3 units, none enabled by install) ·
 `/usr/lib/systemd/system-sleep/ltd-resume` 0755 ·
 `/usr/share/licenses/$pkgname/{LICENSE-MIT,LICENSE-APACHE}` 0644.

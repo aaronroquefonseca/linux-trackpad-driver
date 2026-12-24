@@ -51,7 +51,6 @@ while read -r src _; do
   test -e "$src" || fail "missing install source: $src"
 done < debian/linux-trackpad-driver.install
 for src in config/default.toml udev/99-linux-trackpad-driver.rules \
-    polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy \
     systemd/linux-trackpad-driver.service \
     systemd/linux-trackpad-driver-reconnect@.service \
     systemd/linux-trackpad-driver-resume.service \
@@ -63,13 +62,12 @@ grep -q 'install -Dm644 config/default.toml debian/linux-trackpad-driver/etc/lin
 grep -q '%config(noreplace).*config.toml' "$SPEC" \
   || fail "spec must ship config.toml as %config(noreplace)"
 
-# 4. Payload parity with debian/*.install: same 7 members (binary, udev
-#    rule, polkit action, 3 units, sleep hook) modulo install-root prefixes. The spec
+# 4. Payload parity with debian/*.install: same 6 members (binary, udev
+#    rule, 3 units, sleep hook) modulo install-root prefixes. The spec
 #    spells paths with %{name}, so expand it before matching.
 spec_expanded="$(sed 's/%{name}/linux-trackpad-driver/g' "$SPEC")"
 for member in 'ltd' \
     'udev/99-linux-trackpad-driver.rules' \
-    'io.github.aaronroquefonseca.linux-trackpad-driver.policy' \
     'systemd/linux-trackpad-driver.service' \
     'systemd/linux-trackpad-driver-reconnect@.service' \
     'systemd/linux-trackpad-driver-resume.service' \

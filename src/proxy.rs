@@ -123,9 +123,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::{FingerContact, TouchFrame, TouchSource};
-use crate::clicks::{
-    self, AxisRange, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry,
-};
+use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry};
 use crate::config::{ClickAction, Config, Gesture};
 use crate::control::live::{Buzz, Feed, Fired, Sample, Touch};
 use crate::gestures::GestureTracker;
@@ -1213,15 +1211,8 @@ where
         if !self.feed.is_watched() {
             return;
         }
-        let pad = self.geometry();
-        let mm = |value: i32, axis: AxisRange| {
-            let mm = f64::from(value - axis.min) / f64::from(axis.resolution);
-            (mm * 10.0).round() / 10.0
-        };
         let touch = |finger: &FingerContact| Touch {
             id: finger.id,
-            x: mm(finger.x, pad.x),
-            y: mm(finger.y, pad.y),
             // Other pads' pressure reaches the click machine only in bands.
             pressure: match self.native_pad {
                 None => Some(finger.pressure.into()),
@@ -3133,7 +3124,7 @@ mod tests {
         assert_eq!(
             step(&mut px, 10).unwrap(),
             serde_json::json!({
-                "touches": [{ "id": 1, "x": 0.0, "y": 0.0, "pressure": 200 }],
+                "touches": [{ "id": 1, "pressure": 200 }],
                 "pressed": "click", "fired": [],
             })
         );

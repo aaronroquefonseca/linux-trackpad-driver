@@ -26,14 +26,9 @@ use crate::lock::DRIVER_SOCK;
 use crate::schema;
 
 pub mod live;
-pub mod permission;
 pub mod state;
 
 use live::{Buzz, Feed, Pads, Screen};
-use permission::{Peer, Question};
-
-/// Opens a dialog that asks the user about the process behind a connection.
-type Ask = fn(&Peer) -> std::io::Result<std::process::Child>;
 
 /// Raised when an existing message changes its meaning. New fields and new
 /// methods do not raise it.
@@ -46,11 +41,7 @@ const WRITE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Between two messages with touches.
 const LIVE_INTERVAL: Duration = Duration::from_millis(17);
-/// How often to look for the user's answer.
-const ANSWER_INTERVAL: Duration = Duration::from_millis(100);
 const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
-/// Between two dialogs, whoever asks: each one starts a process.
-const ASK_INTERVAL: Duration = Duration::from_secs(1);
 /// Long enough to try something, short enough to sit out clicks that do not
 /// work.
 const MAX_TRIAL_SECONDS: u64 = 60;
@@ -86,7 +77,6 @@ struct Shared {
     /// For the trackpad with this node.
     buzz: Option<(String, Buzz)>,
     last_buzz: Option<Instant>,
-    last_question: Option<Instant>,
     /// `trial` or `buzz` is new to the daemon loop.
     has_orders: bool,
     stop: bool,
@@ -121,7 +111,6 @@ impl Control {
         wake_daemon: SyncSender<()>,
         feed: Arc<Feed>,
         screen_is_locked: fn() -> bool,
-        ask: Ask,
         takes_user_files: bool,
     ) -> Result<Self> {
         match std::fs::remove_file(&path) {
@@ -150,7 +139,6 @@ impl Control {
             live_due: Instant::now(),
             screen: Screen::new(screen_is_locked),
             screen_is_locked,
-            ask,
             switches: 0,
         };
         let thread = std::thread::Builder::new()
@@ -242,13 +230,8 @@ struct Client {
     /// Never used twice.
     number: u64,
     stream: UnixStream,
-    peer: Peer,
     /// [`Shared::switches`] when it connected. The next one ends it.
     switches: u64,
-    ask: Ask,
-    question: Option<Question>,
-    /// The user lets it see touches and try settings.
-    is_allowed: bool,
     input: Vec<u8>,
     /// Not sent yet. While there is any, no request is read, so a client
     /// that does not read its answers cannot make them pile up.
@@ -274,7 +257,6 @@ struct Server {
     live_due: Instant,
     screen: Screen,
     screen_is_locked: fn() -> bool,
-    ask: Ask,
     /// The last [`Shared::switches`] seen.
     switches: u64,
 }
@@ -306,7 +288,7 @@ impl Server {
         }
     }
 
-    /// Whoever takes them slowly gets fewer positions, but every action.
+    /// Whoever takes them slowly gets fewer touches, but every action.
     fn send_touches(&mut self) {
         let wanted = self.clients.iter().any(|client| client.pads.is_some());
         let open = self.screen.is_open(wanted);
@@ -363,9 +345,6 @@ impl Server {
             };
             fds.push(poll(client.stream.as_raw_fd(), events));
         }
-        if self.clients.iter().any(|client| client.question.is_some()) {
-            timeout = ANSWER_INTERVAL.as_millis() as libc::c_int;
-        }
         if self.clients.iter().any(|client| client.pads.is_some()) {
             timeout = LIVE_INTERVAL.as_millis() as libc::c_int;
         }
@@ -391,17 +370,17 @@ impl Server {
                     return;
                 }
             };
-            let peer = Peer::of(&stream);
-            let refusal = if peer.is_none() || peer.map(|peer| peer.uid) != active {
+            let uid = peer_uid(&stream);
+            let refusal = if uid.is_none() || uid != active {
                 "only the user who is active on seat0 can connect"
             } else if self.clients.len() >= MAX_CONNECTIONS {
                 "too many connections"
             } else {
                 ""
             };
-            let (true, Some(peer)) = (stream.set_nonblocking(true).is_ok(), peer) else {
+            if stream.set_nonblocking(true).is_err() {
                 continue;
-            };
+            }
             if !refusal.is_empty() {
                 let _ = (&stream).write(&line(&error(Value::Null, "refused", refusal)));
                 continue;
@@ -410,11 +389,7 @@ impl Server {
             self.clients.push(Client {
                 number: self.accepted,
                 stream,
-                peer,
                 switches: self.switches,
-                ask: self.ask,
-                question: None,
-                is_allowed: false,
                 input: Vec::new(),
                 output: Vec::new(),
                 progress: Instant::now(),
@@ -462,12 +437,8 @@ impl Client {
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             let request: Vec<u8> = self.input.drain(..=end).collect();
-            if let Some(answer) = self.answer(&request, shared) {
-                self.send(&answer)?;
-            }
-        }
-        if self.output.is_empty() {
-            self.finish_question()?;
+            let answer = self.answer(&request, shared);
+            self.send(&answer)?;
         }
         if self.output.is_empty() && self.subscribed {
             let state = {
@@ -488,23 +459,6 @@ impl Client {
             }
         }
         Ok(())
-    }
-
-    /// Tell the app what the user decided, once they have.
-    fn finish_question(&mut self) -> std::io::Result<()> {
-        let Some(question) = &mut self.question else {
-            return Ok(());
-        };
-        let Some(answer) = question.answer() else {
-            return Ok(());
-        };
-        let id = question.id.take();
-        self.question = None;
-        self.is_allowed = answer.is_ok();
-        self.send(&match answer {
-            Ok(()) => json!({ "id": id, "result": {} }),
-            Err(message) => error(id, "not_allowed", message),
-        })
     }
 
     fn send_live(&mut self, news: &Value, shared: &Mutex<Shared>) -> std::io::Result<()> {
@@ -559,50 +513,12 @@ impl Client {
         Ok(())
     }
 
-    /// `None` when the user has to decide first.
-    fn answer(&mut self, request: &[u8], shared: &Mutex<Shared>) -> Option<Value> {
+    fn answer(&mut self, request: &[u8], shared: &Mutex<Shared>) -> Value {
         let mut request: Map<String, Value> = match serde_json::from_slice(request) {
             Ok(request) => request,
-            Err(e) => return Some(error(Value::Null, "bad_request", &e.to_string())),
+            Err(e) => return error(Value::Null, "bad_request", &e.to_string()),
         };
         let id = request.remove("id").unwrap_or_default();
-        if request.get("method").and_then(Value::as_str) == Some("allow") {
-            return self.ask_user(id, shared);
-        }
-        Some(self.answer_now(id, &request, shared))
-    }
-
-    fn ask_user(&mut self, id: Value, shared: &Mutex<Shared>) -> Option<Value> {
-        if self.is_allowed {
-            return Some(json!({ "id": id, "result": {} }));
-        }
-        if self.question.is_some() {
-            return Some(error(id, "refused", "the user is being asked already"));
-        }
-        let now = Instant::now();
-        let last = lock(shared).last_question;
-        if last.is_some_and(|last| now < last + ASK_INTERVAL) {
-            return Some(error(id, "refused", "too soon after the last question"));
-        }
-        lock(shared).last_question = Some(now);
-        match (self.ask)(&self.peer) {
-            Ok(dialog) => {
-                self.question = Some(Question { id, dialog });
-                None
-            }
-            Err(e) => {
-                log::debug!("control: cannot ask the user with pkcheck (polkit): {e}");
-                Some(error(id, "not_allowed", "polkit could not ask the user"))
-            }
-        }
-    }
-
-    fn answer_now(
-        &mut self,
-        id: Value,
-        request: &Map<String, Value>,
-        shared: &Mutex<Shared>,
-    ) -> Value {
         let Some(method) = request.get("method").and_then(Value::as_str) else {
             return error(id, "bad_request", "no method");
         };
@@ -620,9 +536,6 @@ impl Client {
             "subscribe" => {
                 self.subscribed = true;
                 json!({})
-            }
-            "watch" | "buzz" | "try" if !self.is_allowed => {
-                return error(id, "not_allowed", "ask the user first, with `allow`");
             }
             "watch" => match params.get("on").map_or(Some(true), Value::as_bool) {
                 Some(on) => {
@@ -722,6 +635,27 @@ fn line(message: &Value) -> Vec<u8> {
     line
 }
 
+fn peer_uid(stream: &UnixStream) -> Option<u32> {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: u32::MAX,
+        gid: u32::MAX,
+    };
+    let mut size = std::mem::size_of_val(&peer) as libc::socklen_t;
+    // SAFETY: both pointers are valid for the call, and `size` is the room
+    // behind the first one.
+    let status = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &mut size,
+        )
+    };
+    (status == 0).then_some(peer.uid)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,24 +677,17 @@ mod tests {
     impl Fixture {
         /// Serving the user who runs the tests.
         fn new() -> Self {
-            Self::with(|| false, yes, true)
+            Self::with(|| false, true)
         }
 
-        fn with(is_locked: fn() -> bool, ask: Ask, takes_user_files: bool) -> Self {
+        fn with(is_locked: fn() -> bool, takes_user_files: bool) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = socket_path(dir.path().join("driver.sock").to_str().unwrap());
             std::fs::write(&path, "left behind").unwrap();
             let (wake, woken) = sync_channel(1);
             let feed = Arc::new(Feed::default());
-            let control = Control::start(
-                path,
-                wake,
-                Arc::clone(&feed),
-                is_locked,
-                ask,
-                takes_user_files,
-            )
-            .unwrap();
+            let control =
+                Control::start(path, wake, Arc::clone(&feed), is_locked, takes_user_files).unwrap();
             control.set_active(Some(own_uid()), None);
             Self {
                 control,
@@ -777,28 +704,6 @@ mod tests {
             stream.set_write_timeout(limit).unwrap();
             App(BufReader::new(stream))
         }
-
-        fn forget_last_question(&self) {
-            lock(&self.control.shared).last_question = None;
-        }
-
-        /// An app the user has allowed to see touches and try settings.
-        fn connect_allowed(&self) -> App {
-            let mut app = self.connect();
-            self.forget_last_question();
-            assert_eq!(app.ask(r#"{"method":"allow"}"#)["result"], json!({}));
-            app
-        }
-    }
-
-    fn dialog(script: &str) -> std::io::Result<std::process::Child> {
-        std::process::Command::new("sh")
-            .args(["-c", script])
-            .spawn()
-    }
-
-    fn yes(_: &Peer) -> std::io::Result<std::process::Child> {
-        dialog("exit 0")
     }
 
     struct App(BufReader<UnixStream>);
@@ -958,11 +863,7 @@ mod tests {
         let client = Client {
             number: 1,
             stream,
-            peer: Peer::of(&other).unwrap(),
             switches: 1,
-            ask: yes,
-            question: None,
-            is_allowed: false,
             input: Vec::new(),
             output: Vec::new(),
             progress: Instant::now(),
@@ -993,7 +894,7 @@ mod tests {
     #[test]
     fn touches_go_only_to_who_watches() {
         let fx = Fixture::new();
-        let (mut app, mut other) = (fx.connect_allowed(), fx.connect_allowed());
+        let (mut app, mut other) = (fx.connect(), fx.connect());
         assert_eq!(app.ask(r#"{"method":"watch"}"#)["result"], json!({}));
         wait_until(|| fx.feed.is_watched());
         fx.feed.report(pressed("click"));
@@ -1018,9 +919,9 @@ mod tests {
     }
 
     #[test]
-    fn a_user_who_is_back_must_connect_and_be_asked_again() {
+    fn a_user_who_is_back_must_connect_again() {
         let fx = Fixture::new();
-        let mut app = fx.connect_allowed();
+        let mut app = fx.connect();
         app.ask(r#"{"method":"watch"}"#);
         wait_until(|| fx.feed.is_watched());
         // Faster than the socket thread may notice.
@@ -1028,16 +929,12 @@ mod tests {
         fx.feed.report(pressed("click"));
         fx.control.set_active(Some(own_uid()), None);
         assert_eq!(app.read(), None);
-        assert_eq!(
-            fx.connect().ask(r#"{"method":"watch"}"#)["error"]["code"],
-            "not_allowed"
-        );
     }
 
     #[test]
     fn a_feedback_waits_for_the_settings_it_is_meant_for() {
         let fx = Fixture::new();
-        let mut app = fx.connect_allowed();
+        let mut app = fx.connect();
         let old = fx.control.trial();
         app.ask(r#"{"method":"try","params":{"text":"schema_version = 1","seconds":5}}"#);
         app.ask(r#"{"method":"buzz","params":{"node":"hidraw4","kind":"click"}}"#);
@@ -1048,8 +945,8 @@ mod tests {
 
     #[test]
     fn a_locked_screen_shows_no_touches() {
-        let fx = Fixture::with(|| true, yes, true);
-        let mut app = fx.connect_allowed();
+        let fx = Fixture::with(|| true, true);
+        let mut app = fx.connect();
         app.ask(r#"{"method":"watch"}"#);
         fx.feed.report(pressed("click"));
         std::thread::sleep(Duration::from_millis(50));
@@ -1060,7 +957,7 @@ mod tests {
     #[test]
     fn feedback_is_limited() {
         let fx = Fixture::new();
-        let mut app = fx.connect_allowed();
+        let mut app = fx.connect();
         let ask = r#"{"method":"buzz","params":{"node":"hidraw4","kind":"force"}}"#;
         assert_eq!(app.ask(ask)["result"], json!({}));
         fx.woken.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -1085,7 +982,7 @@ mod tests {
             app.ask(&json!({ "method": "try", "params": params }).to_string())
         };
         let end = r#"{"method":"try","params":{"text":null}}"#;
-        let (mut first, mut second) = (fx.connect_allowed(), fx.connect_allowed());
+        let (mut first, mut second) = (fx.connect(), fx.connect());
         for (speed, seconds) in [(50, 0), (50, 61)] {
             assert_eq!(
                 start(&mut first, speed, seconds)["error"]["code"],
@@ -1111,15 +1008,15 @@ mod tests {
         drop(second);
         wait_until(|| speed(&fx).is_none());
 
-        let mut third = fx.connect_allowed();
+        let mut third = fx.connect();
         start(&mut third, 80, 1);
         assert_eq!(speed(&fx), Some(80));
         let started = Instant::now();
         wait_until(|| speed(&fx).is_none());
         assert!(started.elapsed() > Duration::from_millis(800));
 
-        let pinned = Fixture::with(|| false, yes, false);
-        let answer = start(&mut pinned.connect_allowed(), 50, 5);
+        let pinned = Fixture::with(|| false, false);
+        let answer = start(&mut pinned.connect(), 50, 5);
         assert_eq!(answer["error"]["code"], "refused");
 
         start(&mut third, 90, 60);
@@ -1169,84 +1066,6 @@ mod tests {
         drop(client);
         sending.join().unwrap();
         assert_eq!(reading.join().unwrap(), REQUESTS);
-    }
-
-    #[test]
-    fn touches_and_trials_need_the_users_permission() {
-        const LIVE: [&str; 3] = [
-            r#"{"method":"watch"}"#,
-            r#"{"method":"buzz","params":{"node":"hidraw4","kind":"click"}}"#,
-            r#"{"method":"try","params":{"text":"schema_version = 1","seconds":5}}"#,
-        ];
-        let is_refused = |app: &mut App| {
-            LIVE.iter()
-                .all(|request| app.ask(request)["error"]["code"] == "not_allowed")
-        };
-        let allow = r#"{"id":7,"method":"allow"}"#;
-
-        let no = Fixture::with(|| false, |_| dialog("exit 1"), true);
-        let mut app = no.connect();
-        assert!(is_refused(&mut app));
-        let answer = app.ask(allow);
-        assert_eq!(
-            (&answer["id"], &answer["error"]["code"]),
-            (&json!(7), &json!("not_allowed"))
-        );
-        assert!(is_refused(&mut app));
-        // Nobody can flood the user or the daemon with questions.
-        for app in [&mut app, &mut no.connect()] {
-            assert_eq!(app.ask(allow)["error"]["code"], "refused");
-        }
-        assert!(no.control.trial().is_none() && no.control.take_buzz(None).is_none());
-
-        let broken = Fixture::with(|| false, |_| Err(ErrorKind::NotFound.into()), true);
-        let mut app = broken.connect();
-        assert_eq!(app.ask(allow)["error"]["code"], "not_allowed");
-        assert!(is_refused(&mut app));
-
-        // Only the app the user allowed, and only on that connection.
-        let fx = Fixture::new();
-        let mut allowed = fx.connect_allowed();
-        assert!(LIVE
-            .iter()
-            .all(|request| allowed.ask(request)["error"].is_null()));
-        assert!(is_refused(&mut fx.connect()));
-    }
-
-    #[test]
-    fn a_dialog_holds_up_nobody_and_closes_with_its_app() {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static DIALOG: AtomicU32 = AtomicU32::new(0);
-        fn slow(_: &Peer) -> std::io::Result<std::process::Child> {
-            let child = std::process::Command::new("sleep").arg("60").spawn()?;
-            DIALOG.store(child.id(), Ordering::SeqCst);
-            Ok(child)
-        }
-        let is_open = || {
-            let id = DIALOG.load(Ordering::SeqCst);
-            id != 0 && Path::new(&format!("/proc/{id}")).exists()
-        };
-        let fx = Fixture::with(|| false, slow, true);
-        let mut app = fx.connect();
-        app.send("{\"id\":1,\"method\":\"allow\"}\n");
-        assert_eq!(app.ask(r#"{"method":"hello"}"#)["result"]["protocol"], 1);
-        assert_eq!(app.ask(r#"{"method":"allow"}"#)["error"]["code"], "refused");
-        assert_eq!(
-            app.ask(r#"{"method":"watch"}"#)["error"]["code"],
-            "not_allowed"
-        );
-        assert!(is_open());
-        drop(app);
-        wait_until(|| !is_open());
-
-        // Also when the user changes.
-        let mut app = fx.connect();
-        fx.forget_last_question();
-        app.send("{\"method\":\"allow\"}\n");
-        wait_until(is_open);
-        fx.control.set_active(Some(own_uid() + 1), None);
-        assert_eq!(app.read(), None);
-        wait_until(|| !is_open());
     }
 
     #[test]

@@ -2,8 +2,7 @@ linux-trackpad-driver for Debian
 =================================
 
 The package ships: /usr/bin/ltd, udev rules
-(lib/udev/rules.d/99-linux-trackpad-driver.rules), the polkit action that
-asks before an app may see touches (usr/share/polkit-1/actions), systemd units
+(lib/udev/rules.d/99-linux-trackpad-driver.rules), systemd units
 (lib/systemd/system/linux-trackpad-driver.service,
 linux-trackpad-driver-reconnect@.service,
 linux-trackpad-driver-resume.service), the system-sleep hook

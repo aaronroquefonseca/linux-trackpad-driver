@@ -504,12 +504,11 @@ else
   command -v makepkg >/dev/null || { echo "FAIL: makepkg required" >&2; exit 1; }
   PAY="$TMP_BASE/payload"; mkdir -p "$PAY/stage"
   top="linux-trackpad-driver-v9.9.9-x86_64-unknown-linux-gnu"
-  mkdir -p "$PAY/stage/$top/config" "$PAY/stage/$top/udev" "$PAY/stage/$top/polkit" \
+  mkdir -p "$PAY/stage/$top/config" "$PAY/stage/$top/udev" \
     "$PAY/stage/$top/systemd/system-sleep"
   echo "fake ltd" > "$PAY/stage/$top/ltd"
   echo "cfg" > "$PAY/stage/$top/config/default.toml"
   echo "rules" > "$PAY/stage/$top/udev/99-linux-trackpad-driver.rules"
-  echo "action" > "$PAY/stage/$top/polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy"
   for unit in linux-trackpad-driver.service \
     linux-trackpad-driver-reconnect@.service \
     linux-trackpad-driver-resume.service; do
@@ -531,7 +530,7 @@ else
   ( cd "$REPO_ROOT" && tar --mtime='@0' \
       --transform 's,^\./,linux-trackpad-driver-9.9.9/,' \
       -czf "$SRC_TAR" ./Cargo.toml ./Cargo.lock ./src ./config ./udev \
-      ./polkit ./systemd ./README.md ./INSTALL.md ./LICENSE-MIT ./LICENSE-APACHE )
+      ./systemd ./README.md ./INSTALL.md ./LICENSE-MIT ./LICENSE-APACHE )
   SRC_SHA="$(sha256sum "$SRC_TAR" | awk '{print $1}')"
   if ! "$REPO_ROOT/packaging/arch/render-aur.sh" --version 9.9.9 \
     --source-sha256 "$SRC_SHA" --bin-x86_64-sha256 "$BXS" \

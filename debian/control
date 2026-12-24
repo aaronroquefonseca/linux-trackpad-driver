@@ -9,7 +9,6 @@ Rules-Requires-Root: no
 Package: linux-trackpad-driver
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, udev, systemd
-Recommends: polkitd | policykit-1
 Description: Linux driver core-init for Apple Magic Trackpad 2 (USB/BT)
  Sends the USB feature-report init sequence (multitouch enable,
  host-click mode, capped polling rate) for Apple Magic Trackpad 2

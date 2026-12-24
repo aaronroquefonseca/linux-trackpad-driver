@@ -1,6 +1,5 @@
 target/release/ltd usr/bin
 udev/99-linux-trackpad-driver.rules lib/udev/rules.d
-polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy usr/share/polkit-1/actions
 systemd/linux-trackpad-driver.service lib/systemd/system
 systemd/linux-trackpad-driver-reconnect@.service lib/systemd/system
 systemd/linux-trackpad-driver-resume.service lib/systemd/system
