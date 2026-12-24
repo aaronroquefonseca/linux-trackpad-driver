@@ -19,6 +19,8 @@ pub struct Feel {
     pub click: f64,
     pub release: f64,
     pub force: Option<f64>,
+    /// The lowest pressure at which the force level can end.
+    force_floor: f64,
     pub click_buzz: Option<Buzz>,
     pub force_buzz: Option<Buzz>,
     pub one_release_buzz: bool,
@@ -46,6 +48,7 @@ impl Feel {
                     click,
                     release: (click - margin).max(1.),
                     force: (force > click && force <= 253.).then_some(force),
+                    force_floor: (click - margin).max(1.) + 1.,
                     click_buzz: buzz(strength / 255., soft("haptics.quiet_click")),
                     force_buzz: buzz(force_strength / 255., soft("haptics.force_quiet_click")),
                     one_release_buzz: soft("haptics.single_release_haptic"),
@@ -74,6 +77,7 @@ impl Feel {
                     click,
                     release,
                     force: (force > click).then_some(force),
+                    force_floor: click,
                     click_buzz: buzz(strength, false),
                     force_buzz: buzz(strength, false),
                     one_release_buzz: s.bool(pad, "haptics.single_release_haptic"),
@@ -91,6 +95,7 @@ impl Feel {
             click: 25.,
             release: 22.,
             force: None,
+            force_floor: 25.,
             click_buzz: None,
             force_buzz: None,
             one_release_buzz: true,
@@ -100,7 +105,7 @@ impl Feel {
 
     /// Where the force level ends.
     fn force_release(&self, force: f64) -> f64 {
-        (force - (self.click - self.release)).max(self.click)
+        (force - (self.click - self.release)).max(self.force_floor)
     }
 }
 
@@ -141,7 +146,7 @@ impl Level {
         if self.force
             && feel
                 .force
-                .is_none_or(|f| p < feel.force_release(f) || p <= feel.release)
+                .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
         {
             self.force = false;
             let buzz = feel.force_buzz.filter(|_| !feel.one_release_buzz);
@@ -150,7 +155,7 @@ impl Level {
         if self.click && p <= feel.release {
             self.click = false;
             let buzz = if self.was_force && feel.one_release_buzz {
-                feel.force_buzz
+                feel.force_buzz.or(feel.click_buzz)
             } else {
                 feel.click_buzz
             };
@@ -405,6 +410,32 @@ mod tests {
         let twice = [("haptics.single_release_haptic", Value::Bool(false))];
         s.set(&pads[0], Scope::All, &twice).unwrap();
         assert_eq!(events(&Feel::of(&pads[0], &s), &path)[2], (Ease, true));
+    }
+
+    #[test]
+    fn a_force_click_ends_where_the_driver_ends_it() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        use Event::*;
+        // At the limit, not only below it.
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &[200., 156.]).len(), 2);
+        assert_eq!(events(&feel, &[200., 155.])[2].0, Ease);
+        // Never as low as where the click ends. Without a force buzz, the
+        // click's one plays.
+        let near = [
+            ("force.force_offset", Value::Int(1)),
+            ("haptics.force_haptic", Value::Int(0)),
+        ];
+        s.set(&pads[0], Scope::All, &near).unwrap();
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &[31., 27.]).len(), 2);
+        let all = [
+            (Click, true),
+            (Force, false),
+            (Ease, false),
+            (Release, true),
+        ];
+        assert_eq!(events(&feel, &[31., 26., 0.]), all);
     }
 
     #[test]
