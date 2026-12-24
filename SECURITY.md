@@ -170,8 +170,8 @@ What is in place today:
   `src/control.rs`). No request can write or name a file, press a key or run a
   command. Settings can be tried for up to a minute, which allows no more than the
   same app could do by writing the user file, and is refused when user files are
-  off. Any process of the active user can watch how many fingers touch, how hard,
-  and which actions they trigger, also while other apps are used. It never learns
+  off. Any process of the active user can watch when and how many fingers touch,
+  how hard, and which actions they trigger, also while other apps are used. It never learns
   where they touch, which would tell, for example, what is tapped on an on-screen
   keyboard. Sandboxed apps without access to `/run` cannot connect. A user change
   disconnects every app; until the daemon notices it, normally within tens of

@@ -170,17 +170,19 @@ Sends touches until `params.on` is `false`, for example:
 | `fired` | Actions that started since the last message: the setting and its value. |
 
 At most 60 messages a second. An app that reads slowly gets fewer touches, but
-every action. The last message of a touch has no `touches` and no `pressed`,
-also when the trackpad is unplugged. Nothing is sent while the screen is locked,
-as far as logind knows, from at most two seconds after locking.
+every action, unless more than 256 wait for it on one trackpad or the driver
+itself falls seconds behind. The last message of a touch has no `touches` and no
+`pressed`, also when the trackpad is unplugged. What happens while the screen is
+locked, as far as logind knows, is not sent, from at most two seconds after
+locking. An app that reads slowly can still get the last message from before.
 
 ## `buzz`
 
 Plays the feedback `params.kind`, `click`, `force` or `release`, on the trackpad
 `params.node`, as the newest settings have it, tried ones and those still
 `waiting` included. A built-in touchpad plays the strength it has in use. At most
-one in 0.1 s, others are `refused`. Without an effect on a trackpad that is being
-pressed, is not served or has no `haptics`.
+one in 0.1 s, others are `refused`. Without an effect on a trackpad that has a
+click or force press held, is not served or has no `haptics`.
 
 ## Example
 
