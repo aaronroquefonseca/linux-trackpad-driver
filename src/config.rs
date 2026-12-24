@@ -325,8 +325,9 @@ pub struct HapticsConfig {
     /// Soft waveform for the force level. Default false.
     #[serde(default)]
     pub force_quiet_click: bool,
-    /// One release pulse on full liftoff after a force press, instead of
-    /// one at the force step-down and one at liftoff. Default true.
+    /// Lifting off a force press in one go plays one release pulse, when the
+    /// force action ends. Staying at the click level first plays another at
+    /// liftoff, as on macOS. `false` always plays both. Default true.
     #[serde(default = "default_single_release_haptic")]
     pub single_release_haptic: bool,
 }
