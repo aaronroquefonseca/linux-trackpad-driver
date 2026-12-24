@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
 
 /// File schema version. Only `1` is accepted (breaking pre-v1 allowed).
@@ -383,6 +384,65 @@ fn one_or_more<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Vec<String>
         Ids::One(id) => vec![id],
         Ids::More(ids) => ids,
     })
+}
+
+/// Levels of tables and lists. Settings need five.
+const MAX_NESTING: u8 = 8;
+
+/// Refuse nesting deeper than any setting has. `toml` limits the levels of
+/// brackets and those of a dotted key, but not both together, and reading
+/// thousands of levels overflows the stack. Call it before anything else reads
+/// `text`.
+pub fn check_nesting(text: &str) -> Result<(), toml::de::Error> {
+    Nesting(MAX_NESTING).deserialize(toml::Deserializer::new(text))
+}
+
+/// Reads any value and allows this many levels in it.
+struct Nesting(u8);
+
+impl Nesting {
+    fn inner<E: serde::de::Error>(&self) -> Result<u8, E> {
+        let too_deep = || E::custom("nested too deeply");
+        self.0.checked_sub(1).ok_or_else(too_deep)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for Nesting {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, value: D) -> Result<(), D::Error> {
+        value.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Nesting {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<(), A::Error> {
+        let inner = self.inner()?;
+        while list.next_element_seed(Nesting(inner))?.is_some() {}
+        Ok(())
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut table: A) -> Result<(), A::Error> {
+        let inner = self.inner()?;
+        while table.next_key::<IgnoredAny>()?.is_some() {
+            table.next_value_seed(Nesting(inner))?;
+        }
+        Ok(())
+    }
 }
 
 /// `"click"` (`None`) or a strength.
@@ -1047,6 +1107,7 @@ impl Config {
 
     /// Settings from the text of one file. All of it must be valid.
     pub fn parse(text: &str) -> Result<Self> {
+        check_nesting(text)?;
         // Straight from the text, so that errors name the line.
         let config: Self = toml::from_str(text)?;
         config.checked(vec![toml::from_str(text)?])
@@ -1429,6 +1490,39 @@ mod tests {
 
     fn toml_in(section: &str, key: &str, value: &str) -> String {
         format!("schema_version = 1\n[{section}]\n{key} = {value}\n")
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_stack_overflow() {
+        // As much stack as the daemon has: debug builds of `toml` need more
+        // than a test gets.
+        let test = std::thread::Builder::new().stack_size(8 * 1024 * 1024);
+        test.spawn(|| {
+            // About as deep as `toml` lets a file be.
+            let path = ["a"; 78].join(".");
+            let deep = (0..78).fold("1".to_string(), |deep, _| format!("{{{path}={deep}}}"));
+            for body in [
+                format!("unknown = {deep}"),
+                format!("pointer.output_rate_hz = {deep}"),
+                format!("[[trackpad]]\nid = {deep}"),
+            ] {
+                let text = minimal_toml(&body);
+                for error in [
+                    Config::parse(&text).unwrap_err(),
+                    crate::reload::parse_user_layer(&text, None).unwrap_err(),
+                ] {
+                    assert!(format!("{error:#}").contains("nested too deeply"));
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+        let deepest = "[[trackpad]]\nid = \"a\"\nclick.click_1 = { action = \"b\" }";
+        Config::parse(&minimal_toml(deepest)).unwrap();
+        // Only a value of the wrong type.
+        let date = Config::parse(&minimal_toml("click.click_1 = 2026-01-01")).unwrap_err();
+        assert!(!format!("{date:#}").contains("nested"));
     }
 
     fn layer(body: &str) -> toml::Table {
