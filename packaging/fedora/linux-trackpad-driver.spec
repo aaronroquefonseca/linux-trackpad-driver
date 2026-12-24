@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.5
+Version:        0.1.6
 Release:        1%{?dist}
 Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
 License:        MIT OR Apache-2.0
@@ -85,6 +85,16 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Thu Dec 24 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.6-1
+- Smooth motion on high-refresh monitors.
+- Serve several Apple trackpads at the same time.
+- Apply saved settings live; add per-user and per-trackpad settings.
+- Add five-finger tap and pinch actions.
+- Add opt-in support for built-in touchpads, MacBooks included.
+- Use a single release pulse after a force press by default.
+- Add a control socket for settings apps.
+- Keep the good half of a damaged report; refuse deeply nested config files.
+
 * Wed Dec 09 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.5-1
 - Keep finger-count spoofed touches continuous across spoof changes.
 - Keep the virtual pointer active in tablet mode.
