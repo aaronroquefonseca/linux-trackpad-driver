@@ -114,15 +114,17 @@ impl Feed {
     /// Never waits.
     pub fn report(&self, sample: Sample) {
         if self.sender.try_send(sample).is_err() {
-            self.has_lost.store(true, Ordering::Relaxed);
+            self.has_lost.store(true, Ordering::Release);
         }
     }
 
-    /// The samples, and whether none got lost.
+    /// The samples, and whether none got lost before.
     pub fn take(&self) -> (Vec<Sample>, bool) {
         let samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
-        let samples = samples.try_iter().take(CAPACITY).collect();
-        (samples, !self.has_lost.swap(false, Ordering::Relaxed))
+        // First: then everything queued before the lost one is taken below, and
+        // one lost meanwhile counts for the next call.
+        let is_complete = !self.has_lost.swap(false, Ordering::Acquire);
+        (samples.try_iter().take(CAPACITY).collect(), is_complete)
     }
 }
 
@@ -356,6 +358,44 @@ mod tests {
             news(&mut pads).unwrap(),
             json!({ "hidraw4": { "touches": [], "pressed": null, "fired": action } })
         );
+    }
+
+    #[test]
+    fn no_touch_outlives_a_lost_lift() {
+        let touch = Touch {
+            id: 1,
+            x: 1.0,
+            y: 1.0,
+            pressure: None,
+        };
+        let feed = Feed::default();
+        for _ in 0..2000 {
+            let is_done = AtomicBool::new(false);
+            let mut pads = Pads::default();
+            let mut take = || {
+                let (samples, is_complete) = feed.take();
+                pads.add(&samples);
+                if !is_complete {
+                    pads.lift();
+                }
+                pads.news();
+            };
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    for _ in 0..CAPACITY + 8 {
+                        feed.report(sample(Some(vec![touch.clone()]), None));
+                    }
+                    feed.report(sample(Some(Vec::new()), None));
+                    is_done.store(true, Ordering::Release);
+                });
+                while !is_done.load(Ordering::Acquire) {
+                    take();
+                }
+            });
+            take();
+            take();
+            assert!(pads.0.is_empty(), "{pads:?}");
+        }
     }
 
     #[test]
