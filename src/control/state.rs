@@ -8,7 +8,7 @@ use toml::Table;
 use crate::apple_parse::PRESSURE_VALID_MAX;
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::PadId;
-use crate::discovery::{DiscoveredDevice, PID_USB_C};
+use crate::discovery::{DiscoveredDevice, BUS_BLUETOOTH, BUS_USB, PID_USB_C};
 use crate::evdev_generic::PadInfo;
 use crate::haptic_pad::{PRESS_GRAMS, RELEASE_GRAMS};
 use crate::init::Transport;
@@ -56,7 +56,7 @@ impl Native {
     pub fn because(reason: &'static str, detail: &str) -> Self {
         Self {
             reason,
-            detail: Some(detail.to_string()),
+            detail: Some(detail.to_string()).filter(|detail| !detail.is_empty()),
         }
     }
 }
@@ -146,7 +146,11 @@ impl Trackpad {
     ) -> Self {
         let abilities = pad.abilities();
         Self {
-            connection: "built_in",
+            connection: match pad.id[0] {
+                BUS_USB if !pad.is_macbook => "usb",
+                BUS_BLUETOOTH => "bluetooth",
+                _ => "built_in",
+            },
             model: if pad.is_macbook { "macbook" } else { "other" },
             size_mm: geometry.as_ref().map(size_mm),
             pressure: pad

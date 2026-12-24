@@ -721,4 +721,18 @@ fn state_says_why_a_touchpad_is_native() {
     assert_eq!(native(&cfg), "starting");
     cfg.enhanced_clicks = false;
     assert_eq!(native(&cfg), "off");
+
+    // The bus counts, except that a MacBook's own trackpad is on USB.
+    let mut external = l1_device();
+    external.id[0] = 0x03;
+    let dir = tempfile::tempdir().unwrap();
+    let class = sysfs(dir.path(), &[external, macbook_device()]);
+    let session = TouchpadSession::new(&cfg, Default::default());
+    let state = session.state(&cfg, &[], &class).unwrap();
+    let mut places: Vec<_> = state
+        .iter()
+        .map(|pad| (pad.connection, pad.model))
+        .collect();
+    places.sort_unstable();
+    assert_eq!(places, [("built_in", "macbook"), ("usb", "other")]);
 }

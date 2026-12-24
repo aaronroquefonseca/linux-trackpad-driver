@@ -1569,7 +1569,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         }
         if let Some(control) = &control {
             control.set_active(reloader.active(), reloader.system());
-            if now >= state_due && control.has_subscribers() {
+            // While the user changes, the settings are still the previous one's.
+            let is_due = now >= state_due && !reloader.is_switching();
+            if is_due && control.has_subscribers() {
                 let wanted = waiting.as_ref().unwrap_or(&cfg);
                 let files = reloader.files();
                 let apple = session.state(wanted, &files);

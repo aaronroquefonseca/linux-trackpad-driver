@@ -41,7 +41,7 @@ const SETTLE_TRIES: u32 = 50;
 /// How long a user who became active may take to deliver their file before the
 /// system settings take over from the previous user's.
 const USER_READ_LIMIT: Duration = Duration::from_millis(250);
-const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
 /// One read of a config file: its text, `None` when absent, or why it is
 /// unreadable. Never carries file contents in the error.
@@ -226,11 +226,11 @@ fn read_file(path: &Path) -> FileRead {
         return Err("not a regular file".into());
     }
     let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
+    file.take(MAX_CONFIG_BYTES as u64 + 1)
         .read_to_string(&mut text)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_CONFIG_BYTES {
-        return Err(format!("larger than {MAX_CONFIG_BYTES} bytes"));
+    if text.len() > MAX_CONFIG_BYTES {
+        return Err(too_large());
     }
     Ok(Some(text))
 }
@@ -370,6 +370,10 @@ impl Layer {
             "problems": self.problems,
         })
     }
+}
+
+pub fn too_large() -> String {
+    format!("larger than {MAX_CONFIG_BYTES} bytes")
 }
 
 /// 64-bit FNV-1a, so that an app can tell which of its saves was read.
@@ -867,9 +871,9 @@ haptic = 7
         assert_eq!(read_file(&path), Ok(None));
         std::fs::write(&path, "text").unwrap();
         assert_eq!(read_file(&path), Ok(Some("text".into())));
-        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize]).unwrap();
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES]).unwrap();
         assert!(read_file(&path).is_ok());
-        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize + 1]).unwrap();
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES + 1]).unwrap();
         assert!(read_file(&path).unwrap_err().contains("larger"));
         std::fs::write(&path, [0xff, 0xfe]).unwrap();
         assert!(read_file(&path).is_err());

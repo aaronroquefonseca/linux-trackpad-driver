@@ -17,10 +17,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use toml::Table;
 
+use crate::lock::DRIVER_SOCK;
 use crate::schema;
 
 pub mod state;
@@ -34,9 +34,16 @@ const MAX_REQUEST: usize = 256 * 1024;
 /// A client that takes none of its output for this long is dropped.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
 
-/// The socket beside the daemon's lock socket.
+/// As much as the main thread, which reads the same files.
+const STACK_SIZE: usize = 8 * 1024 * 1024;
+
+/// The socket beside the daemon's lock socket. A daemon started with another
+/// lock has its own.
 pub fn socket_path(lock_socket: &str) -> PathBuf {
-    Path::new(lock_socket).with_file_name("control.sock")
+    match lock_socket {
+        DRIVER_SOCK => Path::new(lock_socket).with_file_name("control.sock"),
+        other => format!("{other}.control").into(),
+    }
 }
 
 /// What the daemon loop and the socket thread share.
@@ -91,6 +98,7 @@ impl Control {
         };
         let thread = std::thread::Builder::new()
             .name("control".into())
+            .stack_size(STACK_SIZE)
             .spawn(move || server.run())?;
         Ok(Self {
             shared,
@@ -277,7 +285,9 @@ impl Client {
     /// Do what can be done without waiting. An error ends the connection.
     fn serve(&mut self, shared: &Mutex<Shared>) -> std::io::Result<()> {
         self.flush()?;
-        if self.output.is_empty() {
+        // Not before the requests at hand are answered: they must not pile up,
+        // nor get lost when no more follow.
+        if self.output.is_empty() && !self.input.contains(&b'\n') {
             self.receive()?;
         }
         while self.output.is_empty() {
@@ -291,7 +301,10 @@ impl Client {
         if self.output.is_empty() && self.subscribed {
             let state = {
                 let shared = lock(shared);
-                let is_news = shared.subscribers > 0 && shared.revision != self.revision;
+                // The user may have changed since this round began.
+                let is_news = shared.subscribers > 0
+                    && shared.active == Some(self.uid)
+                    && shared.revision != self.revision;
                 self.revision = if is_news {
                     shared.revision
                 } else {
@@ -350,24 +363,21 @@ impl Client {
     }
 
     fn answer(&mut self, request: &[u8], shared: &Mutex<Shared>) -> Value {
-        #[derive(Deserialize)]
-        struct Request {
-            #[serde(default)]
-            id: Value,
-            method: String,
-            #[serde(default)]
-            params: Value,
-        }
-        let request: Request = match serde_json::from_slice(request) {
+        let mut request: Map<String, Value> = match serde_json::from_slice(request) {
             Ok(request) => request,
             Err(e) => return error(Value::Null, "bad_request", &e.to_string()),
         };
-        let result = match request.method.as_str() {
+        let id = request.remove("id").unwrap_or_default();
+        let Some(method) = request.get("method").and_then(Value::as_str) else {
+            return error(id, "bad_request", "no method");
+        };
+        let result = match method {
             "hello" => json!({ "protocol": PROTOCOL, "driver": env!("CARGO_PKG_VERSION") }),
             "schema" => schema::to_json(),
             "check" => {
-                let Some(text) = request.params.get("text").and_then(Value::as_str) else {
-                    return error(request.id, "bad_request", "check needs params.text");
+                let text = request.get("params").and_then(|params| params.get("text"));
+                let Some(text) = text.and_then(Value::as_str) else {
+                    return error(id, "bad_request", "check needs params.text");
                 };
                 let system = lock(shared).system.clone();
                 json!({ "problems": schema::check(text, system.as_ref()) })
@@ -376,9 +386,9 @@ impl Client {
                 self.subscribed = true;
                 json!({})
             }
-            _ => return error(request.id, "unknown_method", "no such method"),
+            _ => return error(id, "unknown_method", "no such method"),
         };
-        json!({ "id": request.id, "result": result })
+        json!({ "id": id, "result": result })
     }
 }
 
@@ -488,6 +498,7 @@ mod tests {
             ("nonsense", "bad_request"),
             ("", "bad_request"),
             ("[]", "bad_request"),
+            (r#"[7,"hello"]"#, "bad_request"),
             (r#"{"id":1}"#, "bad_request"),
             (r#"{"id":1,"method":5}"#, "bad_request"),
             (r#"{"id":1,"method":"press"}"#, "unknown_method"),
@@ -599,19 +610,73 @@ mod tests {
         assert!(!path.exists());
     }
 
-    #[test]
-    fn output_nobody_takes_times_out() {
+    fn client() -> (Client, UnixStream) {
         let (stream, other) = UnixStream::pair().unwrap();
         stream.set_nonblocking(true).unwrap();
-        let mut client = Client {
+        let client = Client {
             stream,
-            uid: 0,
+            uid: 5,
             input: Vec::new(),
             output: Vec::new(),
             progress: Instant::now(),
             subscribed: false,
             revision: 0,
         };
+        (client, other)
+    }
+
+    #[test]
+    fn the_state_goes_only_to_the_user_it_is_about() {
+        let (mut client, other) = client();
+        client.subscribed = true;
+        let shared = Mutex::new(Shared {
+            active: Some(6),
+            subscribers: 1,
+            state: Some(json!("of user 6")),
+            revision: 1,
+            ..Shared::default()
+        });
+        client.serve(&shared).unwrap();
+        other.set_nonblocking(true).unwrap();
+        let nothing = (&other).read(&mut [0; 64]).unwrap_err();
+        assert_eq!(nothing.kind(), ErrorKind::WouldBlock);
+        lock(&shared).active = Some(client.uid);
+        client.serve(&shared).unwrap();
+        assert!((&other).read(&mut [0; 64]).unwrap() > 0);
+    }
+
+    #[test]
+    fn requests_sent_at_once_are_all_answered_and_do_not_pile_up() {
+        const REQUESTS: usize = 3000;
+        let (mut client, other) = client();
+        let shared = Mutex::new(Shared::default());
+        let sender = other.try_clone().unwrap();
+        let sending = std::thread::spawn(move || {
+            let requests = "{\"method\":\"schema\"}\n".repeat(REQUESTS);
+            (&sender).write_all(requests.as_bytes()).unwrap();
+            sender.shutdown(std::net::Shutdown::Write).unwrap();
+        });
+        let reading = std::thread::spawn(move || BufReader::new(other).lines().count());
+        while client.serve(&shared).is_ok() {
+            assert!(client.input.len() <= 16 * 1024);
+            std::thread::yield_now();
+        }
+        drop(client);
+        sending.join().unwrap();
+        assert_eq!(reading.join().unwrap(), REQUESTS);
+    }
+
+    #[test]
+    fn only_the_default_lock_uses_the_public_path() {
+        let public = socket_path(DRIVER_SOCK);
+        assert_eq!(public, Path::new("/run/linux-trackpad-driver/control.sock"));
+        let beside = socket_path("/run/linux-trackpad-driver/test.sock");
+        assert_ne!(beside, public);
+    }
+
+    #[test]
+    fn output_nobody_takes_times_out() {
+        let (mut client, other) = client();
         let long = json!("x".repeat(4 * 1024 * 1024));
         client.send(&long).unwrap();
         client.flush().unwrap();

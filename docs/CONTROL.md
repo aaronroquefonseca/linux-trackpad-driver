@@ -17,7 +17,8 @@ never writes a file for an app.
 - Ignore fields you do not know. New fields, methods and values may appear
   without a new `protocol` number; it rises only when something existing changes
   its meaning.
-- The socket is gone while the service is stopped, and new after a restart.
+- The socket is gone while the service is stopped, and new after a restart. A
+  daemon started with `$LTD_SOCKET` uses that path plus `.control` instead.
 
 A request has a `method`, an `id` of your choice that comes back in the answer,
 and `params` if the method takes any:
@@ -103,9 +104,9 @@ trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
 | `node` | Kernel node. Unique now, but another trackpad can get it later. |
 | `name` | Device name. |
 | `ids` | What `id` in a `[[trackpad]]` section can be, best first. |
-| `connection` | `usb`, `bluetooth` or `built_in`. |
+| `connection` | `usb`, `bluetooth` or `built_in`: the bus, so a built-in touchpad on USB is `usb`, except in a MacBook. |
 | `model` | `magic_trackpad_usb_c`, `magic_trackpad_lightning`, `macbook` or `other`. |
-| `native` | `null` when this driver serves it. Otherwise why the desktop uses it directly, as `reason` and perhaps `detail`: `off` (`enhanced_clicks`), `starting` (not taken over yet; `detail` says what is in the way), `not_selected` (`[touchpad] device`) or `unsupported`. |
+| `native` | `null` when this driver serves it. Otherwise why the desktop uses it directly, as `reason` and perhaps `detail`: `off` (`enhanced_clicks`), `starting` (not taken over yet; `detail` says what is in the way, if known), `not_selected` (`[touchpad] device`) or `unsupported`. |
 | `waiting` | The saved settings are not in use yet, because it is being touched. |
 | `size_mm` | Width and height, or `null` for a touchpad that is not served. |
 | `max_fingers` | How many fingers it can count, up to 5. |

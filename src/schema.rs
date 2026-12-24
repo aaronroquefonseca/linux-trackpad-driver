@@ -306,7 +306,11 @@ impl From<String> for Problem {
 /// Everything wrong with a user file on top of `system`. Empty when the
 /// driver would apply it.
 pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
-    let table: Table = match toml::from_str(text) {
+    if text.len() > reload::MAX_CONFIG_BYTES {
+        return vec![reload::too_large().into()];
+    }
+    let parsed = config::check_nesting(text).and_then(|()| toml::from_str::<Table>(text));
+    let table = match parsed {
         Ok(table) => table,
         Err(e) => {
             let before = e.span().and_then(|span| text.get(..span.start));
@@ -325,13 +329,13 @@ pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
             ..Problem::from(format!("want schema_version = {SCHEMA_VERSION}"))
         });
     }
-    check_values(&shared, None, &mut problems);
+    check_values(&shared, "", None, &mut problems);
     let sections = sections.as_ref().and_then(Value::as_array);
     for (index, section) in sections.into_iter().flatten().enumerate() {
         if let Some(section) = section.as_table() {
             let mut section = section.clone();
             section.remove("id");
-            check_values(&section, Some(index + 1), &mut problems);
+            check_values(&section, "", Some(index + 1), &mut problems);
         }
     }
     if problems.is_empty() {
@@ -341,18 +345,31 @@ pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
             problems.push(format!("{e:#}").into());
         }
     }
-    problems.truncate(MAX_PROBLEMS);
     problems
 }
 
-fn check_values(table: &Table, trackpad: Option<usize>, problems: &mut Vec<Problem>) {
-    for (key, value) in leaves(table) {
-        let result = match settings().iter().find(|setting| setting.key == key) {
-            None => Err("no such setting".to_string()),
-            Some(setting) if trackpad.is_some() && setting.scope != Scope::Trackpad => {
+/// Problems of the values below `prefix`. An unknown name is one problem, no
+/// matter what is in it: a small file can hold a lot of long paths.
+fn check_values(table: &Table, prefix: &str, trackpad: Option<usize>, problems: &mut Vec<Problem>) {
+    for (name, value) in table {
+        if problems.len() >= MAX_PROBLEMS {
+            return;
+        }
+        let key = format!("{prefix}{name}");
+        let inside = format!("{key}.");
+        let result = if let Some(setting) = find(&key) {
+            if trackpad.is_some() && setting.scope != Scope::Trackpad {
                 Err("cannot be set for a single trackpad".to_string())
+            } else {
+                setting.check(value)
             }
-            Some(setting) => setting.check(value),
+        } else if !settings().iter().any(|s| s.key.starts_with(&inside)) {
+            Err("no such setting".to_string())
+        } else if let Value::Table(table) = value {
+            check_values(table, &inside, trackpad, problems);
+            Ok(())
+        } else {
+            Err("want a table".to_string())
         };
         if let Err(message) = result {
             problems.push(Problem {
@@ -363,6 +380,18 @@ fn check_values(table: &Table, trackpad: Option<usize>, problems: &mut Vec<Probl
             });
         }
     }
+}
+
+/// The setting `key` sets. Finger counts in `[spoof]` are numbers, so `01` is
+/// `1`.
+fn find(key: &str) -> Option<&'static Setting> {
+    let number = key.starts_with("spoof.").then(|| key.rsplit_once('.'));
+    let number = number.flatten().and_then(|(table, number)| {
+        let number: u8 = number.parse().ok()?;
+        Some(format!("{table}.{number}"))
+    });
+    let key = number.as_deref().unwrap_or(key);
+    settings().iter().find(|setting| setting.key == key)
 }
 
 /// A setting's value on one trackpad.
@@ -396,7 +425,7 @@ pub fn effective(
     for (name, table) in files {
         for (is_section, part) in config::parts_for(table, pad) {
             for (key, value) in leaves(&part) {
-                if let Some(effective) = all.get_mut(&key) {
+                if let Some(effective) = find(&key).and_then(|s| all.get_mut(&s.key)) {
                     effective.value = value.clone();
                     effective.from = match is_section {
                         true => format!("{name}_trackpad"),
@@ -518,6 +547,18 @@ mod tests {
             1
         );
         assert_eq!(check("schema_version = 1\ntrackpad = 5", None).len(), 1);
+        assert_eq!(check("pointer = 5\nschema_version = 1", None).len(), 1);
+        assert_eq!(check("schema_version = 1\n[spoof.click]\n01 = 2", None), []);
+        let large = "#".repeat(reload::MAX_CONFIG_BYTES + 1);
+        assert_eq!(check(&large, None), [reload::too_large().into()]);
+        // One problem, and not a copy of the long name for each value.
+        let values = "0123456789abcdefghijklmnopqrstuvwxyz".chars();
+        let values: String = values.map(|name| format!("{name} = 1\n")).collect();
+        let name = "n".repeat(50_000);
+        let text = format!("schema_version = 1\n[{name}]\n{values}");
+        let problems = check(&text, None);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].key.as_ref(), Some(&name));
         let many: String = (0..999).map(|n| format!("x{n} = 1\n")).collect();
         assert_eq!(check(&many, None).len(), MAX_PROBLEMS);
     }
@@ -527,7 +568,7 @@ mod tests {
         let system: Table = toml::from_str(
             "schema_version = 1\npointer.speed = 50\nclick.margin = 6\n\
              click.click_1 = { action = \"a\", stagger_ms = 5 }\n\
-             [[trackpad]]\nid = \"Pad\"\nclick.margin = 7\nspoof.click.2 = 3",
+             [[trackpad]]\nid = \"Pad\"\nclick.margin = 7\nspoof.click.02 = 3",
         )
         .unwrap();
         let user: Table = toml::from_str("schema_version = 1\npointer.speed = 60").unwrap();
