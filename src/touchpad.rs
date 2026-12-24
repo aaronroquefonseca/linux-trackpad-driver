@@ -25,6 +25,7 @@ use toml::Table;
 use crate::apple_parse::TouchSource;
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, PadId};
+use crate::control::live::{Buzz, Feed};
 use crate::control::state::{Live, Native, Trackpad};
 use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT, STATE_PATIENCE};
 use crate::display::DisplayRate;
@@ -351,6 +352,7 @@ pub struct TouchpadSession {
     cfg: Option<Config>,
     /// Kept up to date by the daemon loop.
     display: Arc<DisplayRate>,
+    feed: Arc<Feed>,
     live: Option<LivePad>,
     next_scan: Instant,
     /// Last problem logged, so a lasting one is logged once.
@@ -369,11 +371,12 @@ pub fn warn_if_inactive(cfg: &Config) {
 }
 
 impl TouchpadSession {
-    pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
+    pub fn new(cfg: &Config, display: Arc<DisplayRate>, feed: Arc<Feed>) -> Self {
         warn_if_inactive(cfg);
         Self {
             cfg: wanted(cfg),
             display,
+            feed,
             live: None,
             next_scan: Instant::now(),
             last_problem: String::new(),
@@ -438,7 +441,12 @@ impl TouchpadSession {
         let pads = evdev_generic::scan(&evdev_generic::input_sysfs_dir());
         let (wait, problem) = match select(&cfg.touchpad.device, &pads) {
             Err(e) => (SCAN_INTERVAL, format!("{e:#}")),
-            Ok(pad) => match attach(&cfg.for_trackpad(&pad.pad_id()), pad, &self.display) {
+            Ok(pad) => match attach(
+                &cfg.for_trackpad(&pad.pad_id()),
+                pad,
+                &self.display,
+                &self.feed,
+            ) {
                 Ok(Some(live)) => {
                     self.live = Some(live);
                     (SCAN_INTERVAL, String::new())
@@ -512,6 +520,19 @@ impl TouchpadSession {
         pads.iter().map(describe).collect()
     }
 
+    /// Play a feedback if this is the pad served, as `wanted` has it, but at
+    /// the strength it was taken over with: the kernel has that one.
+    pub fn buzz(&self, node: &str, kind: Buzz, wanted: &Config) {
+        let Some(live) = self.live.as_ref().filter(|live| live.event == node) else {
+            return;
+        };
+        let own = wanted.for_trackpad(&live.id);
+        let own = pad_config(&own, live.force, live.haptics.is_some());
+        if let Some(proxy) = lock_bounded(live.manager.proxy(), STATE_PATIENCE) {
+            proxy.buzz(&own, kind);
+        }
+    }
+
     /// Give the pad back and remove its virtual devices. Safe to repeat.
     pub fn shutdown(&mut self) {
         if let Some(live) = self.live.take() {
@@ -581,7 +602,12 @@ fn needs_mouse_extras(pad: &PadInfo, pressure_clicks: bool) -> bool {
 }
 
 /// Take over `pad`. `None` = it is being touched, try again soon.
-fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Option<LivePad>> {
+fn attach(
+    cfg: &Config,
+    pad: &PadInfo,
+    display: &Arc<DisplayRate>,
+    feed: &Arc<Feed>,
+) -> Result<Option<LivePad>> {
     let node = format!("/dev/input/{}", pad.event);
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -648,6 +674,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     )
     .with_native_pad(geometry, pad.kernel_lifts_late);
     proxy.set_display(Arc::clone(display));
+    proxy.set_feed(Arc::clone(feed));
     let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));
     let (worker, control) = spawn_pump(
