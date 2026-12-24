@@ -39,7 +39,7 @@ pub const MAX_BYTE_VALUE: u16 = 255;
 /// Bounds for pointer speed percent (`100` = 1:1).
 pub const MIN_SPEED: u32 = 1;
 pub const MAX_SPEED: u32 = 1000;
-const MIN_OUTPUT_RATE_HZ: u32 = 60;
+pub const MIN_OUTPUT_RATE_HZ: u32 = 60;
 pub const MAX_OUTPUT_RATE_HZ: u32 = 500;
 /// Bounds for `[gesture] tap_time_ms`: below 100 ms five fingers cannot land
 /// and lift, above 1000 ms resting fingers would count as a tap.
@@ -186,6 +186,24 @@ fn trackpad_sections(layer: &toml::Table) -> Vec<(Vec<String>, &toml::Table)> {
         Some((one_or_more(section.get("id")?.clone()).ok()?, section))
     });
     sections.collect()
+}
+
+/// What one file says about `pad`, weakest first: its shared settings, then
+/// (marked `true`) the sections about this trackpad.
+pub fn parts_for(layer: &toml::Table, pad: &PadId) -> Vec<(bool, toml::Table)> {
+    let mut sections: Vec<_> = trackpad_sections(layer)
+        .into_iter()
+        .filter_map(|(ids, section)| Some((pad.matched_by(&ids)?, section.clone())))
+        .collect();
+    // Stable: the order in the file decides between equal matches.
+    sections.sort_by_key(|(quality, _)| *quality);
+    let mut shared = layer.clone();
+    shared.remove("trackpad");
+    let sections = sections.into_iter().map(|(_, mut section)| {
+        section.remove("id");
+        (true, section)
+    });
+    std::iter::once((false, shared)).chain(sections).collect()
 }
 
 /// Replace every key of `base` that `over` sets.
@@ -711,7 +729,7 @@ impl<'de> Deserialize<'de> for ActionBinding {
 }
 
 impl ActionBinding {
-    fn parse(&self) -> std::result::Result<ClickAction, String> {
+    pub fn parse(&self) -> std::result::Result<ClickAction, String> {
         if self.stagger_ms.is_some_and(|ms| ms > 500) {
             return Err("stagger_ms must be 0..=500 milliseconds".into());
         }
@@ -1082,18 +1100,8 @@ impl Config {
         }
         let mut merged = toml::Table::new();
         for layer in &self.layers {
-            let mut shared = layer.clone();
-            shared.remove("trackpad");
-            merge(&mut merged, shared);
-            let mut sections: Vec<_> = trackpad_sections(layer)
-                .into_iter()
-                .filter_map(|(ids, section)| Some((pad.matched_by(&ids)?, section.clone())))
-                .collect();
-            // Stable: the order in the file decides between equal matches.
-            sections.sort_by_key(|(quality, _)| *quality);
-            for (_, mut section) in sections {
-                section.remove("id");
-                merge(&mut merged, section);
+            for (_, part) in parts_for(layer, pad) {
+                merge(&mut merged, part);
             }
         }
         // Cannot fail: every part was checked, and none depends on another.

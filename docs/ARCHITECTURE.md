@@ -268,6 +268,17 @@ user file ────reader thread──┘        ▲
   device. Every grab is refused, and retried, while a physical button is held:
   the compositor would never see its release.
 
+## Control socket (`src/control.rs`, [CONTROL.md](CONTROL.md))
+
+- One thread serves every client with `poll(2)`. The daemon loop only hands it
+  the active user, the system file and, while someone is subscribed, the state
+  every 250 ms. A client that does not read its answers gets no new ones, and
+  nothing piles up.
+- `src/schema.rs` describes every setting for apps. `Config` still decides what
+  is valid; tests compare both on every limit, and defaults come from
+  `config/default.toml`.
+- `src/control/state.rs` is what an app is told about a trackpad.
+
 ## Daemon CLI
 
 - `ltd run [-c config]` — init loop + optional clicks pipeline.

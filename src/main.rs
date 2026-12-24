@@ -4,6 +4,7 @@ pub mod build_identity;
 pub mod cli;
 pub mod clicks;
 pub mod config;
+pub mod control;
 pub mod daemon;
 pub mod discovery;
 pub mod display;
@@ -21,6 +22,7 @@ pub mod proxy;
 pub mod pump;
 pub mod reload;
 pub mod resume;
+pub mod schema;
 #[cfg(test)]
 pub mod test_env;
 pub mod touchpad;

@@ -529,6 +529,12 @@ where
         idle
     }
 
+    /// Rate of the trackpad's reports, and the last automatic output rate.
+    /// `None` until known.
+    pub fn rates_hz(&self) -> (Option<f64>, Option<u32>) {
+        (self.report_rate.hz(), self.auto_rate)
+    }
+
     /// No finger, key or button is down or due.
     pub fn is_idle(&self) -> bool {
         self.contact_slots.iter().all(Option::is_none)
