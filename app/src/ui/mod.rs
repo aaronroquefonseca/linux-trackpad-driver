@@ -97,12 +97,13 @@ impl Ctx {
         if self.syncing.get() {
             return;
         }
-        let had_left = self.read(|s| s.without_left_click().is_none());
+        let before = self.read(State::without_left_click);
         f(&mut self.state.borrow_mut());
         self.sync();
-        let lost = self.read(|s| s.without_left_click().map(String::from));
-        if let Some(name) = lost.filter(|_| had_left && !self.asking.get()) {
-            self.ask_to_keep(&name);
+        let mut lost = self.read(State::without_left_click);
+        lost.retain(|p| before.iter().all(|b| b.id != p.id));
+        if let Some(pad) = lost.first().filter(|_| !self.asking.get()) {
+            self.ask_to_keep(&pad.name);
         }
         self.push();
     }
@@ -228,6 +229,9 @@ impl Ctx {
 
     /// Plays a buzz on the trackpad and shows it in the picture.
     pub fn buzz(&self, event: Event) {
+        if self.read(|s| s.pads.is_empty()) {
+            return;
+        }
         if !self.demo {
             self.play(event);
         }
@@ -582,7 +586,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         .build();
     let (reveal, c) = (revealer.clone(), ctx.clone());
     ctx.on_sync(move |s| {
-        let changes = s.settings.changes();
+        let changes = s.settings.changes(&s.pads);
         reveal.set_reveal_child(!changes.is_empty());
         row.set_orientation(across(s.narrow));
         right.set_homogeneous(s.narrow);
@@ -846,9 +850,12 @@ pub fn window(app: &adw::Application, demo: bool) {
     ctx.load_finishes();
     ctx.connect();
     let c = ctx.clone();
-    window.connect_close_request(move |_| {
-        c.save(true);
-        glib::Propagation::Proceed
+    window.connect_close_request(move |window| {
+        if c.finish() {
+            return glib::Propagation::Proceed;
+        }
+        window.set_visible(false);
+        glib::Propagation::Stop
     });
     // Before a comparison with the old settings runs out.
     glib::timeout_add_seconds_local(45, move || {

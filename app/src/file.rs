@@ -1,11 +1,11 @@
 //! The settings file: reading it, and changing single settings in it without
 //! touching the rest, comments included.
 
-use crate::settings::{all_ids, different, Catalog, Layer, Layers, Section, Value};
+use crate::settings::{different, Catalog, Layer, Layers, Section, Value};
 use serde_json::{json, Value as Json};
 use std::io::Write;
 use std::path::Path;
-use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, TableLike};
+use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike};
 
 fn read_doc(text: &str) -> Result<DocumentMut, String> {
     text.parse()
@@ -21,12 +21,6 @@ pub fn parse(text: &str, catalog: &Catalog) -> Result<Layers, String> {
         let ids = ids(section);
         let mut values = Layer::new();
         collect(section, "", catalog, &mut values);
-        // Later ones win, so two about the same trackpads work like one there.
-        if let Some(at) = layers.sections.iter().position(|s| s.ids == ids) {
-            let mut all = layers.sections.remove(at).values;
-            all.extend(values);
-            values = all;
-        }
         layers.sections.push(Section { ids, values });
     }
     layers.sections.retain(|s| !s.values.is_empty());
@@ -100,62 +94,106 @@ pub fn render(text: &str, to: &Layers, catalog: &Catalog) -> Result<String, Stri
             None => remove(root, &key),
         }
     }
-    let empty = Layer::new();
-    for of in all_ids(&from, to) {
-        let find = |l: &'_ Layers| -> Layer {
-            let found = l.sections.iter().find(|s| s.ids == *of);
-            found.map_or_else(|| empty.clone(), |s| s.values.clone())
-        };
-        let (was, now) = (find(&from), find(to));
-        let keys = different(&was, &now);
-        if keys.is_empty() {
-            continue;
-        }
-        if !sections(&mut doc).iter().any(|s| ids(*s) == *of) {
-            let mut section = Table::new();
-            section["id"] = match of.as_slice() {
-                [one] => toml_edit::value(one),
-                all => toml_edit::value(all.iter().collect::<Array>()),
-            };
-            let all = doc
-                .entry("trackpad")
-                .or_insert(Item::ArrayOfTables(Default::default()));
-            // Otherwise the check below reports it.
-            if let Some(all) = all.as_array_of_tables_mut() {
-                all.push(section);
-            }
-        }
-        for key in keys {
-            let mut all = sections(&mut doc);
-            all.retain(|s| ids(*s) == *of);
-            let last = all.pop();
-            all.iter_mut().for_each(|s| remove(*s, &key));
-            match (last, now.get(&key)) {
-                (Some(section), Some(value)) => put(section, &key, value),
-                (Some(section), None) => remove(section, &key),
-                (None, _) => {}
-            }
-        }
-        let all = doc.get_mut("trackpad");
-        if let Some(all) = all.and_then(Item::as_array_of_tables_mut) {
-            all.retain(|s| ids(s) != *of || s.len() > 1);
-            if all.is_empty() {
-                doc.remove("trackpad");
-            }
-        }
+    if from.sections != to.sections {
+        render_sections(&mut doc, &to.sections, catalog);
     }
     let out = doc.to_string();
     match parse(&out, catalog) {
-        Ok(layers) if same(&layers, to) => Ok(out),
+        Ok(layers) if layers == *to => Ok(out),
         _ => Err("The settings file is written in a way the app cannot change.".into()),
     }
 }
 
-/// The order of sections about other trackpads does not matter.
-fn same(a: &Layers, b: &Layers) -> bool {
-    a.shared == b.shared
-        && a.sections.len() == b.sections.len()
-        && a.sections.iter().all(|s| b.sections.contains(s))
+/// Rewrites the sections to be `to`, in that order. The caller checks the
+/// result.
+fn render_sections(doc: &mut DocumentMut, to: &[Section], catalog: &Catalog) {
+    let update = |section: &mut dyn TableLike, now: &Layer| {
+        let mut was = Layer::new();
+        collect(section, "", catalog, &mut was);
+        for key in different(&was, now) {
+            match now.get(&key) {
+                Some(value) => put(section, &key, value),
+                None => remove(section, &key),
+            }
+        }
+    };
+    let nothing = Layer::new();
+    let all = doc
+        .entry("trackpad")
+        .or_insert(Item::ArrayOfTables(Default::default()));
+    let Some(all) = all.as_array_of_tables_mut() else {
+        // Written in one line: only values can change.
+        let known = |s: &&mut dyn TableLike| {
+            let mut values = Layer::new();
+            collect(*s, "", catalog, &mut values);
+            !values.is_empty()
+        };
+        let old = sections(doc).into_iter().filter(known);
+        old.zip(to).for_each(|(s, to)| update(s, &to.values));
+        return;
+    };
+    let mut old: Vec<Table> = std::mem::take(all).into_iter().collect();
+    let mut new: Vec<Table> = vec![];
+    // One the app wants gone stays when it has something the app does not know.
+    let clean = |mut section: Table| {
+        update(&mut section, &nothing);
+        (section.len() > 1).then_some(section)
+    };
+    for (n, section) in to.iter().enumerate() {
+        let mut table = match first_match(&old, &to[n..], catalog) {
+            Some(at) => {
+                let skipped: Vec<_> = old.drain(..at).collect();
+                new.extend(skipped.into_iter().filter_map(clean));
+                old.remove(0)
+            }
+            None => {
+                let mut table = Table::new();
+                table["id"] = match section.ids.as_slice() {
+                    [one] => toml_edit::value(one),
+                    all => toml_edit::value(all.iter().collect::<Array>()),
+                };
+                // Tables are written by position: right before the next one.
+                table.set_position(old.first().and_then(Table::position));
+                table
+            }
+        };
+        update(&mut table, &section.values);
+        new.push(table);
+    }
+    new.extend(old.into_iter().filter_map(clean));
+    if new.is_empty() {
+        doc.remove("trackpad");
+    } else {
+        *all = new.into_iter().collect::<ArrayOfTables>();
+    }
+}
+
+/// Which of the tables in `old` becomes the first section of `to`, so that as
+/// many as possible keep what they are, comments included.
+fn first_match(old: &[Table], to: &[Section], catalog: &Catalog) -> Option<usize> {
+    let alike = |table: &Table, section: &Section| {
+        let mut values = Layer::new();
+        collect(table, "", catalog, &mut values);
+        match ids(table) == section.ids {
+            true => 1 + (values == section.values) as usize,
+            false => 0,
+        }
+    };
+    // best[t][o]: how alike the rest is, from section `t` and table `o` on.
+    let mut best = vec![vec![0; old.len() + 1]; to.len() + 1];
+    for t in (0..to.len()).rev() {
+        for o in (0..old.len()).rev() {
+            let both = match alike(&old[o], &to[t]) {
+                0 => 0,
+                n => n + best[t + 1][o + 1],
+            };
+            best[t][o] = both.max(best[t + 1][o]).max(best[t][o + 1]);
+        }
+    }
+    (0..old.len()).find(|&o| {
+        let n = alike(&old[o], &to[0]);
+        n > 0 && n + best[1][o + 1] == best[0][0]
+    })
 }
 
 fn put(table: &mut dyn TableLike, key: &str, value: &Value) {
@@ -225,7 +263,8 @@ pub fn load(path: &Path) -> std::io::Result<String> {
 }
 
 /// Replaces the file in one step, so that a crash cannot leave half of it.
-pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
+/// Does nothing and returns `false` when it does not have the text `old`.
+pub fn save(path: &Path, text: &str, old: Option<&str>) -> std::io::Result<bool> {
     let dir = path.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(dir)?;
     // Keeps a link, such as one into a folder of dotfiles.
@@ -241,9 +280,18 @@ pub fn save(path: &Path, text: &str) -> std::io::Result<()> {
         }
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
-        std::fs::rename(&new, &target)
+        // shortcut: a write between this and the rename is lost, which is a
+        // moment too short for a person. Swap the files if programs write it.
+        if old.is_some_and(|old| load(&target).ok().as_deref() != Some(old)) {
+            return Ok(false);
+        }
+        std::fs::rename(&new, &target).map(|()| true)
     };
-    write().inspect_err(|_| drop(std::fs::remove_file(&new)))
+    let saved = write();
+    if !matches!(saved, Ok(true)) {
+        let _ = std::fs::remove_file(&new);
+    }
+    saved
 }
 
 #[cfg(test)]
@@ -263,7 +311,7 @@ click_3 = { action = "Cmd+left", stagger_ms = 20 }
 5 = 1
 
 [[trackpad]]
-id = ["magic-usb-c", "aa:bb"] # desk
+id = "magic-usb-c" # desk
 pointer.speed = 80
 "#;
 
@@ -282,7 +330,7 @@ pointer.speed = 80
         let action = Value::Action("super+left".into(), Some(20));
         assert_eq!(layers.shared["click.click_3"], action);
         assert_eq!(layers.shared["spoof.slide.5"], Value::Int(1));
-        assert_eq!(layers.sections[0].ids, ["magic-usb-c", "aa:bb"]);
+        assert_eq!(layers.sections[0].ids, ["magic-usb-c"]);
         assert_eq!(layers.sections[0].values["pointer.speed"], Value::Int(80));
         assert!(parse("x = ", &catalog).is_err());
         // The driver's own file sets every setting to its default.
@@ -335,6 +383,54 @@ pointer.speed = 80
     }
 
     #[test]
+    fn keeps_the_order_that_decides_between_sections() {
+        let text = r#"
+[[trackpad]] # both
+id = ["magic-usb-c", "magic-lightning"]
+pointer.speed = 80
+
+[[trackpad]] # from a newer driver
+id = "other"
+unknown = 1
+
+[[trackpad]] # one
+id = "magic-usb-c"
+[trackpad.pointer]
+speed = 90
+
+[[trackpad]]
+id = ["magic-usb-c", "magic-lightning"]
+click.sensitivity = 50
+
+[pointer]
+speed = 70
+"#;
+        let catalog = demo::catalog();
+        let all = parse(text, &catalog).unwrap();
+        assert_eq!(all.sections.len(), 3);
+        // Take the first section out, then put it back.
+        let mut without = all.clone();
+        without.sections.remove(0);
+        let gone = render(text, &without, &catalog).unwrap();
+        assert!(
+            !gone.contains("# both") && gone.contains("unknown = 1"),
+            "{gone}"
+        );
+        let back = render(&gone, &all, &catalog).unwrap();
+        assert_eq!(parse(&back, &catalog).unwrap(), all);
+        assert!(
+            back.contains("# one") && back.contains("unknown = 1"),
+            "{back}"
+        );
+        // One more behind all others.
+        let mut more = all.clone();
+        more.sections.push(all.sections[1].clone());
+        more.sections.push(all.sections[0].clone());
+        let new = render(text, &more, &catalog).unwrap();
+        assert_eq!(parse(&new, &catalog).unwrap(), more);
+    }
+
+    #[test]
     fn starts_a_file_that_is_not_there() {
         let pads = demo::trackpads();
         let values = [("enhanced_clicks", Value::Bool(false))];
@@ -347,12 +443,13 @@ pointer.speed = 80
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("ltd-app-file-{}", std::process::id()));
         let path = dir.join("config/config.toml");
-        save(&path, "a").unwrap();
+        assert!(save(&path, "a", Some("")).unwrap());
         let real = dir.join("real.toml");
         std::fs::rename(&path, &real).unwrap();
         std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
         std::os::unix::fs::symlink(&real, &path).unwrap();
-        save(&path, "b").unwrap();
+        assert!(!save(&path, "c", Some("other")).unwrap());
+        assert!(save(&path, "b", Some("a")).unwrap());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "b");
         assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
         let mode = std::fs::metadata(&real).unwrap().permissions().mode();

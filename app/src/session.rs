@@ -161,20 +161,24 @@ impl Session {
         News::Accepted
     }
 
+    /// A change waits for the driver's answer.
+    pub fn is_saving(&self) -> bool {
+        matches!(self.want, Want::Save(_)) && self.trial.is_some()
+    }
+
     /// Writes an accepted change once it is quiet, or `now`.
     pub fn save(&mut self, now: bool) -> Result<News, String> {
         let Want::Save(text) = &self.want else {
             return Ok(News::Nothing);
         };
-        let quiet = self.accepted.is_some_and(|at| at.elapsed() >= QUIET);
-        if !now && !quiet {
+        let is_due = |at: Instant| now || at.elapsed() >= QUIET;
+        if !self.accepted.is_some_and(is_due) {
             return Ok(News::Nothing);
         }
         let failed = |e: std::io::Error| format!("Could not save your settings: {e}");
-        if file::load(&self.path).map_err(failed)? != self.text {
+        if !file::save(&self.path, text, Some(&self.text)).map_err(failed)? {
             return Ok(News::FileChanged);
         }
-        file::save(&self.path, text).map_err(failed)?;
         self.text = text.clone();
         self.saved = Some((file::hash(text), Instant::now()));
         self.accepted = None;
@@ -195,6 +199,8 @@ impl Session {
                 if self.want == Want::File {
                     self.apply();
                 }
+            } else if file::load(&self.path).is_ok_and(|text| text != self.text) {
+                return News::FileChanged;
             }
             return News::Nothing;
         }
@@ -331,12 +337,28 @@ mod tests {
     #[test]
     fn a_file_something_else_changed_is_not_overwritten() {
         let mut fx = Fixture::new("changed");
-        file::save(&fx.session.path, "other").unwrap();
         fx.session.want(Want::Save("mine".into()));
+        // Not even in a hurry without the driver's answer.
+        assert!(fx.session.is_saving());
+        fx.session.save(true).unwrap();
+        assert_eq!(fx.saved(), "");
+        let id = fx.asked().unwrap()["id"].clone();
+        fx.answer(&id, json!({ "problems": [] }));
+        file::save(&fx.session.path, "other", None).unwrap();
         assert_eq!(fx.session.save(true), Ok(News::FileChanged));
         assert_eq!(fx.saved(), "other");
         assert_eq!(fx.state(Some("other")), News::FileChanged);
         fx.session.reload().unwrap();
         assert_eq!(fx.state(Some("other")), News::Nothing);
+
+        // Also when that happens before the driver has read ours.
+        fx.session.want(Want::Save("mine".into()));
+        fx.asked();
+        let id = fx.asked().unwrap()["id"].clone();
+        fx.answer(&id, json!({ "problems": [] }));
+        fx.session.save(true).unwrap();
+        assert_eq!(fx.saved(), "mine");
+        file::save(&fx.session.path, "theirs", None).unwrap();
+        assert_eq!(fx.state(Some("theirs")), News::FileChanged);
     }
 }

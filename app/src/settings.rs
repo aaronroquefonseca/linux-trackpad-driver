@@ -208,7 +208,8 @@ pub struct Section {
     pub values: Layer,
 }
 
-/// What one file sets.
+/// What one file sets. Its sections are in the file's order, which decides
+/// between two about the same trackpad.
 #[derive(Clone, PartialEq, Default, Debug)]
 pub struct Layers {
     pub shared: Layer,
@@ -224,6 +225,15 @@ fn about(ids: &[String], pad: &Trackpad) -> u8 {
     best.unwrap_or(0)
 }
 
+/// Whether a section with `ids` is about `pad` and no other trackpad.
+fn is_only_about(ids: &[String], pad: &Trackpad) -> bool {
+    // One by name can be about several trackpads, so it is not enough for a
+    // trackpad that has an id.
+    let has_id = pad.ids.first().is_some_and(|id| *id != pad.kernel_name);
+    let is_enough = |id| about(std::slice::from_ref(id), pad) > has_id as u8;
+    !ids.is_empty() && ids.iter().all(is_enough)
+}
+
 impl Layers {
     fn own(&self, pad: &Trackpad, key: &str) -> Option<&Value> {
         let sections = self.sections.iter().enumerate();
@@ -234,16 +244,19 @@ impl Layers {
         mine.max_by_key(|m| m.0).map(|m| m.1)
     }
 
-    /// The section that wins over all others for `pad`, made when missing.
-    fn own_mut(&mut self, pad: &Trackpad) -> &mut Layer {
-        let best =
-            (0..self.sections.len()).max_by_key(|i| (about(&self.sections[*i].ids, pad), *i));
-        // One by name can be about several trackpads, so it is not enough for
-        // a trackpad that has an id.
-        let has_id = pad.ids.first().is_some_and(|id| *id != pad.kernel_name);
-        let enough = 1 + has_id as u8;
-        let at = best.filter(|i| about(&self.sections[*i].ids, pad) >= enough);
-        let at = at.unwrap_or_else(|| {
+    /// Where to put `pad`'s own value for `key` so that it wins and reaches no
+    /// other trackpad.
+    fn own_mut(&mut self, pad: &Trackpad, key: &str) -> &mut Layer {
+        let mine = self
+            .sections
+            .iter()
+            .rposition(|s| is_only_about(&s.ids, pad));
+        let wins = |i: &usize| {
+            let best = about(&self.sections[*i].ids, pad);
+            let mut later = self.sections[i + 1..].iter();
+            !later.any(|s| s.values.contains_key(key) && about(&s.ids, pad) >= best)
+        };
+        let at = mine.filter(wins).unwrap_or_else(|| {
             self.sections.push(Section {
                 ids: pad.ids.first().cloned().into_iter().collect(),
                 values: Layer::new(),
@@ -253,19 +266,10 @@ impl Layers {
         &mut self.sections[at].values
     }
 
-    fn drop_own(&mut self, pad: &Trackpad, key: Option<&str>) {
-        for section in &mut self.sections {
-            if about(&section.ids, pad) > 0 {
-                section
-                    .values
-                    .retain(|k, _| key.is_some_and(|key| key != k));
-            }
-        }
-    }
-
-    fn section(&self, ids: &[String]) -> Option<&Layer> {
-        let found = self.sections.iter().find(|s| s.ids == ids);
-        found.map(|s| &s.values)
+    /// What the sections with exactly these ids set together.
+    fn section(&self, ids: &[String]) -> Layer {
+        let found = self.sections.iter().filter(|s| s.ids == ids);
+        found.flat_map(|s| s.values.clone()).collect()
     }
 }
 
@@ -352,10 +356,18 @@ impl Settings {
     }
 
     pub fn get(&self, pad: &Trackpad, key: &str) -> &Value {
-        let user = self.view();
-        let set = user.own(pad, key).or(user.shared.get(key));
-        set.or_else(|| self.system.own(pad, key))
-            .unwrap_or_else(|| self.shared(user, key))
+        self.value(self.view(), pad, key)
+    }
+
+    fn value<'a>(&'a self, user: &'a Layers, pad: &Trackpad, key: &str) -> &'a Value {
+        user.own(pad, key)
+            .unwrap_or_else(|| self.value_for_all(user, pad, key))
+    }
+
+    /// What applies to `pad` without a value of its own in the user's file.
+    fn value_for_all<'a>(&'a self, user: &'a Layers, pad: &Trackpad, key: &str) -> &'a Value {
+        let set = user.shared.get(key).or_else(|| self.system.own(pad, key));
+        set.unwrap_or_else(|| self.shared(user, key))
     }
 
     pub fn int(&self, pad: &Trackpad, key: &str) -> i64 {
@@ -437,28 +449,47 @@ impl Settings {
             })
             .collect();
         let name = format!("{:?} {scope:?} {}", values.first().map(|v| v.0), pad.id);
-        self.edit(&name, |layers| {
-            for (key, value, needed, per_trackpad) in values {
-                if scope == Scope::ThisOne && per_trackpad {
-                    layers.own_mut(pad).insert(key.to_string(), value);
-                    continue;
-                }
-                layers.drop_own(pad, Some(key));
-                if needed {
-                    layers.shared.insert(key.to_string(), value);
-                } else {
-                    layers.shared.remove(key);
-                }
+        let mut next = self.now.clone();
+        for (key, value, needed, per_trackpad) in values {
+            if scope == Scope::ThisOne && per_trackpad {
+                next.own_mut(pad, key).insert(key.to_string(), value);
+                continue;
             }
-        });
+            if needed {
+                next.shared.insert(key.to_string(), value);
+            } else {
+                next.shared.remove(key);
+            }
+            self.share(&mut next, pad, key);
+        }
+        self.edit(&name, |layers| *layers = next);
         Ok(())
+    }
+
+    /// Makes `pad` use the shared value in `layers`, and no other trackpad
+    /// change.
+    fn share(&self, layers: &mut Layers, pad: &Trackpad, key: &str) {
+        for section in &mut layers.sections {
+            if is_only_about(&section.ids, pad) {
+                section.values.remove(key);
+            }
+        }
+        let shared = self.shared(layers, key).clone();
+        // A section it has in common with others, or one of the system file,
+        // can still decide. Then it needs the shared value as its own.
+        if *self.value(layers, pad, key) != shared {
+            layers.own_mut(pad, key).insert(key.into(), shared);
+        }
     }
 
     /// Makes a trackpad follow the shared value again, for one key or for all.
     pub fn drop_own(&mut self, pad: &Trackpad, key: Option<&str>) {
-        self.edit(&format!("drop {} {key:?}", pad.id), |layers| {
-            layers.drop_own(pad, key)
-        });
+        let keys = key.map_or_else(|| self.own_keys(pad), |key| vec![key.into()]);
+        let mut next = self.now.clone();
+        for key in &keys {
+            self.share(&mut next, pad, key);
+        }
+        self.edit(&format!("drop {} {key:?}", pad.id), |layers| *layers = next);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -506,41 +537,53 @@ impl Settings {
 
     pub fn undo_change(&mut self, change: &Change) {
         let Change { only, key, .. } = change;
-        let was = match only {
-            Some(ids) => self.before.section(ids),
-            None => Some(&self.before.shared),
+        let before = &self.before;
+        let mut next = self.now.clone();
+        let layer = match only {
+            Some(ids) => {
+                let mine = next.sections.iter_mut().filter(|s| s.ids == *ids);
+                mine.for_each(|s| drop(s.values.remove(key)));
+                let has_key = |s: &Section| s.ids == *ids && s.values.contains_key(key);
+                let was = before.sections.iter().rposition(has_key);
+                let at = next.sections.iter().rposition(|s| s.ids == *ids);
+                let at = at.unwrap_or_else(|| {
+                    // Back to its place: the order decides which one wins.
+                    let after = &before.sections[was.map_or(0, |i| i + 1)..];
+                    let next_one = |s: &Section| after.iter().any(|a| a.ids == s.ids);
+                    let place = next.sections.iter().position(next_one);
+                    let place = place.unwrap_or(next.sections.len());
+                    let (ids, values) = (ids.clone(), Layer::new());
+                    next.sections.insert(place, Section { ids, values });
+                    place
+                });
+                &mut next.sections[at].values
+            }
+            None => &mut next.shared,
         };
-        let was = was.and_then(|layer| layer.get(key)).cloned();
-        self.edit("undo one", |layers| {
-            let layer = match only {
-                Some(ids) => {
-                    let at = layers.sections.iter().position(|s| s.ids == *ids);
-                    let at = at.unwrap_or_else(|| {
-                        layers.sections.push(Section {
-                            ids: ids.clone(),
-                            values: Layer::new(),
-                        });
-                        layers.sections.len() - 1
-                    });
-                    &mut layers.sections[at].values
-                }
-                None => &mut layers.shared,
-            };
-            match was {
-                Some(value) => layer.insert(key.clone(), value),
-                None => layer.remove(key),
-            };
-        });
+        let was = match only {
+            Some(ids) => before.section(ids).remove(key),
+            None => before.shared.get(key).cloned(),
+        };
+        match was {
+            Some(value) => layer.insert(key.clone(), value),
+            None => layer.remove(key),
+        };
+        self.edit("undo one", |layers| *layers = next);
     }
 
-    pub fn changes(&self) -> Vec<Change> {
+    /// What differs from before. `pads` tells what a section replaces.
+    pub fn changes(&self, pads: &[Trackpad]) -> Vec<Change> {
         let (before, now) = (&self.before, &self.now);
         let mut out = vec![];
         let mut compare = |only: Option<&Vec<String>>, a: &Layer, b: &Layer| {
             for key in different(a, b) {
+                let pad = only.and_then(|ids| pads.iter().find(|p| about(ids, p) > 0));
                 let value = |layer: &Layer, layers| {
                     let set = layer.get(&key).cloned();
-                    set.unwrap_or_else(|| self.shared(layers, &key).clone())
+                    set.unwrap_or_else(|| match pad {
+                        Some(pad) => self.value_for_all(layers, pad, &key).clone(),
+                        None => self.shared(layers, &key).clone(),
+                    })
                 };
                 out.push(Change {
                     only: only.cloned(),
@@ -552,8 +595,7 @@ impl Settings {
         };
         compare(None, &before.shared, &now.shared);
         for ids in all_ids(before, now) {
-            let get = |l: &Layers| l.section(ids).cloned().unwrap_or_default();
-            compare(Some(ids), &get(before), &get(now));
+            compare(Some(ids), &before.section(ids), &now.section(ids));
         }
         out
     }
@@ -567,7 +609,7 @@ pub fn different(a: &Layer, b: &Layer) -> Vec<String> {
 }
 
 /// Whom the sections of either are about.
-pub fn all_ids<'a>(a: &'a Layers, b: &'a Layers) -> Vec<&'a Vec<String>> {
+fn all_ids<'a>(a: &'a Layers, b: &'a Layers) -> Vec<&'a Vec<String>> {
     let mut all = vec![];
     for section in a.sections.iter().chain(&b.sections) {
         if !all.contains(&&section.ids) {
@@ -634,9 +676,9 @@ mod tests {
         assert_eq!(s.int(a, KEY), 60);
         s.redo();
         assert_eq!(s.int(a, KEY), 70);
-        assert_eq!(s.changes().len(), 2);
+        assert_eq!(s.changes(&pads).len(), 2);
         s.undo_all();
-        assert_eq!((s.int(a, KEY), s.changes().len()), (30, 0));
+        assert_eq!((s.int(a, KEY), s.changes(&pads).len()), (30, 0));
         s.undo();
         assert_eq!(s.int(a, KEY), 70);
     }
@@ -647,10 +689,14 @@ mod tests {
         let a = &pads[0];
         set(&mut s, a, Scope::All, 60);
         set(&mut s, a, Scope::ThisOne, 70);
-        let own = s.changes().into_iter().find(|c| c.only.is_some()).unwrap();
+        let own = s
+            .changes(&pads)
+            .into_iter()
+            .find(|c| c.only.is_some())
+            .unwrap();
         assert_eq!((&own.from, &own.to), (&Value::Int(30), &Value::Int(70)));
         s.undo_change(&own);
-        assert_eq!((s.int(a, KEY), s.changes().len()), (60, 1));
+        assert_eq!((s.int(a, KEY), s.changes(&pads).len()), (60, 1));
     }
 
     #[test]
@@ -676,7 +722,7 @@ mod tests {
             let both = [("pointer.speed", Value::Int(50)), (key, value)];
             assert!(s.set(&pads[0], Scope::All, &both).is_err());
         }
-        assert!(s.changes().is_empty());
+        assert!(s.changes(&pads).is_empty());
     }
 
     #[test]
@@ -695,7 +741,7 @@ mod tests {
         assert_eq!((s.int(a, KEY), s.int(b, KEY)), (90, 50));
         set(&mut s, a, Scope::All, 50);
         assert_eq!((s.int(a, KEY), s.int(b, KEY)), (50, 50));
-        assert_eq!(s.changes()[0].from, Value::Int(50));
+        assert_eq!(s.changes(&pads)[0].from, Value::Int(50));
 
         // A default has to be written when the system file differs.
         s.set_system(Layers {
@@ -723,10 +769,61 @@ mod tests {
             }],
         };
         assert_eq!(layers.own(&pad, KEY), Some(&Value::Int(80)));
-        layers.own_mut(&pad).insert(KEY.into(), Value::Int(10));
+        layers.own_mut(&pad, KEY).insert(KEY.into(), Value::Int(10));
         layers.sections.reverse();
         assert_eq!(layers.own(&pad, KEY), Some(&Value::Int(10)));
         assert_eq!(layers.own(&twin, KEY), Some(&Value::Int(80)));
+    }
+
+    #[test]
+    fn a_section_about_several_keeps_its_values_for_the_others() {
+        let pads = demo::trackpads();
+        let (a, b) = (&pads[0], &pads[1]);
+        let section = |ids: &[&Trackpad], v| Section {
+            ids: ids.iter().map(|p| p.ids[0].clone()).collect(),
+            values: Layer::from([(KEY.to_string(), Value::Int(v))]),
+        };
+        let both = Layers {
+            shared: Layer::new(),
+            sections: vec![section(&[a], 70), section(&[a, b], 80)],
+        };
+        let mut s = Settings::new(demo::catalog(), Layers::default(), both.clone());
+        // The later section wins, so a's old one is not the place for it.
+        set(&mut s, a, Scope::ThisOne, 60);
+        assert_eq!((s.int(a, KEY), s.int(b, KEY)), (60, 80));
+        set(&mut s, a, Scope::All, 50);
+        assert_eq!((s.int(a, KEY), s.int(b, KEY)), (50, 80));
+        s.drop_own(b, None);
+        assert_eq!((s.int(a, KEY), s.int(b, KEY)), (50, 50));
+
+        // Undoing the removal of a section brings back its place, too.
+        let both = Layers {
+            shared: Layer::new(),
+            sections: vec![section(&[b], 80), section(&[a, b], 90)],
+        };
+        let mut s = Settings::new(demo::catalog(), Layers::default(), both.clone());
+        s.edit("", |l| drop(l.sections.remove(0)));
+        let change = s.changes(&pads).remove(0);
+        s.undo_change(&change);
+        assert_eq!(s.now, both);
+    }
+
+    #[test]
+    fn the_shared_value_replaces_one_of_the_system_file() {
+        let pads = demo::trackpads();
+        let a = &pads[0];
+        let system = Layers {
+            shared: Layer::new(),
+            sections: vec![Section {
+                ids: a.ids.clone(),
+                values: Layer::from([(KEY.to_string(), Value::Int(90))]),
+            }],
+        };
+        let mut s = Settings::new(demo::catalog(), system, Layers::default());
+        set(&mut s, a, Scope::ThisOne, 60);
+        assert_eq!(s.changes(&pads)[0].from, Value::Int(90));
+        s.drop_own(a, Some(KEY));
+        assert_eq!(s.int(a, KEY), 30);
     }
 
     #[test]

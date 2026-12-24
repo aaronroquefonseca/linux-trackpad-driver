@@ -156,10 +156,16 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         let thumb = area_shaker(&top);
         button.connect_clicked(move |_| {
             c.buzz(Event::Click);
+            let id = c.read(|s| s.pad().id.clone());
             for later in [300, 600] {
-                let c = c.clone();
+                let (c, id) = (c.clone(), id.clone());
                 let wait = std::time::Duration::from_millis(later);
-                glib::timeout_add_local_once(wait, move || c.buzz(Event::Click));
+                glib::timeout_add_local_once(wait, move || {
+                    // Not on another one picked meanwhile.
+                    if c.read(|s| !s.pads.is_empty() && s.pad().id == id) {
+                        c.buzz(Event::Click);
+                    }
+                });
             }
             thumb();
         });

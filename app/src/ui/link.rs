@@ -36,6 +36,8 @@ pub struct Link {
     /// The next change is one to wait with, and how many there were.
     pub slow: Cell<bool>,
     slowed: Cell<u32>,
+    /// The window is only waiting for the driver to accept the last change.
+    closing: Cell<bool>,
 }
 
 /// Why there is nothing to set up.
@@ -145,11 +147,16 @@ impl Ctx {
                 let catalog = demo::catalog().updated(Catalog::new(schema));
                 let nothing = Layers::default();
                 self.state.borrow_mut().settings = Settings::new(catalog, nothing.clone(), nothing);
+                self.link.system.take();
             }
             return;
         }
         let news = self.with_session(|s| s.answered(&message));
         match news {
+            Some(News::Accepted | News::Refused(_)) if self.link.closing.get() => {
+                self.save(true);
+                self.window.destroy();
+            }
             Some(News::Accepted) => {
                 let ctx = self.clone();
                 // A little later, so that the time is up for sure.
@@ -198,12 +205,15 @@ impl Ctx {
         }
         let system = Some(state.files.system.clone());
         if *self.link.system.borrow() != system {
-            // The user can read it, or the defaults have to do.
-            let text = std::fs::read_to_string(&state.files.system.path).unwrap_or_default();
-            let mut s = self.state.borrow_mut();
-            let layers = file::parse(&text, &s.settings.catalog).unwrap_or_default();
-            s.settings.set_system(layers);
-            drop(s);
+            if state.files.system.status == "rejected" {
+                self.say("The system settings file has a mistake. The driver still uses the settings from before it.");
+            } else {
+                // The user can read it, or the defaults have to do.
+                let text = std::fs::read_to_string(&state.files.system.path).unwrap_or_default();
+                let mut s = self.state.borrow_mut();
+                let layers = file::parse(&text, &s.settings.catalog).unwrap_or_default();
+                s.settings.set_system(layers);
+            }
             self.link.system.replace(system);
         }
         let is_first = !self.link.loaded.replace(true);
@@ -309,6 +319,24 @@ impl Ctx {
         });
     }
 
+    /// Saves the last change before the window closes. Returns whether it can
+    /// close now. If not, it does once the driver has answered.
+    pub fn finish(&self) -> bool {
+        if self.link.closing.replace(true) {
+            return true;
+        }
+        // Not later, as for a touchpad.
+        self.link.slowed.set(self.link.slowed.get() + 1);
+        self.push();
+        self.save(true);
+        if self.with_session(|s| s.is_saving()) != Some(true) {
+            return true;
+        }
+        let window = self.window.clone();
+        glib::timeout_add_local_once(RETRY, move || window.destroy());
+        false
+    }
+
     /// Asks the driver for touches while someone can see them.
     pub fn watch(&self, on: bool) {
         self.with_session(|s| s.send("watch", json!({ "on": on })));
@@ -347,6 +375,10 @@ impl Ctx {
 
     fn play_due(&self) {
         let link = &self.link;
+        if self.read(|s| s.pads.is_empty()) {
+            link.buzz_due.take();
+            return;
+        }
         // The driver plays nothing into a press. It would feel like part of it.
         if link.buzz_due.get().is_none() || self.read(|s| s.press.pressed) {
             return;
@@ -391,7 +423,7 @@ impl Ctx {
                 doc["colors"][id] = toml_edit::value(finish.name());
             }
         });
-        if let Err(e) = file::save(&app_path(), &doc.to_string()) {
+        if let Err(e) = file::save(&app_path(), &doc.to_string(), None) {
             self.say(&format!("Could not save the color: {e}"));
         }
     }
@@ -473,6 +505,12 @@ impl Ctx {
             .description(glib::markup_escape_text(&text))
             .child(&content)
             .build();
+        // Its controls are about a trackpad that is gone.
+        let dialog = self.window.visible_dialog();
+        let was_main = self.views.visible_child_name().as_deref() == Some("main");
+        if let Some(dialog) = dialog.filter(|_| was_main) {
+            dialog.force_close();
+        }
         self.missing.set_child(Some(&page));
         self.views.set_visible_child_name("missing");
         // Otherwise the command gets it, and is shown selected.

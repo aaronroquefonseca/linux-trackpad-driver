@@ -347,9 +347,7 @@ fn level_row(ctx: &Ctx, level: &'static str) -> gtk::Widget {
     let row = row(level, level_name(level));
     let c = ctx.clone();
     row.button.connect_clicked(move |_| {
-        // With "use the action of the number Linux sees", edit that one.
-        let n = c.read(|s| s.spoofed(level, s.fingers).0);
-        editor::open(&c, level, format!("{level}.{level}_{n}"), Some(n));
+        editor::open(&c, level, Some(c.read(|s| s.fingers)));
     });
     let button = row.button.clone();
     let active = move |s: &State| {
@@ -394,7 +392,7 @@ fn gesture_row(ctx: &Ctx, gesture: &'static str) -> gtk::Widget {
     let row = row("gesture", level_name(gesture));
     let c = ctx.clone();
     row.button
-        .connect_clicked(move |_| editor::open(&c, gesture, format!("gesture.{gesture}"), None));
+        .connect_clicked(move |_| editor::open(&c, gesture, None));
     points_at(ctx, &row.button, gesture);
     let out = row.button.clone();
     ctx.on_sync(move |s| {

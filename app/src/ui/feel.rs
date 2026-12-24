@@ -670,18 +670,19 @@ fn drag_lines(ctx: &Ctx, area: &gtk::DrawingArea) {
                     vec![("click.sensitivity", Value::Int(p.clamp(1, max)))]
                 }
                 (Pressure::Magic, _) => {
-                    let offset = (p - feel.click as i64).clamp(3, max - feel.click as i64);
+                    let room = max - feel.click as i64;
+                    let offset = (p - feel.click as i64).max(3).min(room);
                     vec![("force.force_offset", Value::Int(offset))]
                 }
                 (_, Event::Click) => {
                     let top = feel.force.map_or(max, |f| f as i64 - 1);
-                    let p = p.clamp(2, top);
+                    let p = p.min(top).max(2);
                     let release = (p - (feel.click - feel.release) as i64).clamp(1, p - 1);
                     thresholds(p, release)
                 }
                 _ => vec![(
                     "touchpad.force_pressure",
-                    Value::Int(p.clamp(feel.click as i64 + 1, max)),
+                    Value::Int(p.min(max).max(feel.click as i64 + 1)),
                 )],
             }
         });

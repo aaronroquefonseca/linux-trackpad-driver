@@ -189,25 +189,25 @@ impl State {
         Some(format!("Changes here apply {list}."))
     }
 
-    /// Names a trackpad that is on but has no way left to do a left click.
-    pub fn without_left_click(&self) -> Option<&str> {
-        let s = &self.settings;
-        let clicks = |p: &&Trackpad| {
+    /// The trackpads that are on but have no way left to do a left click.
+    pub fn without_left_click(&self) -> Vec<Trackpad> {
+        let clicks = |p: &Trackpad| {
+            let has_force = Feel::of(p, &self.settings).force.is_some();
             (1..=p.fingers).any(|n| {
-                let force = Feel::of(p, s).force.is_some();
-                s.keys(p, &format!("click.click_{n}")) == "left"
-                    || (force && s.keys(p, &format!("force.force_{n}")) == "left")
+                let is_left = |level| self.action_on(p, level, n) == "left";
+                is_left("click") || (has_force && is_left("force"))
             })
         };
-        self.connected()
-            .filter(|p| self.is_on(p))
-            .find(|p| !clicks(p))
-            .map(|p| p.name.as_str())
+        let on = self.connected().filter(|p| self.is_on(p));
+        on.filter(|p| !clicks(p)).cloned().collect()
     }
 
     /// The finger count whose action runs, and the count Linux sees.
     pub fn spoofed(&self, level: &str, n: u8) -> (u8, u8) {
-        let pad = self.pad();
+        self.spoofed_on(self.pad(), level, n)
+    }
+
+    fn spoofed_on(&self, pad: &Trackpad, level: &str, n: u8) -> (u8, u8) {
         let seen = match self.settings.int(pad, &format!("spoof.{level}.{n}")) {
             0 => n,
             seen => seen as u8,
@@ -220,9 +220,12 @@ impl State {
     }
 
     pub fn action(&self, level: &str, n: u8) -> &str {
-        let n = self.spoofed(level, n).0;
-        self.settings
-            .keys(self.pad(), &format!("{level}.{level}_{n}"))
+        self.action_on(self.pad(), level, n)
+    }
+
+    fn action_on(&self, pad: &Trackpad, level: &str, n: u8) -> &str {
+        let n = self.spoofed_on(pad, level, n).0;
+        self.settings.keys(pad, &format!("{level}.{level}_{n}"))
     }
 }
 
@@ -273,17 +276,30 @@ mod tests {
     #[test]
     fn losing_the_last_left_click_is_noticed_on_any_trackpad() {
         let mut s = State::demo();
-        assert_eq!(s.without_left_click(), None);
+        let names = |s: &State| -> Vec<String> {
+            let lost = s.without_left_click().into_iter();
+            lost.map(|p| p.name).collect()
+        };
+        assert_eq!(names(&s), [""; 0]);
         s.scope = Scope::ThisOne;
         let gone = [("click.click_1", Value::action("none"))];
         s.set(&gone).unwrap();
-        assert_eq!(s.without_left_click(), Some("Magic Trackpad"));
+        assert_eq!(names(&s), ["Magic Trackpad"]);
         s.set(&[("click.click_3", Value::action("left"))]).unwrap();
-        assert_eq!(s.without_left_click(), None);
+        assert_eq!(names(&s), [""; 0]);
+        // Three fingers now do what one finger does, which is nothing.
+        let follow = [
+            ("spoof.click.3", Value::Int(1)),
+            ("spoof.actions_follow_spoof", Value::Bool(true)),
+        ];
+        s.set(&follow).unwrap();
+        assert_eq!(names(&s), ["Magic Trackpad"]);
+        s.set(&[("spoof.actions_follow_spoof", Value::Bool(false))])
+            .unwrap();
         // A trackpad Linux handles by itself does not count.
         s.set(&[("click.click_3", Value::action("none"))]).unwrap();
         s.set(&[("enhanced_clicks", Value::Bool(false))]).unwrap();
-        assert_eq!(s.without_left_click(), None);
+        assert_eq!(names(&s), [""; 0]);
     }
 
     #[test]

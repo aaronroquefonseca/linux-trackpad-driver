@@ -13,8 +13,16 @@ use adw::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// Edits the action in `key`. `fingers` is set for touches, not for gestures.
-pub fn open(ctx: &Ctx, level: &'static str, key: String, fingers: Option<u8>) {
+/// The setting that holds the action. Another one when the finger count Linux
+/// sees decides, which can change while the editor is open.
+type Key = Rc<dyn Fn(&State) -> String>;
+
+/// Edits an action. `fingers` is set for touches, not for gestures.
+pub fn open(ctx: &Ctx, level: &'static str, fingers: Option<u8>) {
+    let key: Key = Rc::new(move |s| match fingers {
+        Some(n) => format!("{level}.{level}_{}", s.spoofed(level, n).0),
+        None => format!("gesture.{level}"),
+    });
     let name = level_name(level).to_lowercase();
     let title = format!("{}, {name}", finger_name(fingers.unwrap_or(5)));
     ctx.dialog(&title, |ctx, dialog| {
@@ -31,20 +39,25 @@ pub fn open(ctx: &Ctx, level: &'static str, key: String, fingers: Option<u8>) {
     });
 }
 
-fn action(s: &State, key: &str) -> (String, Option<i64>) {
-    match s.settings.get(s.pad(), key) {
+fn action(s: &State, key: &Key) -> (String, Option<i64>) {
+    match s.settings.get(s.pad(), &key(s)) {
         Value::Action(keys, pause) => (keys.clone(), *pause),
         _ => ("none".into(), None),
     }
 }
 
-fn set_keys(ctx: &Ctx, key: &str, keys: String) {
+fn set_keys(ctx: &Ctx, key: &Key, keys: String) {
     let pause = ctx.read(|s| action(s, key).1);
-    ctx.set(key, Value::Action(keys, pause));
+    set_action(ctx, key, keys, pause);
+}
+
+fn set_action(ctx: &Ctx, key: &Key, keys: String, pause: Option<i64>) {
+    let key = ctx.read(|s| key(s));
+    ctx.set(&key, Value::Action(keys, pause));
 }
 
 /// The action now, and a button to type a new one.
-fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &str) -> gtk::Widget {
+fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> gtk::Widget {
     let name = gtk::Label::builder()
         .css_classes(["title-3"])
         .wrap(true)
@@ -67,7 +80,7 @@ fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &str) -> gtk::Widget {
     let help = soft("If your desktop catches the keys first, build the shortcut below.");
     help.add_css_class("caption");
     help.set_visible(false);
-    let k = key.to_string();
+    let k = key.clone();
     ctx.on_sync(move |s| {
         let (keys, _) = action(s, &k);
         name.set_label(&action_name(&keys));
@@ -95,7 +108,7 @@ fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &str) -> gtk::Widget {
     });
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let (c, k, r) = (ctx.clone(), key.to_string(), record.clone());
+    let (c, k, r) = (ctx.clone(), key.clone(), record.clone());
     keys.connect_key_pressed(move |_, _, code, held| {
         if !r.is_active() {
             return gtk::glib::Propagation::Proceed;
@@ -161,9 +174,9 @@ fn chip(
     slot.upcast()
 }
 
-fn common(ctx: &Ctx, level: &str, key: &str) -> gtk::Widget {
+fn common(ctx: &Ctx, level: &str, key: &Key) -> gtk::Widget {
     let choice = |text: &str, keys: &'static str| {
-        let (k, k2) = (key.to_string(), key.to_string());
+        let (k, k2) = (key.clone(), key.clone());
         chip(
             ctx,
             text,
@@ -197,9 +210,9 @@ fn common(ctx: &Ctx, level: &str, key: &str) -> gtk::Widget {
     out.upcast()
 }
 
-fn own_keys(ctx: &Ctx, key: &str) -> gtk::Widget {
+fn own_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
     let part = |name: &'static str| {
-        let (k, k2) = (key.to_string(), key.to_string());
+        let (k, k2) = (key.clone(), key.clone());
         chip(
             ctx,
             &key_name(name),
@@ -237,7 +250,7 @@ fn own_keys(ctx: &Ctx, key: &str) -> gtk::Widget {
     list.set_enable_search(true);
     list.set_search_match_mode(gtk::StringFilterMatchMode::Substring);
     list.set_halign(gtk::Align::Start);
-    let (c, k, n) = (ctx.clone(), key.to_string(), names.clone());
+    let (c, k, n) = (ctx.clone(), key.clone(), names.clone());
     list.connect_selected_notify(move |list| {
         if c.syncing.get() {
             return;
@@ -249,7 +262,7 @@ fn own_keys(ctx: &Ctx, key: &str) -> gtk::Widget {
         }
         set_keys(&c, &k, join(keys));
     });
-    let (l, k) = (list.clone(), key.to_string());
+    let (l, k) = (list.clone(), key.clone());
     ctx.on_sync(move |s| {
         let keys = split(&action(s, &k).0);
         let at = names.iter().position(|n| keys.contains(n));
@@ -280,7 +293,7 @@ fn own_keys(ctx: &Ctx, key: &str) -> gtk::Widget {
 }
 
 /// Shown for actions with both a key and a mouse button.
-fn pause(ctx: &Ctx, key: &str) -> gtk::Widget {
+fn pause(ctx: &Ctx, key: &Key) -> gtk::Widget {
     // What an action uses without a pause of its own.
     fn shared(s: &State, key: &str) -> i64 {
         let cut = s.settings.keys(s.pad(), "force.transition_mode") == "cut";
@@ -310,19 +323,19 @@ fn pause(ctx: &Ctx, key: &str) -> gtk::Widget {
     }
     let text = soft("");
     let out = column(4, &[top.upcast_ref(), text.upcast_ref()]);
-    let (c, k) = (ctx.clone(), key.to_string());
+    let (c, k) = (ctx.clone(), key.clone());
     exact.connect_value_changed(move |exact| {
         if !c.syncing.get() {
             let keys = c.read(|s| action(s, &k).0);
-            c.set(&k, Value::Action(keys, Some(exact.value_as_int() as i64)));
+            set_action(&c, &k, keys, Some(exact.value_as_int() as i64));
         }
     });
-    let (c, k) = (ctx.clone(), key.to_string());
+    let (c, k) = (ctx.clone(), key.clone());
     back.connect_clicked(move |_| {
         let keys = c.read(|s| action(s, &k).0);
-        c.set(&k, Value::Action(keys, None));
+        set_action(&c, &k, keys, None);
     });
-    let (o, k) = (out.clone(), key.to_string());
+    let (o, k) = (out.clone(), key.clone());
     ctx.on_sync(move |s| {
         let (keys, own) = action(s, &k);
         let (buttons, others): (Vec<_>, Vec<_>) = split(&keys)
@@ -330,7 +343,7 @@ fn pause(ctx: &Ctx, key: &str) -> gtk::Widget {
             .partition(|t| BUTTONS.contains(&t.as_str()));
         o.set_visible(!buttons.is_empty() && !others.is_empty());
         back.set_visible(own.is_some());
-        exact.set_value(own.unwrap_or_else(|| shared(s, &k)) as f64);
+        exact.set_value(own.unwrap_or_else(|| shared(s, &k(s))) as f64);
         text.set_label(if own.is_some() {
             "Only for this action."
         } else {
