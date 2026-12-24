@@ -245,6 +245,7 @@ pub fn parse_layer(text: &str) -> Result<Table> {
 /// Parse a user file and combine it with `system`. Only the result has to be
 /// valid: a user may set one of several keys that are checked together.
 pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Config)> {
+    crate::config::check_nesting(text)?;
     toml::from_str::<Config>(text)?;
     let user: Table = toml::from_str(text)?;
     let merged = merge_layers(system, Some(&user))?;
