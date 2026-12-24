@@ -29,10 +29,11 @@ cargo build --locked --release
 # this never proves aarch64 build or runtime (x86_64-only CI host).
 for arch in x86_64 aarch64; do
   stage="/tmp/aur-fixtures/stage/linux-trackpad-driver-v${VER}-${arch}-unknown-linux-gnu"
-  mkdir -p "$stage/config" "$stage/udev" "$stage/systemd/system-sleep"
+  mkdir -p "$stage/config" "$stage/udev" "$stage/polkit" "$stage/systemd/system-sleep"
   cp target/release/ltd "$stage/ltd"
   cp config/default.toml "$stage/config/"
   cp udev/99-linux-trackpad-driver.rules "$stage/udev/"
+  cp polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy "$stage/polkit/"
   cp systemd/linux-trackpad-driver.service \
      systemd/linux-trackpad-driver-reconnect@.service \
      systemd/linux-trackpad-driver-resume.service "$stage/systemd/"

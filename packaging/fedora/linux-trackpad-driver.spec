@@ -25,6 +25,8 @@ BuildRequires:  rustc
 BuildRequires:  gcc
 BuildRequires:  systemd-rpm-macros
 Requires:       systemd
+# Asks before a settings app may see touches or try settings.
+Recommends:     polkit
 
 %description
 Userspace Linux driver currently supporting Apple Magic Trackpad 2 (Lightning
@@ -46,6 +48,7 @@ cargo build --locked --release
 install -Dm755 target/release/ltd %{buildroot}%{_bindir}/ltd
 install -Dm644 config/default.toml %{buildroot}%{_sysconfdir}/%{name}/config.toml
 install -Dm644 udev/99-%{name}.rules %{buildroot}%{_udevrulesdir}/99-%{name}.rules
+install -Dm644 polkit/io.github.aaronroquefonseca.%{name}.policy %{buildroot}%{_datadir}/polkit-1/actions/io.github.aaronroquefonseca.%{name}.policy
 install -Dm644 systemd/%{name}.service %{buildroot}%{_unitdir}/%{name}.service
 install -Dm644 systemd/%{name}-reconnect@.service %{buildroot}%{_unitdir}/%{name}-reconnect@.service
 install -Dm644 systemd/%{name}-resume.service %{buildroot}%{_unitdir}/%{name}-resume.service
@@ -79,6 +82,7 @@ fi
 %{_bindir}/ltd
 %config(noreplace) %{_sysconfdir}/%{name}/config.toml
 %{_udevrulesdir}/99-%{name}.rules
+%{_datadir}/polkit-1/actions/io.github.aaronroquefonseca.%{name}.policy
 %{_unitdir}/%{name}.service
 %{_unitdir}/%{name}-reconnect@.service
 %{_unitdir}/%{name}-resume.service

@@ -69,6 +69,8 @@ const RULES: &str = include_str!("../udev/99-linux-trackpad-driver.rules");
 const SERVICE: &str = include_str!("../systemd/linux-trackpad-driver.service");
 const RECONNECT: &str = include_str!("../systemd/linux-trackpad-driver-reconnect@.service");
 const RESUME_UNIT: &str = include_str!("../systemd/linux-trackpad-driver-resume.service");
+const POLICY: &str =
+    include_str!("../polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy");
 const SLEEP_HOOK: &str = include_str!("../systemd/system-sleep/ltd-resume");
 const COPYRIGHT: &str = include_str!("../debian/copyright");
 const LICENSE_MIT: &str = include_str!("../LICENSE-MIT");
@@ -720,6 +722,24 @@ fn service_sandbox_subset_finding_19() {
             !service_code.contains(banned),
             "main unit must NOT carry {banned:?} without the SECURITY.md follow-up work"
         );
+    }
+}
+
+/// Without the password, any program of the user could allow itself to follow
+/// their touches.
+#[test]
+fn polkit_action_asks_the_active_user_only() {
+    let permission = repo_file("src/control/permission.rs");
+    let (_, id) = permission.split_once("const ACTION: &str = \"").unwrap();
+    let (id, _) = id.split_once('"').unwrap();
+    assert!(POLICY.contains(&format!("<action id=\"{id}\">")));
+    assert_eq!(POLICY.matches("<action ").count(), 1);
+    for default in [
+        "<allow_any>no</allow_any>",
+        "<allow_inactive>no</allow_inactive>",
+        "<allow_active>auth_self</allow_active>",
+    ] {
+        assert!(POLICY.contains(default), "{default}");
     }
 }
 

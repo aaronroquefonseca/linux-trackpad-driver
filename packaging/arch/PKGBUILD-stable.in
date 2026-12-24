@@ -15,7 +15,8 @@ url="https://github.com/aaronroquefonseca/linux-trackpad-driver"
 license=('MIT' 'Apache-2.0')
 depends=('gcc-libs' 'glibc' 'systemd')
 makedepends=('cargo')
-optdepends=('libinput: pointer/palm processing for passthrough events and hwdb quirks (see INSTALL.md "hwdb note")')
+optdepends=('libinput: pointer/palm processing for passthrough events and hwdb quirks (see INSTALL.md "hwdb note")'
+            'polkit: asks before a settings app may see touches or try settings')
 conflicts=('linux-trackpad-driver-bin' 'linux-trackpad-driver-git')
 backup=('etc/linux-trackpad-driver/config.toml')
 install=ltd.install
@@ -47,6 +48,7 @@ package() {
   install -Dm755 "target/release/ltd" "${pkgdir}/usr/bin/ltd"
   install -Dm644 "config/default.toml" "${pkgdir}/etc/linux-trackpad-driver/config.toml"
   install -Dm644 "udev/99-linux-trackpad-driver.rules" "${pkgdir}/usr/lib/udev/rules.d/99-linux-trackpad-driver.rules"
+  install -Dm644 "polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy" "${pkgdir}/usr/share/polkit-1/actions/io.github.aaronroquefonseca.linux-trackpad-driver.policy"
   install -Dm644 "systemd/linux-trackpad-driver.service" "${pkgdir}/usr/lib/systemd/system/linux-trackpad-driver.service"
   install -Dm644 "systemd/linux-trackpad-driver-reconnect@.service" "${pkgdir}/usr/lib/systemd/system/linux-trackpad-driver-reconnect@.service"
   install -Dm644 "systemd/linux-trackpad-driver-resume.service" "${pkgdir}/usr/lib/systemd/system/linux-trackpad-driver-resume.service"

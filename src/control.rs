@@ -26,9 +26,14 @@ use crate::lock::DRIVER_SOCK;
 use crate::schema;
 
 pub mod live;
+pub mod permission;
 pub mod state;
 
 use live::{Buzz, Feed, Pads, Screen};
+use permission::{Peer, Question};
+
+/// Opens a dialog that asks the user about the process behind a connection.
+type Ask = fn(&Peer) -> std::io::Result<std::process::Child>;
 
 /// Raised when an existing message changes its meaning. New fields and new
 /// methods do not raise it.
@@ -41,6 +46,8 @@ const WRITE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Between two messages with touches.
 const LIVE_INTERVAL: Duration = Duration::from_millis(16);
+/// How often to look for the user's answer.
+const ANSWER_INTERVAL: Duration = Duration::from_millis(100);
 const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
 /// Long enough to try something, short enough to sit out clicks that do not
 /// work.
@@ -109,6 +116,7 @@ impl Control {
         wake_daemon: SyncSender<()>,
         feed: Arc<Feed>,
         screen_is_locked: fn() -> bool,
+        ask: Ask,
         takes_user_files: bool,
     ) -> Result<Self> {
         match std::fs::remove_file(&path) {
@@ -137,6 +145,7 @@ impl Control {
             live_due: Instant::now(),
             screen: Screen::new(screen_is_locked),
             screen_is_locked,
+            ask,
             active: None,
         };
         let thread = std::thread::Builder::new()
@@ -219,7 +228,11 @@ struct Client {
     /// Never used twice.
     number: u64,
     stream: UnixStream,
-    uid: u32,
+    peer: Peer,
+    ask: Ask,
+    question: Option<Question>,
+    /// The user lets it see touches and try settings.
+    is_allowed: bool,
     input: Vec<u8>,
     /// Not sent yet. While there is any, no request is read, so a client
     /// that does not read its answers cannot make them pile up.
@@ -245,6 +258,7 @@ struct Server {
     live_due: Instant,
     screen: Screen,
     screen_is_locked: fn() -> bool,
+    ask: Ask,
     active: Option<u32>,
 }
 
@@ -260,7 +274,8 @@ impl Server {
                 }
                 shared.active
             };
-            self.clients.retain(|client| Some(client.uid) == active);
+            self.clients
+                .retain(|client| Some(client.peer.uid) == active);
             if std::mem::replace(&mut self.active, active) != active {
                 // Of the previous user.
                 self.feed.take();
@@ -327,6 +342,9 @@ impl Server {
             };
             fds.push(poll(client.stream.as_raw_fd(), events));
         }
+        if self.clients.iter().any(|client| client.question.is_some()) {
+            timeout = ANSWER_INTERVAL.as_millis() as libc::c_int;
+        }
         if self.clients.iter().any(|client| client.pads.is_some()) {
             timeout = LIVE_INTERVAL.as_millis() as libc::c_int;
         }
@@ -352,15 +370,15 @@ impl Server {
                     return;
                 }
             };
-            let uid = peer_uid(&stream);
-            let refusal = if uid.is_none() || uid != active {
+            let peer = Peer::of(&stream);
+            let refusal = if peer.is_none() || peer.map(|peer| peer.uid) != active {
                 "only the user who is active on seat0 can connect"
             } else if self.clients.len() >= MAX_CONNECTIONS {
                 "too many connections"
             } else {
                 ""
             };
-            let (true, Some(uid)) = (stream.set_nonblocking(true).is_ok(), uid) else {
+            let (true, Some(peer)) = (stream.set_nonblocking(true).is_ok(), peer) else {
                 continue;
             };
             if !refusal.is_empty() {
@@ -371,7 +389,10 @@ impl Server {
             self.clients.push(Client {
                 number: self.accepted,
                 stream,
-                uid,
+                peer,
+                ask: self.ask,
+                question: None,
+                is_allowed: false,
                 input: Vec::new(),
                 output: Vec::new(),
                 progress: Instant::now(),
@@ -414,20 +435,24 @@ impl Client {
             let Some(end) = self.input.iter().position(|&byte| byte == b'\n') else {
                 break;
             };
-            if lock(shared).active != Some(self.uid) {
+            if lock(shared).active != Some(self.peer.uid) {
                 // The user changed since this round began.
                 return Err(ErrorKind::ConnectionAborted.into());
             }
             let request: Vec<u8> = self.input.drain(..=end).collect();
-            let answer = self.answer(&request, shared);
-            self.send(&answer)?;
+            if let Some(answer) = self.answer(&request, shared) {
+                self.send(&answer)?;
+            }
+        }
+        if self.output.is_empty() {
+            self.finish_question()?;
         }
         if self.output.is_empty() && self.subscribed {
             let state = {
                 let shared = lock(shared);
                 // The user may have changed since this round began.
                 let is_news = shared.subscribers > 0
-                    && shared.active == Some(self.uid)
+                    && shared.active == Some(self.peer.uid)
                     && shared.revision != self.revision;
                 self.revision = if is_news {
                     shared.revision
@@ -443,9 +468,26 @@ impl Client {
         Ok(())
     }
 
+    /// Tell the app what the user decided, once they have.
+    fn finish_question(&mut self) -> std::io::Result<()> {
+        let Some(question) = &mut self.question else {
+            return Ok(());
+        };
+        let Some(answer) = question.answer() else {
+            return Ok(());
+        };
+        let id = question.id.take();
+        self.question = None;
+        self.is_allowed = answer.is_ok();
+        self.send(&match answer {
+            Ok(()) => json!({ "id": id, "result": {} }),
+            Err(message) => error(id, "not_allowed", message),
+        })
+    }
+
     fn send_live(&mut self, news: &Value, shared: &Mutex<Shared>) -> std::io::Result<()> {
         // The user may have changed since this round began.
-        if lock(shared).active != Some(self.uid) {
+        if lock(shared).active != Some(self.peer.uid) {
             return Err(ErrorKind::ConnectionAborted.into());
         }
         self.send(&json!({ "event": "live", "data": news }))
@@ -495,12 +537,44 @@ impl Client {
         Ok(())
     }
 
-    fn answer(&mut self, request: &[u8], shared: &Mutex<Shared>) -> Value {
+    /// `None` when the user has to decide first.
+    fn answer(&mut self, request: &[u8], shared: &Mutex<Shared>) -> Option<Value> {
         let mut request: Map<String, Value> = match serde_json::from_slice(request) {
             Ok(request) => request,
-            Err(e) => return error(Value::Null, "bad_request", &e.to_string()),
+            Err(e) => return Some(error(Value::Null, "bad_request", &e.to_string())),
         };
         let id = request.remove("id").unwrap_or_default();
+        if request.get("method").and_then(Value::as_str) == Some("allow") {
+            return self.ask_user(id);
+        }
+        Some(self.answer_now(id, &request, shared))
+    }
+
+    fn ask_user(&mut self, id: Value) -> Option<Value> {
+        if self.is_allowed {
+            return Some(json!({ "id": id, "result": {} }));
+        }
+        if self.question.is_some() {
+            return Some(error(id, "refused", "the user is being asked already"));
+        }
+        match (self.ask)(&self.peer) {
+            Ok(dialog) => {
+                self.question = Some(Question { id, dialog });
+                None
+            }
+            Err(e) => {
+                log::warn!("control: cannot ask the user with pkcheck (polkit): {e}");
+                Some(error(id, "not_allowed", "polkit could not ask the user"))
+            }
+        }
+    }
+
+    fn answer_now(
+        &mut self,
+        id: Value,
+        request: &Map<String, Value>,
+        shared: &Mutex<Shared>,
+    ) -> Value {
         let Some(method) = request.get("method").and_then(Value::as_str) else {
             return error(id, "bad_request", "no method");
         };
@@ -518,6 +592,9 @@ impl Client {
             "subscribe" => {
                 self.subscribed = true;
                 json!({})
+            }
+            "watch" | "buzz" | "try" if !self.is_allowed => {
+                return error(id, "not_allowed", "ask the user first, with `allow`");
             }
             "watch" => match params.get("on").map_or(Some(true), Value::as_bool) {
                 Some(on) => {
@@ -540,7 +617,7 @@ impl Client {
                 };
                 let mut shared = lock(shared);
                 // The user may have changed since this round began.
-                if shared.active != Some(self.uid) {
+                if shared.active != Some(self.peer.uid) {
                     return error(id, "refused", "not active any more");
                 }
                 if shared
@@ -598,7 +675,7 @@ impl Client {
         }
         let mut shared = lock(shared);
         // The user may have changed since this round began.
-        if shared.active == Some(self.uid) {
+        if shared.active == Some(self.peer.uid) {
             shared.trial = trial;
             shared.has_orders = true;
         }
@@ -615,27 +692,6 @@ fn line(message: &Value) -> Vec<u8> {
     let mut line = message.to_string().into_bytes();
     line.push(b'\n');
     line
-}
-
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
-    let mut peer = libc::ucred {
-        pid: 0,
-        uid: u32::MAX,
-        gid: u32::MAX,
-    };
-    let mut size = std::mem::size_of_val(&peer) as libc::socklen_t;
-    // SAFETY: both pointers are valid for the call, and `size` is the room
-    // behind the first one.
-    let status = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&raw mut peer).cast(),
-            &mut size,
-        )
-    };
-    (status == 0).then_some(peer.uid)
 }
 
 #[cfg(test)]
@@ -659,17 +715,24 @@ mod tests {
     impl Fixture {
         /// Serving the user who runs the tests.
         fn new() -> Self {
-            Self::with(|| false, true)
+            Self::with(|| false, yes, true)
         }
 
-        fn with(is_locked: fn() -> bool, takes_user_files: bool) -> Self {
+        fn with(is_locked: fn() -> bool, ask: Ask, takes_user_files: bool) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = socket_path(dir.path().join("driver.sock").to_str().unwrap());
             std::fs::write(&path, "left behind").unwrap();
             let (wake, woken) = sync_channel(1);
             let feed = Arc::new(Feed::default());
-            let control =
-                Control::start(path, wake, Arc::clone(&feed), is_locked, takes_user_files).unwrap();
+            let control = Control::start(
+                path,
+                wake,
+                Arc::clone(&feed),
+                is_locked,
+                ask,
+                takes_user_files,
+            )
+            .unwrap();
             control.set_active(Some(own_uid()), None);
             Self {
                 control,
@@ -686,6 +749,23 @@ mod tests {
             stream.set_write_timeout(limit).unwrap();
             App(BufReader::new(stream))
         }
+
+        /// An app the user has allowed to see touches and try settings.
+        fn connect_allowed(&self) -> App {
+            let mut app = self.connect();
+            assert_eq!(app.ask(r#"{"method":"allow"}"#)["result"], json!({}));
+            app
+        }
+    }
+
+    fn dialog(script: &str) -> std::io::Result<std::process::Child> {
+        std::process::Command::new("sh")
+            .args(["-c", script])
+            .spawn()
+    }
+
+    fn yes(_: &Peer) -> std::io::Result<std::process::Child> {
+        dialog("exit 0")
     }
 
     struct App(BufReader<UnixStream>);
@@ -845,7 +925,10 @@ mod tests {
         let client = Client {
             number: 1,
             stream,
-            uid: 5,
+            peer: Peer::of(&other).unwrap(),
+            ask: yes,
+            question: None,
+            is_allowed: false,
             input: Vec::new(),
             output: Vec::new(),
             progress: Instant::now(),
@@ -876,7 +959,7 @@ mod tests {
     #[test]
     fn touches_go_only_to_who_watches() {
         let fx = Fixture::new();
-        let (mut app, mut other) = (fx.connect(), fx.connect());
+        let (mut app, mut other) = (fx.connect_allowed(), fx.connect_allowed());
         assert_eq!(app.ask(r#"{"method":"watch"}"#)["result"], json!({}));
         wait_until(|| fx.feed.is_watched());
         fx.feed.report(pressed("click"));
@@ -902,8 +985,8 @@ mod tests {
 
     #[test]
     fn a_locked_screen_shows_no_touches() {
-        let fx = Fixture::with(|| true, true);
-        let mut app = fx.connect();
+        let fx = Fixture::with(|| true, yes, true);
+        let mut app = fx.connect_allowed();
         app.ask(r#"{"method":"watch"}"#);
         fx.feed.report(pressed("click"));
         std::thread::sleep(Duration::from_millis(50));
@@ -914,7 +997,7 @@ mod tests {
     #[test]
     fn feedback_is_limited() {
         let fx = Fixture::new();
-        let mut app = fx.connect();
+        let mut app = fx.connect_allowed();
         let ask = r#"{"method":"buzz","params":{"node":"hidraw4","kind":"force"}}"#;
         assert_eq!(app.ask(ask)["result"], json!({}));
         fx.woken.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -939,7 +1022,7 @@ mod tests {
             app.ask(&json!({ "method": "try", "params": params }).to_string())
         };
         let end = r#"{"method":"try","params":{"text":null}}"#;
-        let (mut first, mut second) = (fx.connect(), fx.connect());
+        let (mut first, mut second) = (fx.connect_allowed(), fx.connect_allowed());
         for (speed, seconds) in [(50, 0), (50, 61)] {
             assert_eq!(
                 start(&mut first, speed, seconds)["error"]["code"],
@@ -965,15 +1048,15 @@ mod tests {
         drop(second);
         wait_until(|| speed(&fx).is_none());
 
-        let mut third = fx.connect();
+        let mut third = fx.connect_allowed();
         start(&mut third, 80, 1);
         assert_eq!(speed(&fx), Some(80));
         let started = Instant::now();
         wait_until(|| speed(&fx).is_none());
         assert!(started.elapsed() > Duration::from_millis(800));
 
-        let pinned = Fixture::with(|| false, false);
-        let answer = start(&mut pinned.connect(), 50, 5);
+        let pinned = Fixture::with(|| false, yes, false);
+        let answer = start(&mut pinned.connect_allowed(), 50, 5);
         assert_eq!(answer["error"]["code"], "refused");
 
         start(&mut third, 90, 60);
@@ -996,7 +1079,7 @@ mod tests {
         other.set_nonblocking(true).unwrap();
         let nothing = (&other).read(&mut [0; 64]).unwrap_err();
         assert_eq!(nothing.kind(), ErrorKind::WouldBlock);
-        lock(&shared).active = Some(client.uid);
+        lock(&shared).active = Some(client.peer.uid);
         client.serve(&shared).unwrap();
         assert!((&other).read(&mut [0; 64]).unwrap() > 0);
     }
@@ -1006,7 +1089,7 @@ mod tests {
         const REQUESTS: usize = 1500;
         let (mut client, other) = client();
         let shared = Mutex::new(Shared {
-            active: Some(client.uid),
+            active: Some(client.peer.uid),
             ..Shared::default()
         });
         let sender = other.try_clone().unwrap();
@@ -1026,11 +1109,84 @@ mod tests {
     }
 
     #[test]
+    fn touches_and_trials_need_the_users_permission() {
+        const LIVE: [&str; 3] = [
+            r#"{"method":"watch"}"#,
+            r#"{"method":"buzz","params":{"node":"hidraw4","kind":"click"}}"#,
+            r#"{"method":"try","params":{"text":"schema_version = 1","seconds":5}}"#,
+        ];
+        let is_refused = |app: &mut App| {
+            LIVE.iter()
+                .all(|request| app.ask(request)["error"]["code"] == "not_allowed")
+        };
+        let allow = r#"{"id":7,"method":"allow"}"#;
+
+        let no = Fixture::with(|| false, |_| dialog("exit 1"), true);
+        let mut app = no.connect();
+        assert!(is_refused(&mut app));
+        let answer = app.ask(allow);
+        assert_eq!(
+            (&answer["id"], &answer["error"]["code"]),
+            (&json!(7), &json!("not_allowed"))
+        );
+        assert!(is_refused(&mut app));
+        assert!(no.control.trial().is_none() && no.control.take_buzz().is_none());
+
+        let broken = Fixture::with(|| false, |_| Err(ErrorKind::NotFound.into()), true);
+        let mut app = broken.connect();
+        assert_eq!(app.ask(allow)["error"]["code"], "not_allowed");
+        assert!(is_refused(&mut app));
+
+        // Only the app the user allowed, and only on that connection.
+        let fx = Fixture::new();
+        let mut allowed = fx.connect_allowed();
+        assert!(LIVE
+            .iter()
+            .all(|request| allowed.ask(request)["error"].is_null()));
+        assert!(is_refused(&mut fx.connect()));
+    }
+
+    #[test]
+    fn a_dialog_holds_up_nobody_and_closes_with_its_app() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static DIALOG: AtomicU32 = AtomicU32::new(0);
+        fn slow(_: &Peer) -> std::io::Result<std::process::Child> {
+            let child = std::process::Command::new("sleep").arg("60").spawn()?;
+            DIALOG.store(child.id(), Ordering::SeqCst);
+            Ok(child)
+        }
+        let is_open = || {
+            let id = DIALOG.load(Ordering::SeqCst);
+            id != 0 && Path::new(&format!("/proc/{id}")).exists()
+        };
+        let fx = Fixture::with(|| false, slow, true);
+        let mut app = fx.connect();
+        app.send("{\"id\":1,\"method\":\"allow\"}\n");
+        assert_eq!(app.ask(r#"{"method":"hello"}"#)["result"]["protocol"], 1);
+        assert_eq!(app.ask(r#"{"method":"allow"}"#)["error"]["code"], "refused");
+        assert_eq!(
+            app.ask(r#"{"method":"watch"}"#)["error"]["code"],
+            "not_allowed"
+        );
+        assert!(is_open());
+        drop(app);
+        wait_until(|| !is_open());
+
+        // Also when the user changes.
+        let mut app = fx.connect();
+        app.send("{\"method\":\"allow\"}\n");
+        wait_until(is_open);
+        fx.control.set_active(Some(own_uid() + 1), None);
+        assert_eq!(app.read(), None);
+        wait_until(|| !is_open());
+    }
+
+    #[test]
     fn a_request_the_previous_user_sent_gets_no_answer() {
         let (mut client, mut other) = client();
         other.write_all(b"{\"method\":\"schema\"}\n").unwrap();
         let shared = Mutex::new(Shared {
-            active: Some(client.uid + 1),
+            active: Some(client.peer.uid + 1),
             ..Shared::default()
         });
         let error = client.serve(&shared).unwrap_err();

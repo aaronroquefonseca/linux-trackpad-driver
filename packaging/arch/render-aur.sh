@@ -76,7 +76,8 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
   if [ "$kind" = "source" ]; then
     local prefix="linux-trackpad-driver-${VERSION}/"
     for member in "Cargo.toml" "Cargo.lock" "src/main.rs" "config/default.toml" \
-        "udev/99-linux-trackpad-driver.rules" "systemd/linux-trackpad-driver.service" \
+        "udev/99-linux-trackpad-driver.rules" "polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy" \
+        "systemd/linux-trackpad-driver.service" \
         "systemd/linux-trackpad-driver-reconnect@.service" \
         "systemd/linux-trackpad-driver-resume.service" \
         "systemd/system-sleep/ltd-resume" "LICENSE-MIT" "LICENSE-APACHE"; do
@@ -85,6 +86,7 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
   else
     local prefix="linux-trackpad-driver-v${VERSION}-${marker}-unknown-linux-gnu/"
     for member in "ltd" "config/default.toml" "udev/99-linux-trackpad-driver.rules" \
+        "polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy" \
         "systemd/linux-trackpad-driver.service" "systemd/linux-trackpad-driver-reconnect@.service" \
         "systemd/linux-trackpad-driver-resume.service" "systemd/system-sleep/ltd-resume" \
         "LICENSE-MIT" "LICENSE-APACHE" "README.md" "INSTALL.md"; do

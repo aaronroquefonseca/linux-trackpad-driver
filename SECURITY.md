@@ -90,7 +90,7 @@ pinned by `tests/packaging.rs`:
   `/dev/uinput` (upstream systemd#25075, fixed in v252). Time access stays
   read-only without it; re-add only with a systemd version floor plus
   hardware validation.
-- Privilege: `NoNewPrivileges=yes` (the only child process is `loginctl`, see below),
+- Privilege: `NoNewPrivileges=yes` (the only child processes are `loginctl` and `pkcheck`, see below),
   `RestrictSUIDSGID=yes`, `RestrictRealtime=yes`, `LockPersonality=yes`,
   `RestrictNamespaces=yes` (no namespace creation; the hotplug monitor only
   binds netlink).
@@ -170,9 +170,13 @@ What is in place today:
   `src/control.rs`). No request can write or name a file, press a key or run a
   command. Settings can be tried for up to a minute, which allows no more than the
   same app could do by writing the user file, and is refused when user files are
-  off. Touches can be watched, and with
-  them, for example, taps on an on-screen keyboard: any process of the active user
-  can do that, sandboxed ones without access to `/run` cannot. They are read only
+  off. Touches can be watched, also while other apps are used, and with
+  them, for example, taps on an on-screen keyboard. So watching, trying settings
+  and playing feedback need the user's permission: polkit asks for their password
+  in a dialog that names the program (`src/control/permission.rs`), and the answer
+  counts for one connection. This stops programs that would do it unnoticed. It
+  does not stop one that takes over an allowed app or tricks the user into
+  allowing it, as other programs of the same user can. Touches are read only
   while an app asks for them and logind says the screen is unlocked, which the
   daemon checks each second with `loginctl`; no answer for two seconds counts as
   locked. Every local user can connect, because the

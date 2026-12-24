@@ -79,6 +79,17 @@ sudo ltd reconnect /dev/hidraw2
 sudo ltd reconnect /dev/hidraw2 -f
 ```
 
+## Permission dialog (polkit, optional)
+
+```sh
+sudo install -Dm644 -t /usr/share/polkit-1/actions/ \
+  polkit/io.github.aaronroquefonseca.linux-trackpad-driver.policy
+```
+
+A settings app can show live touches and try settings only after you allow it in a
+dialog ([docs/CONTROL.md](docs/CONTROL.md#allow)). Without this file or polkit it
+cannot; everything else works.
+
 ## systemd units
 
 ```sh

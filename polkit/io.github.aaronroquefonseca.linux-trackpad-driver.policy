@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>linux-trackpad-driver</vendor>
+  <vendor_url>https://github.com/aaronroquefonseca/linux-trackpad-driver</vendor_url>
+  <!-- `allow` on the control socket, see docs/CONTROL.md. The daemon keeps the
+       answer for one connection. With "yes" instead of "auth_self", every
+       program of the user could follow their touches without being noticed. -->
+  <action id="io.github.aaronroquefonseca.linux-trackpad-driver.live">
+    <description>Watch trackpad touches and try settings</description>
+    <message>$(program) wants to see your trackpad touches, also while you use other apps, and to try trackpad settings. Allow this only for a trackpad settings app you opened yourself.</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

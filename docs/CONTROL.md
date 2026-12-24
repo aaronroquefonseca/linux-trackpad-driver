@@ -1,8 +1,9 @@
 # Control socket
 
 `/run/linux-trackpad-driver/control.sock` lets a settings app see the connected
-trackpads and their touches, the settings that apply to each, and every
-setting's limits, and try settings for up to a minute. To change settings for
+trackpads, the settings that apply to each, and every setting's limits. With the
+user's [permission](#allow) it also sees touches and can try settings for up to a
+minute. To change settings for
 good, an app writes the [user file](CONFIG.md#user-file), which the driver
 applies at once. The driver never writes a file or presses a key for an app.
 
@@ -31,7 +32,7 @@ and `params` if the method takes any:
 
 Events have an `event` instead of an `id` and can come before an answer.
 
-Error codes: `bad_request`, `unknown_method`, `refused`. When the request could
+Error codes: `bad_request`, `unknown_method`, `refused`, `not_allowed`. When the request could
 not be read, `id` is `null`. `message` is for developers.
 
 ## `hello`
@@ -123,6 +124,19 @@ trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
 
 Values are written as in the file. The same Magic Trackpad on USB and on
 Bluetooth is two entries with different ids.
+
+## `allow`
+
+Asks the user to let this app see touches and try settings. Without that, `try`,
+`watch` and `buzz` get the error `not_allowed`. The user's desktop shows a dialog
+that names the program and wants their password. So ask when the user opens
+something that needs it, not at the start.
+
+The answer comes when the user has decided: `{}`, or the error `not_allowed`, also
+without polkit or a desktop that can show its dialog. Other requests are answered
+meanwhile; a second `allow` is `refused`. Closing the connection closes the dialog.
+
+It counts for this connection only, until it is closed.
 
 ## `try`
 

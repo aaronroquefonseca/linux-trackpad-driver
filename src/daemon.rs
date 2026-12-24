@@ -1560,6 +1560,7 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         reloader.waker(),
         std::sync::Arc::clone(&session.trackpads.feed),
         control::live::screen_is_locked,
+        control::permission::ask,
         reloader.per_user(),
     )
     .inspect_err(|e| log::warn!("control: no socket for settings apps: {e:#}"))
