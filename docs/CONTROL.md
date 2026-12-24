@@ -95,7 +95,7 @@ user files are not used (`-c` or `$LTD_CONFIG`).
 | field | meaning |
 | --- | --- |
 | `path` | The file, for display. |
-| `status` | `applied`, `absent`, `loading`, or `rejected`: the last good version stays in use. |
+| `status` | `applied`, `absent`, `loading`, or `rejected`: the last good version stays in use. `user` stays `loading` until the system file has been valid once. |
 | `hash` | 64-bit FNV-1a of the bytes last read, as 16 hex digits, or `null`. |
 | `problems` | As in `check`. |
 
