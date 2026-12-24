@@ -129,6 +129,7 @@ impl Level {
     /// Moves to pressure `p` and returns what happened, with its buzz.
     pub fn step(&mut self, p: f64, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
         let mut out = vec![];
+        let was_forced = self.force;
         if !self.click && p >= feel.click {
             *self = Level {
                 click: true,
@@ -143,7 +144,7 @@ impl Level {
                 out.push((Event::Force, feel.force_buzz));
             }
         }
-        if self.force
+        if was_forced
             && feel
                 .force
                 .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
@@ -420,6 +421,11 @@ mod tests {
         let feel = Feel::of(&pads[0], &s);
         assert_eq!(events(&feel, &[200., 156.]).len(), 2);
         assert_eq!(events(&feel, &[200., 155.])[2].0, Ease);
+        // Not in the moment it starts.
+        s.set(&pads[0], Scope::All, &[("click.margin", Value::Int(0))])
+            .unwrap();
+        assert_eq!(events(&Feel::of(&pads[0], &s), &[160.]).len(), 2);
+        s.undo();
         // Never as low as where the click ends. Without a force buzz, the
         // click's one plays.
         let near = [

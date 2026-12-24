@@ -128,8 +128,11 @@ fn render_sections(doc: &mut DocumentMut, to: &[Section], catalog: &Catalog) {
             collect(*s, "", catalog, &mut values);
             !values.is_empty()
         };
-        let old = sections(doc).into_iter().filter(known);
-        old.zip(to).for_each(|(s, to)| update(s, &to.values));
+        let mut to = to.iter().peekable();
+        for section in sections(doc).into_iter().filter(known) {
+            let next = to.next_if(|t| t.ids == ids(section));
+            update(section, next.map_or(&nothing, |t| &t.values));
+        }
         return;
     };
     let mut old: Vec<Table> = std::mem::take(all).into_iter().collect();
@@ -428,6 +431,14 @@ speed = 70
         more.sections.push(all.sections[0].clone());
         let new = render(text, &more, &catalog).unwrap();
         assert_eq!(parse(&new, &catalog).unwrap(), more);
+    }
+
+    #[test]
+    fn changes_sections_written_in_one_line() {
+        let text = "trackpad = [{ id = \"magic-usb-c\", pointer.speed = 80 }, { id = \"magic-lightning\", pointer.speed = 90 }]\n";
+        let pads = demo::trackpads();
+        let new = change(text, |s| s.drop_own(&pads[0], None));
+        assert!(!new.contains("80") && new.contains("speed = 90"), "{new}");
     }
 
     #[test]

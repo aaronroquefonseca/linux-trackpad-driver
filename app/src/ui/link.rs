@@ -209,7 +209,11 @@ impl Ctx {
                 self.say("The system settings file has a mistake. The driver still uses the settings from before it.");
             } else {
                 // The user can read it, or the defaults have to do.
-                let text = std::fs::read_to_string(&state.files.system.path).unwrap_or_default();
+                let text = file::load(state.files.system.path.as_ref());
+                if let Err(e) = &text {
+                    self.say(&format!("Could not read the system settings file, so some settings may differ from what you see: {e}"));
+                }
+                let text = text.unwrap_or_default();
                 let mut s = self.state.borrow_mut();
                 let layers = file::parse(&text, &s.settings.catalog).unwrap_or_default();
                 s.settings.set_system(layers);
@@ -308,7 +312,11 @@ impl Ctx {
     pub fn save(&self, now: bool) {
         match self.with_session(|s| s.save(now)) {
             Some(Ok(News::FileChanged)) => self.reload(false),
-            Some(Err(why)) => self.say(&why),
+            Some(Err(why)) => {
+                self.say(&why);
+                // The driver goes back to the file soon, too.
+                self.change(|s| s.settings.undo());
+            }
             _ => {}
         }
         let ctx = self.clone();

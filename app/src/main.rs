@@ -24,9 +24,12 @@ fn main() -> gtk::glib::ExitCode {
             false => Default::default(),
         })
         .build();
-    app.connect_activate(move |app| match app.active_window() {
-        Some(window) => window.present(),
-        None => ui::window(app, demo),
+    app.connect_activate(move |app| {
+        // One that is closing is hidden until its last change is saved.
+        match app.windows().iter().find(|w| w.is_visible()) {
+            Some(window) => window.present(),
+            None => ui::window(app, demo),
+        }
     });
     app.run_with_args::<&str>(&[])
 }

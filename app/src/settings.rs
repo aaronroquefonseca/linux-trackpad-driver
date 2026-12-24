@@ -244,6 +244,12 @@ impl Layers {
         mine.max_by_key(|m| m.0).map(|m| m.1)
     }
 
+    fn own_keys(&self, pad: &Trackpad) -> Vec<String> {
+        let mine = self.sections.iter().filter(|s| about(&s.ids, pad) > 0);
+        let keys: BTreeSet<_> = mine.flat_map(|s| s.values.keys()).collect();
+        keys.into_iter().cloned().collect()
+    }
+
     /// Where to put `pad`'s own value for `key` so that it wins and reaches no
     /// other trackpad.
     fn own_mut(&mut self, pad: &Trackpad, key: &str) -> &mut Layer {
@@ -266,10 +272,14 @@ impl Layers {
         &mut self.sections[at].values
     }
 
-    /// What the sections with exactly these ids set together.
-    fn section(&self, ids: &[String]) -> Layer {
-        let found = self.sections.iter().filter(|s| s.ids == ids);
-        found.flat_map(|s| s.values.clone()).collect()
+    /// The values for `key` in the sections with exactly these ids, in order.
+    fn set_by(&self, ids: &[String], key: &str) -> Vec<Option<&Value>> {
+        let mine = self.sections.iter().filter(|s| s.ids == ids);
+        let mut all: Vec<_> = mine.map(|s| s.values.get(key)).collect();
+        while all.last().is_some_and(Option::is_none) {
+            all.pop();
+        }
+        all
     }
 }
 
@@ -395,10 +405,7 @@ impl Settings {
 
     /// The settings this trackpad has its own value for.
     pub fn own_keys(&self, pad: &Trackpad) -> Vec<String> {
-        let sections = self.view().sections.iter();
-        let mine = sections.filter(|s| about(&s.ids, pad) > 0);
-        let keys: BTreeSet<_> = mine.flat_map(|s| s.values.keys()).collect();
-        keys.into_iter().cloned().collect()
+        self.view().own_keys(pad)
     }
 
     fn edit(&mut self, name: &str, change: impl FnOnce(&mut Layers)) {
@@ -482,9 +489,12 @@ impl Settings {
         }
     }
 
-    /// Makes a trackpad follow the shared value again, for one key or for all.
+    /// Gives a trackpad the shared value again, for one key or for all.
+    ///
+    /// It follows later changes of it, too, unless a section it has in common
+    /// with others sets the key: a file cannot say that for one of them.
     pub fn drop_own(&mut self, pad: &Trackpad, key: Option<&str>) {
-        let keys = key.map_or_else(|| self.own_keys(pad), |key| vec![key.into()]);
+        let keys = key.map_or_else(|| self.now.own_keys(pad), |key| vec![key.into()]);
         let mut next = self.now.clone();
         for key in &keys {
             self.share(&mut next, pad, key);
@@ -539,35 +549,36 @@ impl Settings {
         let Change { only, key, .. } = change;
         let before = &self.before;
         let mut next = self.now.clone();
-        let layer = match only {
-            Some(ids) => {
-                let mine = next.sections.iter_mut().filter(|s| s.ids == *ids);
-                mine.for_each(|s| drop(s.values.remove(key)));
-                let has_key = |s: &Section| s.ids == *ids && s.values.contains_key(key);
-                let was = before.sections.iter().rposition(has_key);
-                let at = next.sections.iter().rposition(|s| s.ids == *ids);
-                let at = at.unwrap_or_else(|| {
-                    // Back to its place: the order decides which one wins.
-                    let after = &before.sections[was.map_or(0, |i| i + 1)..];
-                    let next_one = |s: &Section| after.iter().any(|a| a.ids == s.ids);
-                    let place = next.sections.iter().position(next_one);
-                    let place = place.unwrap_or(next.sections.len());
-                    let (ids, values) = (ids.clone(), Layer::new());
-                    next.sections.insert(place, Section { ids, values });
-                    place
-                });
-                &mut next.sections[at].values
-            }
-            None => &mut next.shared,
+        let Some(ids) = only else {
+            match before.shared.get(key) {
+                Some(value) => next.shared.insert(key.clone(), value.clone()),
+                None => next.shared.remove(key),
+            };
+            return self.edit("undo one", |layers| *layers = next);
         };
-        let was = match only {
-            Some(ids) => before.section(ids).remove(key),
-            None => before.shared.get(key).cloned(),
-        };
-        match was {
-            Some(value) => layer.insert(key.clone(), value),
-            None => layer.remove(key),
-        };
+        for section in next.sections.iter_mut().filter(|s| s.ids == *ids) {
+            section.values.remove(key);
+        }
+        // Each value back into its own section: the order decides who wins.
+        for (n, was) in before.set_by(ids, key).into_iter().enumerate() {
+            let Some(was) = was else { continue };
+            let nth = |layers: &Layers| {
+                let all = layers.sections.iter().enumerate();
+                let mut mine = all.filter(|(_, s)| s.ids == *ids).map(|(i, _)| i);
+                mine.nth(n)
+            };
+            let at = nth(&next).unwrap_or_else(|| {
+                let after = nth(before).map_or(0, |i| i + 1);
+                let after = &before.sections[after..];
+                let is_after = |s: &Section| after.iter().any(|a| a.ids == s.ids);
+                let place = next.sections.iter().position(is_after);
+                let place = place.unwrap_or(next.sections.len());
+                let (ids, values) = (ids.clone(), Layer::new());
+                next.sections.insert(place, Section { ids, values });
+                place
+            });
+            next.sections[at].values.insert(key.clone(), was.clone());
+        }
         self.edit("undo one", |layers| *layers = next);
     }
 
@@ -575,27 +586,35 @@ impl Settings {
     pub fn changes(&self, pads: &[Trackpad]) -> Vec<Change> {
         let (before, now) = (&self.before, &self.now);
         let mut out = vec![];
-        let mut compare = |only: Option<&Vec<String>>, a: &Layer, b: &Layer| {
-            for key in different(a, b) {
-                let pad = only.and_then(|ids| pads.iter().find(|p| about(ids, p) > 0));
-                let value = |layer: &Layer, layers| {
-                    let set = layer.get(&key).cloned();
-                    set.unwrap_or_else(|| match pad {
-                        Some(pad) => self.value_for_all(layers, pad, &key).clone(),
-                        None => self.shared(layers, &key).clone(),
-                    })
-                };
-                out.push(Change {
-                    only: only.cloned(),
-                    from: value(a, before),
-                    to: value(b, now),
-                    key,
-                });
+        for key in different(&before.shared, &now.shared) {
+            out.push(Change {
+                only: None,
+                from: self.shared(before, &key).clone(),
+                to: self.shared(now, &key).clone(),
+                key,
+            });
+        }
+        let sections = || before.sections.iter().chain(&now.sections);
+        let mut seen = BTreeSet::new();
+        for (ids, key) in sections().flat_map(|s| s.values.keys().map(|k| (&s.ids, k))) {
+            let (was, is) = (before.set_by(ids, key), now.set_by(ids, key));
+            if was == is || !seen.insert((ids, key)) {
+                continue;
             }
-        };
-        compare(None, &before.shared, &now.shared);
-        for ids in all_ids(before, now) {
-            compare(Some(ids), &before.section(ids), &now.section(ids));
+            let pad = pads.iter().find(|p| about(ids, p) > 0);
+            let value = |layers, set: Vec<Option<&Value>>| match pad {
+                Some(pad) => self.value(layers, pad, key).clone(),
+                None => match set.last() {
+                    Some(Some(value)) => (*value).clone(),
+                    _ => self.shared(layers, key).clone(),
+                },
+            };
+            out.push(Change {
+                only: Some(ids.clone()),
+                key: key.clone(),
+                from: value(before, was),
+                to: value(now, is),
+            });
         }
         out
     }
@@ -606,17 +625,6 @@ pub fn different(a: &Layer, b: &Layer) -> Vec<String> {
     let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
     let keys = keys.into_iter().filter(|k| a.get(*k) != b.get(*k));
     keys.cloned().collect()
-}
-
-/// Whom the sections of either are about.
-fn all_ids<'a>(a: &'a Layers, b: &'a Layers) -> Vec<&'a Vec<String>> {
-    let mut all = vec![];
-    for section in a.sections.iter().chain(&b.sections) {
-        if !all.contains(&&section.ids) {
-            all.push(&section.ids);
-        }
-    }
-    all
 }
 
 #[cfg(test)]
@@ -806,6 +814,38 @@ mod tests {
         let change = s.changes(&pads).remove(0);
         s.undo_change(&change);
         assert_eq!(s.now, both);
+    }
+
+    #[test]
+    fn a_change_that_a_later_section_hid_is_seen_and_undone() {
+        let pads = demo::trackpads();
+        let (a, b) = (&pads[0], &pads[1]);
+        let section = |ids: &[&Trackpad], v| Section {
+            ids: ids.iter().map(|p| p.ids[0].clone()).collect(),
+            values: Layer::from([(KEY.to_string(), Value::Int(v))]),
+        };
+        let user = Layers {
+            shared: Layer::new(),
+            sections: vec![section(&[a], 60), section(&[a, b], 80)],
+        };
+        let mut s = Settings::new(demo::catalog(), Layers::default(), user.clone());
+        set(&mut s, a, Scope::ThisOne, 60);
+        let changes = s.changes(&pads);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            (&changes[0].from, &changes[0].to),
+            (&Value::Int(80), &Value::Int(60))
+        );
+        s.undo_change(&changes[0]);
+        assert_eq!(s.now, user);
+
+        // "Share all" is about the settings now, not the ones shown.
+        set(&mut s, b, Scope::ThisOne, 70);
+        s.set(b, Scope::ThisOne, &[("pointer.speed", Value::Int(50))])
+            .unwrap();
+        s.show_before(true);
+        s.drop_own(b, None);
+        assert_eq!((s.int(b, KEY), s.int(b, "pointer.speed")), (30, 100));
     }
 
     #[test]
