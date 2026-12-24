@@ -134,7 +134,8 @@ something that needs it, not at the start.
 
 The answer comes when the user has decided: `{}`, or the error `not_allowed`, also
 without polkit or a desktop that can show its dialog. Other requests are answered
-meanwhile; a second `allow` is `refused`. Closing the connection closes the dialog.
+meanwhile; a second `allow`, or one within a second of any app's last one, is
+`refused`. Closing the connection closes the dialog.
 
 It counts for this connection only, until it is closed.
 

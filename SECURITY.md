@@ -176,7 +176,9 @@ What is in place today:
   in a dialog that names the program (`src/control/permission.rs`), and the answer
   counts for one connection. This stops programs that would do it unnoticed. It
   does not stop one that takes over an allowed app or tricks the user into
-  allowing it, as other programs of the same user can. Touches are read only
+  allowing it, as other programs of the same user can: the program named in the
+  dialog can be another one than the one that gets the permission. At most one
+  dialog per second is opened, whoever asks. Touches are read only
   while an app asks for them and logind says the screen is unlocked, which the
   daemon checks each second with `loginctl`; no answer for two seconds counts as
   locked. Every local user can connect, because the

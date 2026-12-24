@@ -46,8 +46,9 @@ impl Peer {
         })
     }
 
-    /// Its program's path, for the dialog. The kernel's own record: a process
-    /// can choose its name and arguments, but not this.
+    /// Its program's path, for the dialog. Harder to fake than a process' name,
+    /// but not proof: it may have passed the connection on and become another
+    /// program since.
     fn program(&self) -> String {
         let path = std::fs::read_link(format!("/proc/{}/exe", self.pid)).ok();
         let path = path.as_deref().and_then(|path| path.to_str());
@@ -99,7 +100,7 @@ impl Question {
             Ok(Some(status)) => Some(match status.code() {
                 Some(0) => Ok(()),
                 // pkcheck(1)
-                Some(1 | 3) => Err("the user did not allow it"),
+                Some(1 | 3) => Err("it was not allowed"),
                 Some(2) => Err("no polkit agent is running that could ask the user"),
                 _ => Err("polkit could not ask the user"),
             }),
@@ -121,7 +122,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_process_cannot_fake_its_start_time_or_program() {
+    fn a_process_name_or_path_cannot_confuse_the_question() {
         let stat = "7 (a) 1 2 (b) S 1 7 7 0 -1 4194304 1 2 3 4 5 6 7 8 20 0 1 0 98765 9 9";
         assert_eq!(start_time(stat), Some(98765));
         assert_eq!(start_time("7 (a"), None);

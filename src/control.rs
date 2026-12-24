@@ -49,6 +49,8 @@ const LIVE_INTERVAL: Duration = Duration::from_millis(16);
 /// How often to look for the user's answer.
 const ANSWER_INTERVAL: Duration = Duration::from_millis(100);
 const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
+/// Between two dialogs, whoever asks: each one starts a process.
+const ASK_INTERVAL: Duration = Duration::from_secs(1);
 /// Long enough to try something, short enough to sit out clicks that do not
 /// work.
 const MAX_TRIAL_SECONDS: u64 = 60;
@@ -82,6 +84,7 @@ struct Shared {
     /// For the trackpad with this node.
     buzz: Option<(String, Buzz)>,
     last_buzz: Option<Instant>,
+    last_question: Option<Instant>,
     /// `trial` or `buzz` is new to the daemon loop.
     has_orders: bool,
     stop: bool,
@@ -545,25 +548,31 @@ impl Client {
         };
         let id = request.remove("id").unwrap_or_default();
         if request.get("method").and_then(Value::as_str) == Some("allow") {
-            return self.ask_user(id);
+            return self.ask_user(id, shared);
         }
         Some(self.answer_now(id, &request, shared))
     }
 
-    fn ask_user(&mut self, id: Value) -> Option<Value> {
+    fn ask_user(&mut self, id: Value, shared: &Mutex<Shared>) -> Option<Value> {
         if self.is_allowed {
             return Some(json!({ "id": id, "result": {} }));
         }
         if self.question.is_some() {
             return Some(error(id, "refused", "the user is being asked already"));
         }
+        let now = Instant::now();
+        let last = lock(shared).last_question;
+        if last.is_some_and(|last| now < last + ASK_INTERVAL) {
+            return Some(error(id, "refused", "too soon after the last question"));
+        }
+        lock(shared).last_question = Some(now);
         match (self.ask)(&self.peer) {
             Ok(dialog) => {
                 self.question = Some(Question { id, dialog });
                 None
             }
             Err(e) => {
-                log::warn!("control: cannot ask the user with pkcheck (polkit): {e}");
+                log::debug!("control: cannot ask the user with pkcheck (polkit): {e}");
                 Some(error(id, "not_allowed", "polkit could not ask the user"))
             }
         }
@@ -750,9 +759,14 @@ mod tests {
             App(BufReader::new(stream))
         }
 
+        fn forget_last_question(&self) {
+            lock(&self.control.shared).last_question = None;
+        }
+
         /// An app the user has allowed to see touches and try settings.
         fn connect_allowed(&self) -> App {
             let mut app = self.connect();
+            self.forget_last_question();
             assert_eq!(app.ask(r#"{"method":"allow"}"#)["result"], json!({}));
             app
         }
@@ -1130,6 +1144,10 @@ mod tests {
             (&json!(7), &json!("not_allowed"))
         );
         assert!(is_refused(&mut app));
+        // Nobody can flood the user or the daemon with questions.
+        for app in [&mut app, &mut no.connect()] {
+            assert_eq!(app.ask(allow)["error"]["code"], "refused");
+        }
         assert!(no.control.trial().is_none() && no.control.take_buzz().is_none());
 
         let broken = Fixture::with(|| false, |_| Err(ErrorKind::NotFound.into()), true);
@@ -1174,6 +1192,7 @@ mod tests {
 
         // Also when the user changes.
         let mut app = fx.connect();
+        fx.forget_last_question();
         app.send("{\"method\":\"allow\"}\n");
         wait_until(is_open);
         fx.control.set_active(Some(own_uid() + 1), None);
