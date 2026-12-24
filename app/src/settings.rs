@@ -1,8 +1,10 @@
-//! Settings in layers: defaults, then values for every trackpad, then values
-//! one trackpad has for itself.
+//! Settings in layers: defaults, then the system file, then the user's. In each
+//! file, values for one trackpad win over those for all.
 
 use crate::trackpad::Trackpad;
-use std::collections::BTreeMap;
+use serde::Deserialize;
+use serde_json::Value as Json;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -25,11 +27,10 @@ impl Value {
 
 #[derive(Clone, Debug)]
 pub enum Rule {
-    Int(i64, i64),
     Bool,
-    /// A number in the range, or one of the words.
-    IntOr(i64, i64, &'static [&'static str]),
-    Choice(&'static [&'static str]),
+    /// A number in the range, or one of the other values.
+    Number(i64, i64, Vec<Value>),
+    Choice(Vec<String>),
     AnyText,
     Action,
 }
@@ -38,26 +39,150 @@ pub enum Rule {
 pub struct Spec {
     pub default: Value,
     pub rule: Rule,
+    /// Can differ between trackpads. The driver has the others only once.
+    pub per_trackpad: bool,
 }
 
 /// Every setting the driver has, with its limits.
 pub struct Catalog {
     pub specs: BTreeMap<String, Spec>,
+    /// One name for each key.
     pub key_names: Vec<String>,
+    /// Every name the driver takes, and the one the app uses.
+    aliases: BTreeMap<String, String>,
+}
+
+/// The driver's answer to `schema`: see `docs/CONTROL.md`.
+#[derive(Deserialize)]
+pub struct Schema {
+    settings: Vec<Described>,
+    keys: Vec<Key>,
+}
+
+#[derive(Deserialize)]
+struct Described {
+    key: String,
+    r#type: String,
+    #[serde(default)]
+    min: i64,
+    #[serde(default)]
+    max: i64,
+    #[serde(default)]
+    also: Vec<Json>,
+    #[serde(default)]
+    choices: Vec<String>,
+    default: Json,
+    scope: String,
+}
+
+#[derive(Deserialize)]
+struct Key {
+    name: String,
+    same_as: String,
 }
 
 impl Catalog {
+    pub fn new(schema: Schema) -> Self {
+        // The names people know, where the driver prefers others.
+        const NAMES: [&str; 6] = [
+            "super",
+            "volumeup",
+            "volumedown",
+            "playpause",
+            "previous",
+            "lock",
+        ];
+        let known = |k: &&Key| NAMES.contains(&k.name.as_str());
+        let ours: BTreeMap<_, _> = schema
+            .keys
+            .iter()
+            .filter(known)
+            .map(|k| (k.same_as.clone(), k.name.clone()))
+            .collect();
+        let mut catalog = Catalog {
+            specs: BTreeMap::new(),
+            key_names: vec![],
+            aliases: BTreeMap::new(),
+        };
+        for Key { name, same_as } in schema.keys {
+            let ours = ours.get(&same_as).unwrap_or(&same_as).clone();
+            if !catalog.key_names.contains(&ours) {
+                catalog.key_names.push(ours.clone());
+            }
+            catalog.aliases.insert(name, ours);
+        }
+        // Those of the system file do nothing in the user's.
+        for d in schema.settings.into_iter().filter(|d| d.scope != "system") {
+            let word = |v: Json| match v {
+                Json::Number(n) => Value::Int(n.as_i64().unwrap_or(0)),
+                v => Value::text(v.as_str().unwrap_or("")),
+            };
+            let rule = match d.r#type.as_str() {
+                "switch" => Rule::Bool,
+                "number" => Rule::Number(d.min, d.max, d.also.into_iter().map(word).collect()),
+                "choice" => Rule::Choice(d.choices),
+                "text" => Rule::AnyText,
+                "action" => Rule::Action,
+                // Of a newer driver.
+                _ => continue,
+            };
+            let Some(default) = catalog.read(&rule, &d.default) else {
+                continue;
+            };
+            let spec = Spec {
+                default,
+                rule,
+                per_trackpad: d.scope == "trackpad",
+            };
+            catalog.specs.insert(d.key, spec);
+        }
+        catalog
+    }
+
+    /// The same settings with the limits and defaults of `newer`.
+    pub fn updated(mut self, newer: Catalog) -> Self {
+        self.specs.extend(newer.specs);
+        Catalog {
+            specs: self.specs,
+            ..newer
+        }
+    }
+
+    /// A value as a file or the driver writes it, if it has the right type.
+    fn read(&self, rule: &Rule, value: &Json) -> Option<Value> {
+        let keys = |v: &Json| {
+            let names = v.as_str()?.split('+').map(|k| k.trim().to_lowercase());
+            let ours = names.map(|k| self.aliases.get(&k).cloned().unwrap_or(k));
+            Some(ours.collect::<Vec<_>>().join("+"))
+        };
+        Some(match (rule, value) {
+            (Rule::Action, Json::Object(o)) => {
+                let pause = o.get("stagger_ms").map(Json::as_i64);
+                Value::Action(keys(o.get("action")?)?, pause.unwrap_or(None))
+            }
+            (Rule::Action, v) => Value::Action(keys(v)?, None),
+            (_, Json::Bool(on)) => Value::Bool(*on),
+            (_, Json::Number(n)) => Value::Int(n.as_i64()?),
+            (_, Json::String(t)) => Value::text(t),
+            _ => return None,
+        })
+    }
+
+    /// The value of `key` as a file has it, if the driver takes it.
+    pub fn value(&self, key: &str, value: &Json) -> Option<Value> {
+        let value = self.read(&self.specs.get(key)?.rule, value)?;
+        self.check(key, &value).ok().map(|()| value)
+    }
+
     pub fn check(&self, key: &str, value: &Value) -> Result<(), String> {
         let spec = self
             .specs
             .get(key)
             .ok_or_else(|| format!("{key} is not a setting"))?;
         let ok = match (&spec.rule, value) {
-            (Rule::Int(a, b), Value::Int(v)) => (a..=b).contains(&v),
-            (Rule::IntOr(a, b, _), Value::Int(v)) => (a..=b).contains(&v),
-            (Rule::IntOr(_, _, words) | Rule::Choice(words), Value::Text(t)) => {
-                words.contains(&t.as_str())
-            }
+            (Rule::Number(_, _, also), v) if also.contains(v) => true,
+            (Rule::Number(a, b, _), Value::Int(v)) => (a..=b).contains(&v),
+            (Rule::Choice(words), Value::Text(t)) => words.contains(t),
             (Rule::Bool, Value::Bool(_)) | (Rule::AnyText, Value::Text(_)) => true,
             (Rule::Action, Value::Action(keys, pause)) => {
                 pause.is_none_or(|p| (0..=500).contains(&p))
@@ -74,17 +199,74 @@ impl Catalog {
     }
 }
 
-/// Settings the driver has only once, not for each trackpad.
-fn for_whole_driver(key: &str) -> bool {
-    key == "enhanced_clicks" || key.starts_with("touchpad.")
+pub type Layer = BTreeMap<String, Value>;
+
+/// What a file sets for the trackpads with one of these ids.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Section {
+    pub ids: Vec<String>,
+    pub values: Layer,
 }
 
-type Layer = BTreeMap<String, Value>;
-
+/// What one file sets.
 #[derive(Clone, PartialEq, Default, Debug)]
-struct Layers {
-    shared: Layer,
-    own: BTreeMap<String, Layer>,
+pub struct Layers {
+    pub shared: Layer,
+    pub sections: Vec<Section>,
+}
+
+/// Whether a section with `ids` is about `pad`: 0 = no, 1 = by its name,
+/// 2 = by its hardware id, which wins. As the driver decides it.
+fn about(ids: &[String], pad: &Trackpad) -> u8 {
+    let same = |a: &str, b: &str| a.trim().to_lowercase() == b.trim().to_lowercase();
+    let mut found = pad.ids.iter().filter(|id| ids.iter().any(|i| same(i, id)));
+    let best = found.next().map(|id| 1 + !same(id, &pad.kernel_name) as u8);
+    best.unwrap_or(0)
+}
+
+impl Layers {
+    fn own(&self, pad: &Trackpad, key: &str) -> Option<&Value> {
+        let sections = self.sections.iter().enumerate();
+        let mine = sections.filter_map(|(i, s)| {
+            let quality = about(&s.ids, pad);
+            Some(((quality, i), s.values.get(key).filter(|_| quality > 0)?))
+        });
+        mine.max_by_key(|m| m.0).map(|m| m.1)
+    }
+
+    /// The section that wins over all others for `pad`, made when missing.
+    fn own_mut(&mut self, pad: &Trackpad) -> &mut Layer {
+        let best =
+            (0..self.sections.len()).max_by_key(|i| (about(&self.sections[*i].ids, pad), *i));
+        // One by name can be about several trackpads, so it is not enough for
+        // a trackpad that has an id.
+        let has_id = pad.ids.first().is_some_and(|id| *id != pad.kernel_name);
+        let enough = 1 + has_id as u8;
+        let at = best.filter(|i| about(&self.sections[*i].ids, pad) >= enough);
+        let at = at.unwrap_or_else(|| {
+            self.sections.push(Section {
+                ids: pad.ids.first().cloned().into_iter().collect(),
+                values: Layer::new(),
+            });
+            self.sections.len() - 1
+        });
+        &mut self.sections[at].values
+    }
+
+    fn drop_own(&mut self, pad: &Trackpad, key: Option<&str>) {
+        for section in &mut self.sections {
+            if about(&section.ids, pad) > 0 {
+                section
+                    .values
+                    .retain(|k, _| key.is_some_and(|key| key != k));
+            }
+        }
+    }
+
+    fn section(&self, ids: &[String]) -> Option<&Layer> {
+        let found = self.sections.iter().find(|s| s.ids == ids);
+        found.map(|s| &s.values)
+    }
 }
 
 /// Which trackpads a change is for.
@@ -97,8 +279,8 @@ pub enum Scope {
 /// One difference between the settings before and now.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Change {
-    /// The trackpad's id, or none when it is a shared value.
-    pub pad: Option<String>,
+    /// The ids of the trackpads it is for, or none when it is a shared value.
+    pub only: Option<Vec<String>>,
     pub key: String,
     pub from: Value,
     pub to: Value,
@@ -106,6 +288,9 @@ pub struct Change {
 
 pub struct Settings {
     pub catalog: Catalog,
+    /// The system file, which the app never changes.
+    system: Layers,
+    /// The user's file.
     now: Layers,
     before: Layers,
     showing_before: bool,
@@ -118,20 +303,37 @@ pub struct Settings {
 const SAME_EDIT: Duration = Duration::from_millis(800);
 
 impl Settings {
-    pub fn new(catalog: Catalog, start: &[(&str, Value)]) -> Self {
-        let mut now = Layers::default();
-        for (key, value) in start {
-            catalog.check(key, value).expect("starting settings");
-            now.shared.insert(key.to_string(), value.clone());
-        }
+    pub fn new(catalog: Catalog, system: Layers, user: Layers) -> Self {
         Settings {
             catalog,
-            before: now.clone(),
-            now,
+            system,
+            before: user.clone(),
+            now: user,
             showing_before: false,
             undo: vec![],
             redo: vec![],
             last: None,
+        }
+    }
+
+    pub fn now(&self) -> &Layers {
+        &self.now
+    }
+
+    pub fn before(&self) -> &Layers {
+        &self.before
+    }
+
+    pub fn set_system(&mut self, system: Layers) {
+        self.system = system;
+    }
+
+    /// Takes over what something else wrote into the user's file.
+    pub fn adopt(&mut self, user: Layers) {
+        if self.now != user {
+            self.now = user;
+            self.showing_before = false;
+            (self.undo, self.redo, self.last) = (vec![], vec![], None);
         }
     }
 
@@ -143,14 +345,17 @@ impl Settings {
         }
     }
 
-    fn find<'a>(&'a self, layers: &'a Layers, pad: Option<&str>, key: &str) -> &'a Value {
-        pad.and_then(|p| layers.own.get(p)?.get(key))
-            .or_else(|| layers.shared.get(key))
-            .unwrap_or_else(|| &self.catalog.specs[key].default)
+    /// What applies to `key` when the user sets nothing for one trackpad.
+    fn shared<'a>(&'a self, layers: &'a Layers, key: &str) -> &'a Value {
+        let set = layers.shared.get(key).or(self.system.shared.get(key));
+        set.unwrap_or_else(|| &self.catalog.specs[key].default)
     }
 
     pub fn get(&self, pad: &Trackpad, key: &str) -> &Value {
-        self.find(self.view(), Some(pad.id), key)
+        let user = self.view();
+        let set = user.own(pad, key).or(user.shared.get(key));
+        set.or_else(|| self.system.own(pad, key))
+            .unwrap_or_else(|| self.shared(user, key))
     }
 
     pub fn int(&self, pad: &Trackpad, key: &str) -> i64 {
@@ -173,21 +378,22 @@ impl Settings {
 
     /// Whether this trackpad has its own value instead of the shared one.
     pub fn is_own(&self, pad: &Trackpad, key: &str) -> bool {
-        let own = &self.view().own;
-        own.get(pad.id).is_some_and(|l| l.contains_key(key))
+        self.view().own(pad, key).is_some()
     }
 
     /// The settings this trackpad has its own value for.
     pub fn own_keys(&self, pad: &Trackpad) -> Vec<String> {
-        let own = self.view().own.get(pad.id);
-        own.map_or(vec![], |l| l.keys().cloned().collect())
+        let sections = self.view().sections.iter();
+        let mine = sections.filter(|s| about(&s.ids, pad) > 0);
+        let keys: BTreeSet<_> = mine.flat_map(|s| s.values.keys()).collect();
+        keys.into_iter().cloned().collect()
     }
 
-    fn edit(&mut self, name: &str, change: impl FnOnce(&mut Layers, &Catalog)) {
+    fn edit(&mut self, name: &str, change: impl FnOnce(&mut Layers)) {
         self.showing_before = false;
         let was = self.now.clone();
-        change(&mut self.now, &self.catalog);
-        self.now.own.retain(|_, layer| !layer.is_empty());
+        change(&mut self.now);
+        self.now.sections.retain(|s| !s.values.is_empty());
         if self.now == was {
             return;
         }
@@ -203,7 +409,7 @@ impl Settings {
     /// Changes settings for all trackpads or only for `pad`.
     ///
     /// A change for all also drops `pad`'s own value. Otherwise the control on
-    /// screen would not move. Other trackpads keep theirs: see `holders`.
+    /// screen would not move. Other trackpads keep theirs.
     pub fn set(
         &mut self,
         pad: &Trackpad,
@@ -213,21 +419,35 @@ impl Settings {
         for (key, value) in values {
             self.catalog.check(key, value)?;
         }
+        // A value that applies anyway needs no line in the user's file.
+        let needed = |(key, value): &(&str, Value)| {
+            let in_section = |s: &Section| s.values.contains_key(*key);
+            self.system.sections.iter().any(in_section)
+                || value != self.shared(&Layers::default(), key)
+        };
+        let values: Vec<_> = values
+            .iter()
+            .map(|v| {
+                (
+                    v.0,
+                    v.1.clone(),
+                    needed(v),
+                    self.catalog.specs[v.0].per_trackpad,
+                )
+            })
+            .collect();
         let name = format!("{:?} {scope:?} {}", values.first().map(|v| v.0), pad.id);
-        self.edit(&name, |layers, catalog| {
-            for (key, value) in values {
-                if scope == Scope::ThisOne && !for_whole_driver(key) {
-                    let own = layers.own.entry(pad.id.into()).or_default();
-                    own.insert(key.to_string(), value.clone());
+        self.edit(&name, |layers| {
+            for (key, value, needed, per_trackpad) in values {
+                if scope == Scope::ThisOne && per_trackpad {
+                    layers.own_mut(pad).insert(key.to_string(), value);
                     continue;
                 }
-                if let Some(own) = layers.own.get_mut(pad.id) {
-                    own.remove(*key);
-                }
-                if value == &catalog.specs[*key].default {
-                    layers.shared.remove(*key);
+                layers.drop_own(pad, Some(key));
+                if needed {
+                    layers.shared.insert(key.to_string(), value);
                 } else {
-                    layers.shared.insert(key.to_string(), value.clone());
+                    layers.shared.remove(key);
                 }
             }
         });
@@ -235,25 +455,10 @@ impl Settings {
     }
 
     /// Makes a trackpad follow the shared value again, for one key or for all.
-    pub fn drop_own(&mut self, pad: &str, key: Option<&str>) {
-        self.edit(&format!("drop {pad} {key:?}"), |layers, _| match key {
-            Some(key) => {
-                if let Some(own) = layers.own.get_mut(pad) {
-                    own.remove(key);
-                }
-            }
-            None => {
-                layers.own.remove(pad);
-            }
+    pub fn drop_own(&mut self, pad: &Trackpad, key: Option<&str>) {
+        self.edit(&format!("drop {} {key:?}", pad.id), |layers| {
+            layers.drop_own(pad, key)
         });
-    }
-
-    /// Ids of other trackpads that keep their own value for `key`.
-    pub fn holders(&self, pad: &Trackpad, key: &str) -> Vec<String> {
-        let own = self.now.own.iter();
-        own.filter(|(id, layer)| *id != pad.id && layer.contains_key(key))
-            .map(|(id, _)| id.clone())
-            .collect()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -296,55 +501,80 @@ impl Settings {
 
     pub fn undo_all(&mut self) {
         let before = self.before.clone();
-        self.edit("undo all", |layers, _| *layers = before);
+        self.edit("undo all", |layers| *layers = before);
     }
 
     pub fn undo_change(&mut self, change: &Change) {
-        fn layer<'a>(layers: &'a mut Layers, pad: &Option<String>) -> &'a mut Layer {
-            match pad {
-                Some(pad) => layers.own.entry(pad.clone()).or_default(),
+        let Change { only, key, .. } = change;
+        let was = match only {
+            Some(ids) => self.before.section(ids),
+            None => Some(&self.before.shared),
+        };
+        let was = was.and_then(|layer| layer.get(key)).cloned();
+        self.edit("undo one", |layers| {
+            let layer = match only {
+                Some(ids) => {
+                    let at = layers.sections.iter().position(|s| s.ids == *ids);
+                    let at = at.unwrap_or_else(|| {
+                        layers.sections.push(Section {
+                            ids: ids.clone(),
+                            values: Layer::new(),
+                        });
+                        layers.sections.len() - 1
+                    });
+                    &mut layers.sections[at].values
+                }
                 None => &mut layers.shared,
-            }
-        }
-        let was = layer(&mut self.before.clone(), &change.pad)
-            .get(&change.key)
-            .cloned();
-        self.edit("undo one", |layers, _| {
-            let layer = layer(layers, &change.pad);
+            };
             match was {
-                Some(value) => layer.insert(change.key.clone(), value),
-                None => layer.remove(&change.key),
+                Some(value) => layer.insert(key.clone(), value),
+                None => layer.remove(key),
             };
         });
     }
 
     pub fn changes(&self) -> Vec<Change> {
-        let empty = Layer::new();
+        let (before, now) = (&self.before, &self.now);
         let mut out = vec![];
-        let mut compare = |pad: Option<&String>, a: &Layer, b: &Layer| {
-            let mut keys: Vec<_> = a.keys().chain(b.keys()).collect();
-            keys.sort();
-            keys.dedup();
-            for key in keys.into_iter().filter(|k| a.get(*k) != b.get(*k)) {
-                let id = pad.map(String::as_str);
+        let mut compare = |only: Option<&Vec<String>>, a: &Layer, b: &Layer| {
+            for key in different(a, b) {
+                let value = |layer: &Layer, layers| {
+                    let set = layer.get(&key).cloned();
+                    set.unwrap_or_else(|| self.shared(layers, &key).clone())
+                };
                 out.push(Change {
-                    pad: pad.cloned(),
-                    key: key.clone(),
-                    from: self.find(&self.before, id, key).clone(),
-                    to: self.find(&self.now, id, key).clone(),
+                    only: only.cloned(),
+                    from: value(a, before),
+                    to: value(b, now),
+                    key,
                 });
             }
         };
-        compare(None, &self.before.shared, &self.now.shared);
-        let mut pads: Vec<_> = self.before.own.keys().chain(self.now.own.keys()).collect();
-        pads.sort();
-        pads.dedup();
-        for pad in pads {
-            let get = |l: &'_ Layers| l.own.get(pad).cloned().unwrap_or_else(|| empty.clone());
-            compare(Some(pad), &get(&self.before), &get(&self.now));
+        compare(None, &before.shared, &now.shared);
+        for ids in all_ids(before, now) {
+            let get = |l: &Layers| l.section(ids).cloned().unwrap_or_default();
+            compare(Some(ids), &get(before), &get(now));
         }
         out
     }
+}
+
+/// The keys two layers do not agree on.
+pub fn different(a: &Layer, b: &Layer) -> Vec<String> {
+    let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    let keys = keys.into_iter().filter(|k| a.get(*k) != b.get(*k));
+    keys.cloned().collect()
+}
+
+/// Whom the sections of either are about.
+pub fn all_ids<'a>(a: &'a Layers, b: &'a Layers) -> Vec<&'a Vec<String>> {
+    let mut all = vec![];
+    for section in a.sections.iter().chain(&b.sections) {
+        if !all.contains(&&section.ids) {
+            all.push(&section.ids);
+        }
+    }
+    all
 }
 
 #[cfg(test)]
@@ -370,7 +600,7 @@ mod tests {
         // From b, a change for all leaves a's own value, and says so.
         set(&mut s, b, Scope::All, 40);
         assert_eq!((s.int(a, KEY), s.int(b, KEY)), (60, 40));
-        assert_eq!(s.holders(b, KEY), [a.id]);
+        assert!(s.is_own(a, KEY));
 
         // From a, a change for all replaces a's own value.
         set(&mut s, a, Scope::All, 50);
@@ -417,7 +647,7 @@ mod tests {
         let a = &pads[0];
         set(&mut s, a, Scope::All, 60);
         set(&mut s, a, Scope::ThisOne, 70);
-        let own = s.changes().into_iter().find(|c| c.pad.is_some()).unwrap();
+        let own = s.changes().into_iter().find(|c| c.only.is_some()).unwrap();
         assert_eq!((&own.from, &own.to), (&Value::Int(30), &Value::Int(70)));
         s.undo_change(&own);
         assert_eq!((s.int(a, KEY), s.changes().len()), (60, 1));
@@ -447,5 +677,70 @@ mod tests {
             assert!(s.set(&pads[0], Scope::All, &both).is_err());
         }
         assert!(s.changes().is_empty());
+    }
+
+    #[test]
+    fn a_users_shared_value_wins_over_the_whole_system_file() {
+        let pads = demo::trackpads();
+        let (a, b) = (&pads[0], &pads[1]);
+        let int = |v| Layer::from([(KEY.to_string(), Value::Int(v))]);
+        let system = Layers {
+            shared: int(50),
+            sections: vec![Section {
+                ids: a.ids.clone(),
+                values: int(90),
+            }],
+        };
+        let mut s = Settings::new(demo::catalog(), system, Layers::default());
+        assert_eq!((s.int(a, KEY), s.int(b, KEY)), (90, 50));
+        set(&mut s, a, Scope::All, 50);
+        assert_eq!((s.int(a, KEY), s.int(b, KEY)), (50, 50));
+        assert_eq!(s.changes()[0].from, Value::Int(50));
+
+        // A default has to be written when the system file differs.
+        s.set_system(Layers {
+            shared: int(50),
+            sections: vec![],
+        });
+        set(&mut s, a, Scope::All, 30);
+        assert_eq!(s.now().shared, int(30));
+        set(&mut s, a, Scope::All, 50);
+        assert_eq!(s.now().shared, Layer::new());
+    }
+
+    #[test]
+    fn a_section_by_name_is_not_used_for_one_of_several() {
+        let mut pad = demo::trackpads()[0].clone();
+        pad.ids = vec!["SERIAL".into(), "Magic".into()];
+        pad.kernel_name = "Magic".into();
+        let mut twin = pad.clone();
+        twin.ids[0] = "OTHER".into();
+        let mut layers = Layers {
+            shared: Layer::new(),
+            sections: vec![Section {
+                ids: vec!["magic".into()],
+                values: Layer::from([(KEY.to_string(), Value::Int(80))]),
+            }],
+        };
+        assert_eq!(layers.own(&pad, KEY), Some(&Value::Int(80)));
+        layers.own_mut(&pad).insert(KEY.into(), Value::Int(10));
+        layers.sections.reverse();
+        assert_eq!(layers.own(&pad, KEY), Some(&Value::Int(10)));
+        assert_eq!(layers.own(&twin, KEY), Some(&Value::Int(80)));
+    }
+
+    #[test]
+    fn keys_get_one_name_no_matter_how_a_file_spells_them() {
+        let c = demo::catalog();
+        for (text, ours) in [
+            ("Cmd + left", "super+left"),
+            ("F13", "f13"),
+            ("volup", "volumeup"),
+        ] {
+            let value = c.value("force.force_1", &text.into());
+            assert_eq!(value, Some(Value::action(ours)));
+        }
+        assert_eq!(c.value("force.force_1", &"nokey".into()), None);
+        assert_eq!(c.value("pointer.speed", &5000.into()), None);
     }
 }

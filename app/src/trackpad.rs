@@ -1,5 +1,7 @@
-//! What the app knows about a trackpad. The driver will supply all of this;
-//! until then `demo.rs` does.
+//! What the app knows about a trackpad. It comes from the driver, or from
+//! `demo.rs`.
+
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Model {
@@ -58,51 +60,40 @@ pub enum Pressure {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Trackpad {
-    pub id: &'static str,
-    pub name: &'static str,
-    /// The name `[touchpad] device` takes for a laptop's touchpad.
-    pub kernel_name: &'static str,
+    /// Unique among the connected ones, and the same the next time.
+    pub id: String,
+    /// What a file can call it, best first.
+    pub ids: Vec<String>,
+    /// What the driver calls it while it is connected.
+    pub node: String,
+    pub name: String,
+    /// The name it reports itself.
+    pub kernel_name: String,
     pub model: Model,
     pub connection: &'static str,
     pub size_mm: (f64, f64),
     pub fingers: u8,
     pub pressure: Pressure,
     pub buzz: bool,
+    /// The settings that do something on it.
+    pub used: BTreeSet<String>,
+    pub native: Option<Native>,
+}
+
+/// Why the driver does not serve a trackpad.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Native {
+    /// It never can.
+    pub unsupported: bool,
+    pub detail: String,
 }
 
 impl Trackpad {
-    /// Whether a setting does anything on this trackpad. Mirrors the tables in
-    /// `docs/CONFIG.md`; the driver is meant to send this list itself.
     pub fn supports(&self, key: &str) -> bool {
-        let (table, rest) = key.split_once('.').unwrap_or((key, ""));
-        let magic = self.pressure == Pressure::Magic;
-        let pressure = self.pressure != Pressure::None;
-        let per_finger = !matches!(rest, "tap_time_ms" | "pinch_distance_mm");
-        if let Some(n) = key.chars().last().and_then(|c| c.to_digit(10)) {
-            if per_finger && n as u8 > self.fingers {
-                return false;
-            }
-        }
-        match table {
-            "enhanced_clicks" | "pointer" | "slide" => true,
-            "click" => magic || !matches!(rest, "sensitivity" | "margin"),
-            "force" => match rest {
-                "force_offset" => magic,
-                "combo_stagger_ms" => true,
-                _ => pressure,
-            },
-            "haptics" => magic || (self.buzz && rest == "single_release_haptic"),
-            "gesture" => self.fingers >= 5,
-            "spoof" => pressure || !rest.starts_with("force"),
-            "touchpad" => {
-                !magic
-                    && match rest {
-                        "device" => true,
-                        "haptic_strength" => self.buzz,
-                        _ => pressure,
-                    }
-            }
-            _ => false,
-        }
+        self.used.contains(key)
+    }
+
+    pub fn is_unsupported(&self) -> bool {
+        self.native.as_ref().is_some_and(|n| n.unsupported)
     }
 }

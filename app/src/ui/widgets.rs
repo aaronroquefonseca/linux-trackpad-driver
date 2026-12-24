@@ -7,6 +7,7 @@ use crate::settings::Value;
 use crate::state::State;
 use adw::prelude::*;
 use gtk::cairo::Context;
+use gtk::glib;
 
 pub fn soft(text: &str) -> gtk::Label {
     gtk::Label::builder()
@@ -113,9 +114,22 @@ pub fn page(
 
 /// Shown instead of a page while Linux handles the trackpad by itself.
 pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
-    let (on, name) = ctx.read(|s| (s.is_on(s.pad()), s.pad().name));
+    let (on, trackpad) = ctx.read(|s| (s.is_on(s.pad()), s.pad().clone()));
     if on {
         return page(ctx);
+    }
+    let status = adw::StatusPage::builder()
+        .icon_name("input-touchpad-symbolic")
+        .title(glib::markup_escape_text(&format!(
+            "Linux Handles {}",
+            trackpad.name
+        )))
+        .vexpand(true)
+        .build();
+    if let Some(native) = trackpad.native.filter(|n| n.unsupported) {
+        let text = format!("The driver cannot use this touchpad. {}", native.detail);
+        status.set_description(Some(&glib::markup_escape_text(&text)));
+        return status.upcast();
     }
     let button = gtk::Button::builder()
         .label("Turn On")
@@ -124,14 +138,11 @@ pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
         .build();
     let c = ctx.clone();
     button.connect_clicked(move |_| turn_on(&c, true));
-    adw::StatusPage::builder()
-        .icon_name("input-touchpad-symbolic")
-        .title(format!("Linux Handles {name}"))
-        .description("Turn it on to use your clicks, actions and pointer settings on it.")
-        .child(&button)
-        .vexpand(true)
-        .build()
-        .upcast()
+    status.set_description(Some(
+        "Turn it on to use your clicks, actions and pointer settings on it.",
+    ));
+    status.set_child(Some(&button));
+    status.upcast()
 }
 
 pub fn turn_on(ctx: &Ctx, on: bool) {
@@ -142,10 +153,11 @@ pub fn turn_on(ctx: &Ctx, on: bool) {
             values.push(("enhanced_clicks", Value::Bool(on)));
         }
         if !pad.model.is_magic() {
-            let name = if on { pad.kernel_name } else { "" };
+            let name = if on { &pad.kernel_name } else { "" };
             values.push(("touchpad.device", Value::text(name)));
         }
-        s.set(&values).expect("valid settings");
+        // Valid in every driver, so there is no problem to show.
+        let _ = s.set(&values);
     });
 }
 
@@ -215,8 +227,9 @@ fn origin(ctx: &Ctx, keys: Vec<&'static str>, reset: Vec<(&'static str, Value)>)
     let (c, k) = (ctx.clone(), keys.clone());
     own.connect_clicked(move |_| {
         c.change(|s| {
-            let id = s.pad().id;
-            k.iter().for_each(|key| s.settings.drop_own(id, Some(key)));
+            let pad = s.pad().clone();
+            k.iter()
+                .for_each(|key| s.settings.drop_own(&pad, Some(key)));
         })
     });
     row.append(&own);
@@ -230,7 +243,10 @@ fn origin(ctx: &Ctx, keys: Vec<&'static str>, reset: Vec<(&'static str, Value)>)
     back.connect_clicked(move |_| c.set_many(&values));
     row.append(&back);
     ctx.on_sync(move |s| {
-        own.set_visible(keys.iter().any(|k| s.settings.is_own(s.pad(), k)));
+        let is_own = keys.iter().any(|k| s.settings.is_own(s.pad(), k));
+        own.set_visible(is_own);
+        // Two panels only fit side by side with one of them.
+        back.set_visible(!is_own);
         let changed = reset.iter().any(|(k, v)| s.settings.get(s.pad(), k) != v);
         // Keeps its space, so the row does not jump.
         back.set_opacity(if changed { 1. } else { 0. });
@@ -508,6 +524,9 @@ pub fn pressable(ctx: &Ctx, area: &gtk::DrawingArea, per_pixel: f64) {
     const TOP: f64 = 116.;
     let push = move |c: &Ctx, from: f64, dy: f64| {
         let mut s = c.state.borrow_mut();
+        if !s.press.held {
+            return;
+        }
         let max = s.feel().max;
         s.press.target = pressure_at(TOP + depth(from, max) + dy * per_pixel, max);
     };

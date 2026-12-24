@@ -233,6 +233,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
     let shown = gestures.clone();
     let update = move |s: &State| {
         area.queue_draw();
+        let live = !s.is_demo() && s.pad().native.is_none();
         hint.set_label(match s.highlight {
             "tap_5" if s.fingers == 5 => "Lift before the ring closes. Shown at half speed.",
             h if s.fingers == 5 && GESTURES.contains(&h) => {
@@ -243,6 +244,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
                 (_, true) => "Click",
                 _ => "Resting",
             },
+            _ if live => "Press your trackpad to see what it does.",
             _ => "Hold to try. Slide down to push harder.",
         });
     };
@@ -354,6 +356,7 @@ fn level_row(ctx: &Ctx, level: &'static str) -> gtk::Widget {
         let now = &s.press.level;
         let cut = s.settings.keys(s.pad(), "force.transition_mode") == "cut";
         let on = s.press.pressure > 0.
+            && [0, s.fingers].contains(&s.press.touching)
             && match level {
                 "slide" => !now.click,
                 "click" => now.click && !(now.force && cut),
@@ -431,7 +434,11 @@ fn draw_pad(cr: &Context, s: &State, ctx: &Ctx, w: f64, h: f64, t: f64) {
     };
     let press = (s.press.pressure / s.feel().max).sqrt();
     let k = pad::hand_scale(s.pad());
-    for (x, y) in pad::hand(s.fingers) {
+    let fingers = match s.press.touching {
+        0 => s.fingers,
+        real => real,
+    };
+    for (x, y) in pad::hand(fingers) {
         pad::finger(cr, glass, finish, (x * k, y * k), press, color);
     }
     let shake = ctx.shake().filter(|_| !ctx.still());

@@ -24,6 +24,11 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
 
 const TRY_IT: &str = "Press the pad to try your settings. Everything you change works right away.";
 
+/// The picture follows the real trackpad.
+fn is_live(s: &State) -> bool {
+    !s.is_demo() && s.is_on(s.pad()) && s.pad().native.is_none()
+}
+
 fn magic(ctx: &Ctx) -> gtk::Widget {
     let presets = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     presets.append(&soft("Quick start"));
@@ -575,6 +580,8 @@ fn picture(ctx: &Ctx) -> gtk::Widget {
     let update = move |s: &State| {
         area.queue_draw();
         says.set_markup(&describe(s, &s.feel()));
+        // On a real one, the click on this button would be the last press.
+        play.set_visible(!is_live(s) || !s.press.mine);
         play.set_label(if s.press.mine {
             "Replay My Press"
         } else {
@@ -628,7 +635,12 @@ fn describe(s: &State, feel: &Feel) -> String {
     } else {
         let text =
             "Slide down while holding to push harder. The line on the left shows an example press.";
-        ("Hold the pad on the right.", text.into())
+        if is_live(s) {
+            let text = "The line on the left follows your finger. Now it shows an example press.";
+            ("Press your trackpad.", text.into())
+        } else {
+            ("Hold the pad on the right.", text.into())
+        }
     };
     format!("<b>{title}</b> {}", gtk::glib::markup_escape_text(&text))
 }

@@ -7,13 +7,15 @@ use crate::trackpad::{Finish, Trackpad};
 use std::collections::{HashMap, HashSet};
 
 pub struct State {
+    /// Those there are to show. Empty until the driver tells.
     pub pads: Vec<Trackpad>,
-    connected: HashSet<&'static str>,
+    /// The ones that are plugged in, for the examples.
+    connected: Option<HashSet<String>>,
     current: usize,
     pub scope: Scope,
     pub settings: Settings,
     pub press: Press,
-    finishes: HashMap<&'static str, Finish>,
+    finishes: HashMap<String, Finish>,
     /// The number of fingers shown on the Actions page.
     pub fingers: u8,
     /// The setting being touched, to point at it in a picture.
@@ -23,21 +25,53 @@ pub struct State {
 }
 
 impl State {
-    pub fn demo() -> Self {
-        let mut state = State {
-            pads: demo::trackpads(),
-            connected: demo::CONNECTED.into(),
+    pub fn new(pads: Vec<Trackpad>, settings: Settings) -> Self {
+        State {
+            pads,
+            connected: None,
             current: 0,
             scope: Scope::All,
-            settings: demo::settings(),
+            settings,
             press: Press::default(),
-            finishes: [("magic-usb-c", Finish::Black)].into(),
+            finishes: HashMap::new(),
             fingers: 1,
             highlight: "",
             narrow: false,
-        };
+        }
+    }
+
+    pub fn demo() -> Self {
+        let mut state = State::new(demo::trackpads(), demo::settings());
+        state.connected = Some(demo::CONNECTED.map(String::from).into());
+        state.finishes = [("magic-usb-c".into(), Finish::Black)].into();
         state.press.show_example(&state.feel());
         state
+    }
+
+    pub fn is_demo(&self) -> bool {
+        self.connected.is_some()
+    }
+
+    /// Takes over what the driver says is connected.
+    pub fn update_pads(&mut self, mut pads: Vec<Trackpad>) {
+        for pad in &mut pads {
+            // Unknown while the driver takes it over again.
+            let known = self.pads.iter().find(|p| p.id == pad.id);
+            if let Some(known) = known.filter(|_| pad.native.is_some()) {
+                (pad.size_mm, pad.pressure) = (known.size_mm, known.pressure);
+            }
+        }
+        let shown = self.pads.get(self.current).map(|p| p.id.clone());
+        self.pads = pads;
+        let at = self.pads.iter().position(|p| Some(&p.id) == shown.as_ref());
+        self.current = at.unwrap_or(0);
+        if self.pads.len() < 2 {
+            self.scope = Scope::All;
+        }
+        if at.is_none() && !self.pads.is_empty() {
+            self.fingers = self.fingers.min(self.pad().fingers);
+            self.press.forget(&self.feel());
+        }
     }
 
     pub fn pad(&self) -> &Trackpad {
@@ -45,7 +79,8 @@ impl State {
     }
 
     pub fn is_connected(&self, pad: &Trackpad) -> bool {
-        self.connected.contains(pad.id)
+        let connected = self.connected.as_ref();
+        connected.is_none_or(|c| c.contains(&pad.id))
     }
 
     pub fn connected(&self) -> impl Iterator<Item = &Trackpad> {
@@ -64,19 +99,22 @@ impl State {
         self.press.forget(&self.feel());
     }
 
-    /// Plugs a trackpad in or out. The last one stays.
-    pub fn connect(&mut self, id: &'static str, on: bool) {
+    /// Plugs an example in or out. The last one stays.
+    pub fn connect(&mut self, id: &str, on: bool) {
+        let Some(connected) = &mut self.connected else {
+            return;
+        };
         if on {
-            self.connected.insert(id);
-        } else if self.connected.len() > 1 {
-            self.connected.remove(id);
-            if self.pad().id == id {
-                let next = self.connected().next().map(|p| p.id);
-                next.into_iter().for_each(|id| self.select(id));
-            }
+            connected.insert(id.into());
+        } else if connected.len() > 1 {
+            connected.remove(id);
         }
-        if self.connected.len() == 1 {
+        if connected.len() == 1 {
             self.scope = Scope::All;
+        }
+        if !self.is_connected(self.pad()) {
+            let next = self.connected().next().map(|p| p.id.clone());
+            next.into_iter().for_each(|id| self.select(&id));
         }
     }
 
@@ -84,12 +122,16 @@ impl State {
         let first = pad.model.finishes().first().copied();
         *self
             .finishes
-            .get(pad.id)
+            .get(&pad.id)
             .unwrap_or(&first.unwrap_or(Finish::White))
     }
 
-    pub fn set_finish(&mut self, finish: Finish) {
-        self.finishes.insert(self.pad().id, finish);
+    pub fn finishes(&self) -> &HashMap<String, Finish> {
+        &self.finishes
+    }
+
+    pub fn set_finish(&mut self, id: String, finish: Finish) {
+        self.finishes.insert(id, finish);
     }
 
     pub fn feel(&self) -> Feel {
@@ -99,8 +141,9 @@ impl State {
     /// Whether the driver handles this trackpad, or Linux does by itself.
     pub fn is_on(&self, pad: &Trackpad) -> bool {
         self.settings.bool(pad, "enhanced_clicks")
+            && !pad.is_unsupported()
             && (pad.model.is_magic()
-                || self.settings.keys(pad, "touchpad.device") == pad.kernel_name)
+                || ["auto", &pad.kernel_name].contains(&self.settings.keys(pad, "touchpad.device")))
     }
 
     pub fn set(&mut self, values: &[(&str, Value)]) -> Result<(), String> {
@@ -108,6 +151,15 @@ impl State {
         self.settings.set(&pad, self.scope, values)?;
         self.press.show_example(&self.feel());
         Ok(())
+    }
+
+    /// Other connected trackpads that keep their own value for `key`.
+    pub fn holders(&self, key: &str) -> Vec<Trackpad> {
+        let others = self.connected().filter(|p| p.id != self.pad().id);
+        others
+            .filter(|p| self.settings.is_own(p, key))
+            .cloned()
+            .collect()
     }
 
     /// The connected trackpads a change to `key` reaches.
@@ -127,7 +179,7 @@ impl State {
         if self.connected().count() < 2 {
             return None;
         }
-        let names: Vec<_> = self.reach(key).iter().map(|p| p.name).collect();
+        let names: Vec<_> = self.reach(key).iter().map(|p| p.name.as_str()).collect();
         let list = match names.as_slice() {
             [] => return None,
             [one] => format!("only to {one}"),
@@ -138,7 +190,7 @@ impl State {
     }
 
     /// Names a trackpad that is on but has no way left to do a left click.
-    pub fn without_left_click(&self) -> Option<&'static str> {
+    pub fn without_left_click(&self) -> Option<&str> {
         let s = &self.settings;
         let clicks = |p: &&Trackpad| {
             (1..=p.fingers).any(|n| {
@@ -150,7 +202,7 @@ impl State {
         self.connected()
             .filter(|p| self.is_on(p))
             .find(|p| !clicks(p))
-            .map(|p| p.name)
+            .map(|p| p.name.as_str())
     }
 
     /// The finger count whose action runs, and the count Linux sees.
@@ -247,5 +299,49 @@ mod tests {
             (s.spoofed("slide", 5), s.action("slide", 5)),
             ((1, 1), "none")
         );
+    }
+
+    #[test]
+    fn the_shown_trackpad_stays_while_others_come_and_go() {
+        let all = demo::trackpads();
+        let mut s = State::new(vec![], demo::settings());
+        s.update_pads(all[..2].to_vec());
+        s.select("magic-lightning");
+        s.scope = Scope::ThisOne;
+        s.update_pads(all[1..].to_vec());
+        assert_eq!(
+            (s.pad().id.as_str(), s.scope),
+            ("magic-lightning", Scope::ThisOne)
+        );
+        s.update_pads(vec![all[4].clone()]);
+        assert_eq!(
+            (s.pad().id.as_str(), s.scope),
+            ("laptop-haptic", Scope::All)
+        );
+        // While the driver takes it over again, its range is unknown.
+        let mut again = all[4].clone();
+        again.pressure = crate::trackpad::Pressure::Own {
+            max: 255,
+            unit: "",
+            default: (0, 0),
+        };
+        again.native = Some(crate::trackpad::Native {
+            unsupported: false,
+            detail: String::new(),
+        });
+        s.update_pads(vec![again]);
+        assert_eq!(s.pad().pressure, all[4].pressure);
+        s.update_pads(vec![]);
+        assert_eq!(s.connected().count(), 0);
+    }
+
+    #[test]
+    fn a_change_for_all_names_who_keeps_their_own() {
+        let mut s = State::demo();
+        s.scope = Scope::ThisOne;
+        s.set(&[("pointer.speed", Value::Int(50))]).unwrap();
+        assert!(s.holders("pointer.speed").is_empty());
+        s.select("laptop");
+        assert_eq!(s.holders("pointer.speed")[0].id, "magic-usb-c");
     }
 }

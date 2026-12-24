@@ -1,5 +1,5 @@
 //! From pressure to clicks: the same steps the driver takes, so the picture
-//! can show what a press does. The driver will report the real ones.
+//! can show what a press does.
 
 use crate::settings::{Settings, Value};
 use crate::trackpad::{Pressure, Trackpad};
@@ -166,7 +166,8 @@ pub type Sample = (f64, f64);
 /// How long the picture's line reaches back.
 pub const WINDOW_MS: f64 = 2900.;
 
-/// The press on screen: held by the user, replayed, or an example.
+/// The press on screen: on the trackpad, held in the picture, replayed, or an
+/// example.
 #[derive(Default)]
 pub struct Press {
     pub pressure: f64,
@@ -178,6 +179,10 @@ pub struct Press {
     pub mine: bool,
     pub held: bool,
     pub target: f64,
+    /// How many fingers touch the trackpad.
+    pub touching: u8,
+    /// The trackpad has a press held, as the driver sees it.
+    pub pressed: bool,
     tapped: bool,
     replay: Option<(Vec<Sample>, f64)>,
     idle: f64,
@@ -187,7 +192,8 @@ pub struct Press {
 const TAIL_MS: f64 = 700.;
 
 impl Press {
-    pub fn hold(&mut self, feel: &Feel) {
+    /// A new press by the user. Goes on with the line of the last one.
+    fn begin(&mut self) {
         if !self.mine || self.idle >= TAIL_MS || self.replay.is_some() {
             self.trace.clear();
             self.time = 0.;
@@ -197,9 +203,50 @@ impl Press {
         self.replay = None;
         self.tapped = false;
         self.mine = true;
-        self.held = true;
         self.idle = 0.;
         self.peak = 0.;
+    }
+
+    /// Follows the trackpad: how many fingers, how hard the hardest one
+    /// presses, and the level the driver has it at.
+    pub fn touch(
+        &mut self,
+        fingers: u8,
+        pressure: Option<f64>,
+        pressed: Option<&str>,
+        feel: &Feel,
+    ) {
+        if fingers > 0 && self.touching == 0 {
+            self.held = false;
+            self.begin();
+        }
+        self.touching = fingers;
+        self.pressed = matches!(pressed, Some("click" | "force"));
+        // A peak between two messages is only seen by the driver.
+        let least = match pressed {
+            Some("force") => feel.force.unwrap_or(feel.click),
+            Some("click") if !self.level.click => feel.click,
+            Some("click") => feel.release + feel.max * 0.002,
+            _ => 0.,
+        };
+        // A pad without pressure only tells that it is touched or clicked.
+        let resting = feel.release * 0.4;
+        let pressing = if self.pressed {
+            feel.click * 1.6
+        } else {
+            resting
+        };
+        let pressure = pressure.unwrap_or(pressing);
+        self.target = pressure.max(least).min(feel.max);
+    }
+
+    pub fn hold(&mut self, feel: &Feel) {
+        // A click on the picture made with the trackpad shows by itself.
+        if self.touching > 0 {
+            return;
+        }
+        self.begin();
+        self.held = true;
         // Enough to click, but not to force click by accident.
         let to_force = feel.force.unwrap_or(feel.max) - feel.click;
         self.target = feel.click + (to_force * 0.4).min(feel.click * 0.8 + feel.max * 0.02);
@@ -207,6 +254,9 @@ impl Press {
     }
 
     pub fn release(&mut self) {
+        if !self.held {
+            return;
+        }
         self.held = false;
         // A quick tap with the mouse means a click, so it gets that far.
         self.tapped = self.target > self.peak && !self.level.click;
@@ -218,7 +268,7 @@ impl Press {
 
     /// Shows the example press for these settings, unless the user made one.
     pub fn show_example(&mut self, feel: &Feel) {
-        if self.mine || self.held || self.replay.is_some() {
+        if self.mine || self.held || self.touching > 0 || self.replay.is_some() {
             return;
         }
         self.trace = example(feel);
@@ -263,6 +313,8 @@ impl Press {
                     self.idle = TAIL_MS;
                 }
             }
+        } else if self.touching > 0 {
+            self.pressure = self.target;
         } else if self.held || self.tapped {
             self.pressure += (self.target - self.pressure) * (1. - (-dt / 95.).exp());
         } else if self.pressure > 0. {
@@ -405,5 +457,36 @@ mod tests {
             assert_eq!(run(&mut press, 3000), [Event::Click, Event::Release]);
             assert!(press.advance(10., &feel).is_none());
         }
+    }
+
+    #[test]
+    fn follows_the_trackpad_and_what_the_driver_saw() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        press.show_example(&feel);
+        let mut step = |fingers, pressure, pressed| -> Vec<Event> {
+            press.touch(fingers, pressure, pressed, &feel);
+            // The mouse button this makes must not start another press.
+            press.hold(&feel);
+            press.release();
+            let events = press.advance(16., &feel).unwrap();
+            events.into_iter().map(|e| e.0).collect()
+        };
+        assert_eq!(step(1, Some(12.), None), []);
+        assert_eq!(step(1, Some(28.), Some("click")), [Event::Click]);
+        assert_eq!(step(1, Some(27.), Some("click")), []);
+        assert_eq!(step(1, Some(150.), Some("force")), [Event::Force]);
+        assert_eq!(step(1, Some(9.), None), [Event::Ease, Event::Release]);
+        step(0, None, None);
+        assert_eq!(press.touching, 0);
+        while press.advance(16., &feel).is_some() {}
+        assert_eq!(press.pressure, 0.);
+
+        let feel = Feel::of(&pads[2], &s);
+        let mut press = Press::default();
+        press.touch(1, None, Some("click"), &feel);
+        press.advance(16., &feel);
+        assert!(press.level.click);
     }
 }

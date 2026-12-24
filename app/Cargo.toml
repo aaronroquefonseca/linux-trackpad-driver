@@ -15,6 +15,10 @@ publish = false
 adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 pangocairo = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Changes the settings file without touching its comments.
+toml_edit = "0.25"
 
 [dev-dependencies]
 # Lets the drawing tests save pictures to look at.

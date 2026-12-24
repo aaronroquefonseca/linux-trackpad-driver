@@ -179,6 +179,7 @@ pub fn level_name(level: &str) -> &'static str {
 pub fn setting_name(key: &str) -> String {
     let name = match key {
         "enhanced_clicks" => "Trackpad features",
+        "log_level" => "Log detail",
         "pointer.speed" => "Pointer speed",
         "pointer.output_rate_hz" => "Smoothing",
         "click.sensitivity" | "touchpad.press_pressure" => "Click pressure",
@@ -224,6 +225,7 @@ pub fn value_name(key: &str, value: &Value) -> String {
         Value::Int(v) if key == "pointer.speed" => format!("{v}%"),
         Value::Int(v) => v.to_string(),
         Value::Text(t) => match (key, t.as_str()) {
+            ("touchpad.device", "auto") => "the only one there is".into(),
             ("touchpad.device", "") => "handled by Linux".into(),
             (_, "auto") => "automatic".into(),
             (_, "cut") => "replace".into(),

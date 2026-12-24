@@ -48,7 +48,9 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         );
     });
     let title = gtk::Label::builder()
-        .label(trackpad.name)
+        .label(&trackpad.name)
+        .wrap(true)
+        .justify(gtk::Justification::Center)
         .css_classes(["title-2"])
         .build();
     let (w, h) = trackpad.size_mm;
@@ -101,8 +103,9 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             button.set_group(buttons.first());
             let c = ctx.clone();
             button.connect_toggled(move |b| {
-                if b.is_active() {
-                    c.change(|s| s.set_finish(finish));
+                if b.is_active() && !c.syncing.get() {
+                    c.change(|s| s.set_finish(s.pad().id.clone(), finish));
+                    c.save_finishes();
                 }
             });
             row.append(&button);
@@ -139,11 +142,11 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             turn_on(&c, row.is_active());
         }
     });
+    on.set_sensitive(!trackpad.is_unsupported());
     main.add(&on);
     if trackpad.buzz {
         let find = adw::ActionRow::builder()
             .title("Find this trackpad")
-            .subtitle("Buzzes it three times")
             .build();
         let button = gtk::Button::builder()
             .label("Buzz It")
@@ -153,13 +156,44 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         let thumb = area_shaker(&top);
         button.connect_clicked(move |_| {
             c.buzz(Event::Click);
+            for later in [300, 600] {
+                let c = c.clone();
+                let wait = std::time::Duration::from_millis(later);
+                glib::timeout_add_local_once(wait, move || c.buzz(Event::Click));
+            }
             thumb();
+        });
+        let (f, b) = (find.clone(), button.clone());
+        ctx.on_sync(move |s| {
+            let ready = s.is_demo() || (s.is_on(s.pad()) && s.pad().native.is_none());
+            let on = s.feel().click_buzz.is_some();
+            b.set_sensitive(ready && on);
+            f.set_subtitle(match (ready, on) {
+                (false, _) => "Works once the driver handles it",
+                (_, false) => "The click buzz is off on the Feel page",
+                _ => "Buzzes it three times",
+            });
         });
         find.add_suffix(&button);
         main.add(&find);
     }
     let o = on.clone();
-    ctx.on_sync(move |s| o.set_active(s.is_on(s.pad())));
+    let waiting = adw::ActionRow::builder()
+        .title("Not ready yet")
+        .use_markup(false)
+        .build();
+    main.add(&waiting);
+    ctx.on_sync(move |s| {
+        o.set_active(s.is_on(s.pad()));
+        // The driver is still taking it over, or cannot.
+        let native = s.pad().native.as_ref();
+        let native = native.filter(|n| n.unsupported || s.is_on(s.pad()));
+        waiting.set_visible(native.is_some());
+        waiting.set_subtitle(match native {
+            Some(n) if !n.detail.is_empty() => &n.detail,
+            _ => "The driver is getting it ready.",
+        });
+    });
 
     let can = adw::PreferencesGroup::builder()
         .title("What It Can Do")
@@ -209,8 +243,8 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     let c = ctx.clone();
     share.connect_clicked(move |_| {
         c.change(|s| {
-            let id = s.pad().id;
-            s.settings.drop_own(id, None);
+            let pad = s.pad().clone();
+            s.settings.drop_own(&pad, None);
         })
     });
     own.set_header_suffix(Some(&share));
@@ -237,8 +271,8 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             let c = c.clone();
             share.connect_clicked(move |_| {
                 c.change(|s| {
-                    let id = s.pad().id;
-                    s.settings.drop_own(id, Some(&key));
+                    let pad = s.pad().clone();
+                    s.settings.drop_own(&pad, Some(&key));
                 })
             });
             row.add_suffix(&share);
