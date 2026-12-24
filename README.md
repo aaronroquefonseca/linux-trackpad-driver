@@ -279,7 +279,7 @@ Run `ltd doctor` to see whether yours is supported, then:
 device = "auto"          # or the name `ltd doctor` prints
 ```
 
-The native touchpad comes back when the service stops or fails. Haptics,
+The native touchpad comes back when the service stops or fails. External
 USB and Bluetooth touchpads are not supported. Read
 [the reference](docs/CONFIG.md#other-touchpads-touchpad) first, above all for
 pressure clicks, which need values measured on your pad.

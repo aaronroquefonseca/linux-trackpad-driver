@@ -1,3 +1,16 @@
+linux-trackpad-driver (0.1.6-1) unstable; urgency=medium
+
+  * Smooth motion on high-refresh monitors.
+  * Serve several Apple trackpads at the same time.
+  * Apply saved settings live; add per-user and per-trackpad settings.
+  * Add five-finger tap and pinch actions.
+  * Add opt-in support for built-in touchpads, MacBooks included.
+  * Use a single release pulse after a force press by default.
+  * Add a control socket for settings apps.
+  * Keep the good half of a damaged report; refuse deeply nested config files.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Thu, 24 Dec 2026 10:45:00 +0000
+
 linux-trackpad-driver (0.1.5-1) unstable; urgency=medium
 
   * Keep finger-count spoofed touches continuous across spoof changes.
