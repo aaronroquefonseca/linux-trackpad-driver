@@ -26,7 +26,7 @@ use anyhow::{ensure, Context, Result};
 
 use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFrame, TouchSource};
 use crate::clicks::{AxisRange, PadGeometry};
-use crate::config::TouchpadConfig;
+use crate::config::{PadId, TouchpadConfig};
 use crate::discovery::{self, BUS_USB, VID_APPLE_USB};
 use crate::haptic_pad::{FF_HAPTIC, PRESS_GRAMS, RELEASE_GRAMS};
 use crate::proxy::{
@@ -36,6 +36,7 @@ use crate::proxy::{
     BTN_TOOL_QUINTTAP, BTN_TOOL_TRIPLETAP, BTN_TOUCH, EV_ABS, EV_KEY, EV_SYN, INPUT_PROP_POINTER,
     SYN_REPORT,
 };
+use crate::schema::Abilities;
 
 const SYN_DROPPED: u16 = 3;
 const BTN_TOOL_PEN: u16 = 0x140;
@@ -106,8 +107,39 @@ pub struct PadInfo {
 }
 
 impl PadInfo {
+    /// What the user's `[[trackpad]]` sections can call this touchpad.
+    pub fn pad_id(&self) -> PadId {
+        PadId {
+            hardware: None,
+            name: self.name.clone(),
+        }
+    }
+
     pub fn counts_five(&self) -> bool {
-        self.keys.has(BTN_TOOL_QUINTTAP)
+        self.max_fingers() == 5
+    }
+
+    pub fn max_fingers(&self) -> u8 {
+        [
+            (BTN_TOOL_QUINTTAP, 5),
+            (BTN_TOOL_QUADTAP, 4),
+            (BTN_TOOL_TRIPLETAP, 3),
+            (BTN_TOOL_DOUBLETAP, 2),
+        ]
+        .into_iter()
+        .find_map(|(key, count)| self.keys.has(key).then_some(count))
+        .unwrap_or(1)
+    }
+
+    pub fn abilities(&self) -> Abilities {
+        Abilities {
+            is_apple: false,
+            is_usb: false,
+            has_pressure: self.has_pressure,
+            has_haptics: self.host_haptics,
+            is_clickpad: self.is_clickpad(),
+            max_fingers: self.max_fingers(),
+        }
     }
 
     /// The button is under the fingers. Like libinput, do not trust a missing
@@ -510,15 +542,7 @@ impl<I: PadIo> EvdevPad<I> {
                 .with_context(|| format!("reading axis {code} of '{}'", info.name))
         };
         let slot_count = axis(ABS_MT_SLOT)?.maximum + 1;
-        let fingers = [
-            (BTN_TOOL_QUINTTAP, 5),
-            (BTN_TOOL_QUADTAP, 4),
-            (BTN_TOOL_TRIPLETAP, 3),
-            (BTN_TOOL_DOUBLETAP, 2),
-        ]
-        .into_iter()
-        .find_map(|(key, count)| info.keys.has(key).then_some(count))
-        .unwrap_or(1);
+        let fingers = i32::from(info.max_fingers());
         ensure!(
             slot_count >= 2 && slot_count >= fingers,
             "it counts up to {fingers} fingers but tracks {slot_count}; this driver needs every finger tracked"

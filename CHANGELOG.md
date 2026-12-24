@@ -1,3 +1,41 @@
+## [0.1.6] - 2026-12-24
+
+### Highlights
+
+- Smooth pointer, scroll and gesture motion when a monitor refreshes faster than the trackpad reports. On by default; `output_rate_hz = 0` in `[pointer]` turns it off ([#115](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/115)).
+- Use several Apple trackpads at the same time, instead of only the first one. Not yet tested with two real trackpads ([#121](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/121)).
+- Apply saved settings at once, without a restart, and let each user override single settings in `~/.config/linux-trackpad-driver/config.toml` ([#125](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/125)).
+- Give each trackpad its own settings with `[[trackpad]]` sections ([#126](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/126)).
+- Bind five-finger tap, pinch in and pinch out to keys or mouse buttons. Off by default ([#116](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/116)).
+- Use a laptop's own touchpad through `[touchpad]`. Off by default and experimental: tested on one Dell laptop, but on no MacBook and on no touchpad whose click feedback the driver plays, as in Chromebooks ([#117](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/117), [#122](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/122), [#123](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/123)).
+- Play one release pulse after a force press, on full liftoff, instead of two; an option proposed and written by velade that is now the default. `single_release_haptic = false` in `[haptics]` brings the second one back ([#113](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/113), [#114](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/114)).
+- Add a local control socket for settings apps: it shows trackpads and settings, tries settings for up to a minute, plays test feedback, and reports finger count, pressure and actions, never where fingers touch. Any app of the active user can use it; see `SECURITY.md` ([#128](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/128), [#130](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/130)).
+- Keep the good half of a damaged double report ([#112](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/112)), and refuse deeply nested config files instead of crashing ([#126](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/126)).
+- Migration: if you copied the systemd units to `/etc/systemd/system`, install the new copies, because the old ones turn user settings files off; see `INSTALL.md`.
+
+### Details
+
+#### Features
+
+- Live touches, test feedback and temporary settings ([#130](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/130)) (control) ([c02cf3f](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/c02cf3facd9404fda4e48e43d0caac6c85d508b0))
+- Read-only socket for settings apps ([#128](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/128)) (control) ([aa0c3a6](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/aa0c3a61815e6cedd6c7bbca8509de7357212430))
+- Optional settings per trackpad ([#126](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/126)) (config) ([738e4b4](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/738e4b4474689440e11ae514994adff113ab2223))
+- Per-user settings that apply live ([#125](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/125)) (config) ([95820d5](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/95820d5c3acad7835c82c5f1657229fe1e124bb7))
+- Serve several Apple trackpads at the same time ([#121](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/121)) (daemon) ([313f5a5](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/313f5a507bbceb72ca03f5bc7690837fe6203d9c))
+- Drive the haptics of L2s touchpads ([#123](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/123)) (touchpad) ([5e5131f](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/5e5131fe642026e88e4f0519b8f48afeff2f95b4))
+- Support MacBook trackpads ([#122](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/122)) (touchpad) ([5475f16](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/5475f169db176900eed8693ad86552a63be5ff2a))
+- Support built-in non-Apple touchpads ([#117](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/117)) (touchpad) ([973a481](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/973a481cd1983b03223c7cc45c2e546114b37072))
+- Add five-finger tap and pinch ([#116](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/116)) (gestures) ([0d6589d](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/0d6589d3ffd0f48590e1dbc35c8ba9b6f97abdec))
+- Smooth motion on high-refresh monitors ([#115](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/115)) (pointer) ([a443ed1](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/a443ed1ec6ab97ace007accf3cef49500f95695a))
+- Use a single release pulse by default ([#114](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/114)) (haptics) ([55690b2](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/55690b2a382b4e89aed5b69f62c84f0852c1dfa2))
+- Add single_release_haptic option for native macOS feel ([#113](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/113)) (haptics) ([bf611db](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/bf611db99755a7db768ec657e7d714bbf241b869))
+
+#### Bug Fixes
+
+- Keep the good half of a malformed 0xf7 double report ([#112](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/112)) (pump) ([9fd31f9](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/9fd31f979ac149b3094aa8932bf14c85e6beeba3))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.5...v0.1.6
+
 ## [0.1.5] - 2026-12-09
 
 ### Highlights

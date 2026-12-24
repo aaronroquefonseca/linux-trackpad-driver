@@ -65,7 +65,8 @@ body:
         startup, then restart the service so the log covers startup, or start explicitly with that file
         (`sudo ltd run -c <file>`). Include `ltd --version`, `ltd doctor`
         (same file), and the debug excerpt. A listed socket alone does not prove the
-        proxy attached. Redact hostnames if you wish.
+        proxy attached. Remove trackpad ids, Bluetooth addresses and personal
+        device names. Redact hostnames if you wish.
       render: shell
       placeholder: |
         log_level = "debug" in <selected file>; then:
@@ -84,7 +85,7 @@ body:
     id: config
     attributes:
       label: Config
-      description: Contents of your `config.toml` if non-default (or "default"). Also state which file was actually selected (`-c <file>`, `$LTD_CONFIG`, your user file, the system file, or defaults).
+      description: Contents of your `config.toml` if non-default (or "default"). Also state which file was actually selected (`-c <file>`, `$LTD_CONFIG`, your user file, the system file, or defaults). Remove the ids in `[[trackpad]]` sections.
       render: toml
   - type: checkboxes
     id: checklist

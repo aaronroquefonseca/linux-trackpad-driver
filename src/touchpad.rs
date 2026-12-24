@@ -20,16 +20,21 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use toml::Table;
 
 use crate::apple_parse::TouchSource;
-use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
-use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT};
+use crate::clicks::{AxisRange, PadGeometry};
+use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, PadId};
+use crate::control::live::{Buzz, Feed};
+use crate::control::state::{Live, Native, Trackpad};
+use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT, STATE_PATIENCE};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::haptic_pad::{HostHaptics, PadHaptic};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
     ClickProxy, DualSink, GrabDevice, HapticSender, ProxySettings, RealUinput, UinputSink,
+    ABS_MT_PRESSURE,
 };
 use crate::pump::{spawn_pump, PumpSource};
 
@@ -236,7 +241,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
             }
             let click = pad.has_pressure && (pad.host_haptics || cfg.touchpad.press_pressure > 0);
             let force = click && cfg.touchpad.force_pressure > 0;
-            for setting in inactive_settings(cfg, pad, click, force) {
+            for setting in inactive_settings(&cfg.for_trackpad(&pad.pad_id()), pad, click, force) {
                 report
                     .text
                     .push_str(&format!("[..] inactive on this touchpad: {setting}\n"));
@@ -292,6 +297,9 @@ type PadManager =
 
 /// A touchpad that is grabbed and served.
 struct LivePad {
+    id: PadId,
+    /// Its node, which no other pad has.
+    event: String,
     manager: PadManager,
     worker: JoinHandle<()>,
     /// The grabbed open file, to release it without the pump's help.
@@ -299,6 +307,8 @@ struct LivePad {
     haptics: Option<HostHaptics>,
     /// Force clicks work on this pad.
     force: bool,
+    geometry: PadGeometry,
+    pressure: Option<AxisRange>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -342,6 +352,7 @@ pub struct TouchpadSession {
     cfg: Option<Config>,
     /// Kept up to date by the daemon loop.
     display: Arc<DisplayRate>,
+    feed: Arc<Feed>,
     live: Option<LivePad>,
     next_scan: Instant,
     /// Last problem logged, so a lasting one is logged once.
@@ -360,11 +371,12 @@ pub fn warn_if_inactive(cfg: &Config) {
 }
 
 impl TouchpadSession {
-    pub fn new(cfg: &Config, display: Arc<DisplayRate>) -> Self {
+    pub fn new(cfg: &Config, display: Arc<DisplayRate>, feed: Arc<Feed>) -> Self {
         warn_if_inactive(cfg);
         Self {
             cfg: wanted(cfg),
             display,
+            feed,
             live: None,
             next_scan: Instant::now(),
             last_problem: String::new(),
@@ -382,7 +394,8 @@ impl TouchpadSession {
         if let Some(live) = &self.live {
             match (&self.cfg, &cfg) {
                 (Some(old), Some(new)) if old.touchpad == new.touchpad => {
-                    if !live.reconfigure(new) {
+                    let new = new.for_trackpad(&live.id);
+                    if new != old.for_trackpad(&live.id) && !live.reconfigure(&new) {
                         return false;
                     }
                 }
@@ -391,6 +404,8 @@ impl TouchpadSession {
             }
         }
         self.cfg = cfg;
+        // It may name a pad only the previous user's settings know.
+        self.last_problem.clear();
         if self.live.is_none() {
             self.next_scan = now;
         }
@@ -426,7 +441,12 @@ impl TouchpadSession {
         let pads = evdev_generic::scan(&evdev_generic::input_sysfs_dir());
         let (wait, problem) = match select(&cfg.touchpad.device, &pads) {
             Err(e) => (SCAN_INTERVAL, format!("{e:#}")),
-            Ok(pad) => match attach(cfg, pad, &self.display) {
+            Ok(pad) => match attach(
+                &cfg.for_trackpad(&pad.pad_id()),
+                pad,
+                &self.display,
+                &self.feed,
+            ) {
                 Ok(Some(live)) => {
                     self.live = Some(live);
                     (SCAN_INTERVAL, String::new())
@@ -446,6 +466,71 @@ impl TouchpadSession {
             self.last_problem = problem;
         }
         Ok(())
+    }
+
+    /// Every built-in touchpad for the control socket. `wanted` are the
+    /// latest settings. `None` = busy, ask again.
+    pub fn state(
+        &self,
+        wanted: &Config,
+        files: &[(&str, Table)],
+        input_root: &str,
+    ) -> Option<Vec<Trackpad>> {
+        let pads = evdev_generic::scan(input_root);
+        let chosen = &wanted.touchpad.device;
+        let selected = (!chosen.is_empty()).then(|| select(chosen, &pads));
+        let describe = |pad: &PadInfo| {
+            let id = pad.pad_id();
+            if let Some(live) = self.live.as_ref().filter(|live| live.event == pad.event) {
+                let (report_hz, auto_hz) =
+                    lock_bounded(live.manager.proxy(), STATE_PATIENCE)?.rates_hz();
+                let served = self.cfg.as_ref().map(|cfg| cfg.for_trackpad(&id));
+                let own = wanted.for_trackpad(&id);
+                let now = Live {
+                    native: None,
+                    output_hz: served
+                        .as_ref()
+                        .and_then(|served| served.pointer.output_rate_hz)
+                        .or(auto_hz),
+                    waiting: served.as_ref() != Some(&own),
+                    report_hz,
+                };
+                let geometry = Some(live.geometry);
+                return Some(Trackpad::touchpad(pad, geometry, live.pressure, now, files));
+            }
+            let native = match &selected {
+                _ if pad.unsupported.is_some() => {
+                    Native::because("unsupported", pad.unsupported.as_deref().unwrap_or(""))
+                }
+                Some(Ok(found)) if *found == pad => {
+                    if wanted.enhanced_clicks {
+                        Native::because("starting", &self.last_problem)
+                    } else {
+                        Native::new("off")
+                    }
+                }
+                _ => Native::new("not_selected"),
+            };
+            let now = Live {
+                native: Some(native),
+                ..Live::default()
+            };
+            Some(Trackpad::touchpad(pad, None, None, now, files))
+        };
+        pads.iter().map(describe).collect()
+    }
+
+    /// Play a feedback if this is the pad served, as `wanted` has it, but at
+    /// the strength it was taken over with: the kernel has that one.
+    pub fn buzz(&self, node: &str, kind: Buzz, wanted: &Config) {
+        let Some(live) = self.live.as_ref().filter(|live| live.event == node) else {
+            return;
+        };
+        let own = wanted.for_trackpad(&live.id);
+        let own = pad_config(&own, live.force, live.haptics.is_some());
+        if let Some(proxy) = lock_bounded(live.manager.proxy(), STATE_PATIENCE) {
+            proxy.buzz(&own, kind);
+        }
     }
 
     /// Give the pad back and remove its virtual devices. Safe to repeat.
@@ -517,7 +602,12 @@ fn needs_mouse_extras(pad: &PadInfo, pressure_clicks: bool) -> bool {
 }
 
 /// Take over `pad`. `None` = it is being touched, try again soon.
-fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Option<LivePad>> {
+fn attach(
+    cfg: &Config,
+    pad: &PadInfo,
+    display: &Arc<DisplayRate>,
+    feed: &Arc<Feed>,
+) -> Result<Option<LivePad>> {
     let node = format!("/dev/input/{}", pad.event);
     let file = std::fs::OpenOptions::new()
         .read(true)
@@ -547,6 +637,13 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     let (mut source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
     source.set_click_actions(click_actions(cfg));
     let (click, force) = (source.pressure_active(), source.force_active());
+    let geometry = source.geometry();
+    let pressure = pad.has_pressure.then(|| file.axis(ABS_MT_PRESSURE));
+    let pressure = pressure.transpose()?.map(|axis| AxisRange {
+        min: axis.minimum,
+        max: axis.maximum,
+        resolution: axis.resolution,
+    });
     if !click {
         // The physical click stays, and so does its own feedback.
         haptics = None;
@@ -575,8 +672,9 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         sender,
         PumpSource::Idle,
     )
-    .with_native_pad(source.geometry(), pad.kernel_lifts_late);
+    .with_native_pad(geometry, pad.kernel_lifts_late);
     proxy.set_display(Arc::clone(display));
+    proxy.set_feed(Arc::clone(feed));
     let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));
     let (worker, control) = spawn_pump(
@@ -586,11 +684,15 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         Arc::clone(&stop),
     );
     let live = LivePad {
+        id: pad.pad_id(),
+        event: pad.event.clone(),
         manager: PumpManager::new(proxy, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,
         haptics,
         force,
+        geometry,
+        pressure,
     };
     let event = DeviceReadyEvent {
         devnode: node,

@@ -190,7 +190,7 @@ impl Monitor {
                 }
             }
             if len as usize == std::mem::size_of_val(&sender)
-                && sender.nl_family == libc::AF_NETLINK as _
+                && sender.nl_family == libc::AF_NETLINK as libc::sa_family_t
                 && sender.nl_pid == 0
             {
                 // A truncated kernel packet may have hidden a relevant event.

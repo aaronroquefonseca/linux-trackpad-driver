@@ -23,6 +23,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserialize;
 
 /// File schema version. Only `1` is accepted (breaking pre-v1 allowed).
@@ -39,7 +40,7 @@ pub const MAX_BYTE_VALUE: u16 = 255;
 /// Bounds for pointer speed percent (`100` = 1:1).
 pub const MIN_SPEED: u32 = 1;
 pub const MAX_SPEED: u32 = 1000;
-const MIN_OUTPUT_RATE_HZ: u32 = 60;
+pub const MIN_OUTPUT_RATE_HZ: u32 = 60;
 pub const MAX_OUTPUT_RATE_HZ: u32 = 500;
 /// Bounds for `[gesture] tap_time_ms`: below 100 ms five fingers cannot land
 /// and lift, above 1000 ms resting fingers would count as a tap.
@@ -70,7 +71,7 @@ pub fn force_threshold_value(sensitivity: u16, force_offset: u16) -> Option<u16>
 }
 
 /// Parsed daemon configuration (sectioned v1 schema).
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// File schema version. Must be `1`.
@@ -109,6 +110,118 @@ pub struct Config {
     /// Built-in touchpad (requires `enhanced_clicks` to act).
     #[serde(default)]
     pub touchpad: TouchpadConfig,
+    /// Settings of single trackpads. Only checked here:
+    /// [`Config::for_trackpad`] takes them from `layers`, because which one
+    /// wins depends on the file it is in.
+    #[serde(default)]
+    pub trackpad: Vec<TrackpadSection>,
+    /// The files behind these settings, lowest priority first. Empty when
+    /// none has a `[[trackpad]]` section.
+    #[serde(skip)]
+    pub(crate) layers: Vec<toml::Table>,
+}
+
+/// `[[trackpad]]`: settings for the trackpads `id` names.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TrackpadSection {
+    /// Hardware ids or names as `ltd doctor` prints them, one or a list: a
+    /// trackpad has a different hardware id on USB and on Bluetooth.
+    #[serde(deserialize_with = "one_or_more")]
+    pub id: Vec<String>,
+    #[serde(default)]
+    pub pointer: PointerConfig,
+    #[serde(default)]
+    pub click: ClickConfig,
+    #[serde(default)]
+    pub haptics: HapticsConfig,
+    #[serde(default)]
+    pub force: ForceConfig,
+    #[serde(default)]
+    pub slide: SlideConfig,
+    #[serde(default)]
+    pub gesture: GestureConfig,
+    #[serde(default)]
+    pub spoof: SpoofConfig,
+}
+
+/// What a `[[trackpad]]` section can name a trackpad by.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PadId {
+    /// USB serial number or Bluetooth address. Built-in touchpads have none.
+    pub hardware: Option<String>,
+    pub name: String,
+}
+
+/// How a section names a trackpad. The better match is the greater one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Match {
+    Name,
+    Hardware,
+}
+
+impl PadId {
+    /// Whether a section with these ids is about this trackpad.
+    pub fn is_in(&self, ids: &[String]) -> bool {
+        self.matched_by(ids).is_some()
+    }
+
+    fn matched_by(&self, ids: &[String]) -> Option<Match> {
+        let named = |own: &str| {
+            let own = own.trim().to_lowercase();
+            !own.is_empty() && ids.iter().any(|id| id.trim().to_lowercase() == own)
+        };
+        if self.hardware.as_deref().is_some_and(named) {
+            Some(Match::Hardware)
+        } else {
+            named(&self.name).then_some(Match::Name)
+        }
+    }
+}
+
+/// The `[[trackpad]]` sections of a checked file, with their ids.
+fn trackpad_sections(layer: &toml::Table) -> Vec<(Vec<String>, &toml::Table)> {
+    let sections = layer.get("trackpad").and_then(toml::Value::as_array);
+    let sections = sections.into_iter().flatten().filter_map(|section| {
+        let section = section.as_table()?;
+        Some((one_or_more(section.get("id")?.clone()).ok()?, section))
+    });
+    sections.collect()
+}
+
+/// What one file says about `pad`, weakest first: its shared settings, then
+/// (marked `true`) the sections about this trackpad.
+pub fn parts_for(layer: &toml::Table, pad: &PadId) -> Vec<(bool, toml::Table)> {
+    let mut sections: Vec<_> = trackpad_sections(layer)
+        .into_iter()
+        .filter_map(|(ids, section)| Some((pad.matched_by(&ids)?, section.clone())))
+        .collect();
+    // Stable: the order in the file decides between equal matches.
+    sections.sort_by_key(|(quality, _)| *quality);
+    let mut shared = layer.clone();
+    shared.remove("trackpad");
+    let sections = sections.into_iter().map(|(_, mut section)| {
+        section.remove("id");
+        (true, section)
+    });
+    std::iter::once((false, shared)).chain(sections).collect()
+}
+
+/// Replace every key of `base` that `over` sets.
+fn merge(base: &mut toml::Table, over: toml::Table) {
+    use toml::Value;
+    for (key, value) in over {
+        match (base.get_mut(&key), value) {
+            // `{ action = ... }` is one value: a lower layer's `stagger_ms`
+            // must not leak into the binding.
+            (Some(Value::Table(base)), Value::Table(over)) if !over.contains_key("action") => {
+                merge(base, over);
+            }
+            (_, value) => {
+                base.insert(key, value);
+            }
+        }
+    }
 }
 
 /// Opt-in for a laptop's own touchpad. The Magic Trackpad does not
@@ -205,9 +318,9 @@ pub struct HapticsConfig {
     /// Soft haptic waveform for the standard level. Default true.
     #[serde(default = "default_quiet_click")]
     pub quiet_click: bool,
-    /// Force-level haptic override; falls back to [`HapticsConfig::haptic`]
-    /// when unset. See [`Config::effective_force_haptic`].
-    #[serde(default)]
+    /// Force-level haptic override; `"click"` or unset = same as
+    /// [`HapticsConfig::haptic`]. See [`Config::effective_force_haptic`].
+    #[serde(deserialize_with = "click_or_strength")]
     pub force_haptic: Option<u16>,
     /// Soft waveform for the force level. Default false.
     #[serde(default)]
@@ -277,6 +390,96 @@ pub struct SlideConfig {
     pub slide_5: ActionBinding,
 }
 
+/// One string or a list of them.
+fn one_or_more<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "expected a string or a list of strings")]
+    enum Ids {
+        One(String),
+        More(Vec<String>),
+    }
+    Ok(match Ids::deserialize(value)? {
+        Ids::One(id) => vec![id],
+        Ids::More(ids) => ids,
+    })
+}
+
+/// Levels of tables and lists. Settings need five.
+const MAX_NESTING: u8 = 8;
+
+/// Refuse nesting deeper than any setting has. `toml` limits the levels of
+/// brackets and those of a dotted key, but not both together, and reading
+/// thousands of levels overflows the stack. Call it before anything else reads
+/// `text`.
+pub fn check_nesting(text: &str) -> Result<(), toml::de::Error> {
+    Nesting(MAX_NESTING).deserialize(toml::Deserializer::new(text))
+}
+
+/// Reads any value and allows this many levels in it.
+struct Nesting(u8);
+
+impl Nesting {
+    fn inner<E: serde::de::Error>(&self) -> Result<u8, E> {
+        let too_deep = || E::custom("nested too deeply");
+        self.0.checked_sub(1).ok_or_else(too_deep)
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for Nesting {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, value: D) -> Result<(), D::Error> {
+        value.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Nesting {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<(), A::Error> {
+        let inner = self.inner()?;
+        while list.next_element_seed(Nesting(inner))?.is_some() {}
+        Ok(())
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut table: A) -> Result<(), A::Error> {
+        let inner = self.inner()?;
+        while table.next_key::<IgnoredAny>()?.is_some() {
+            table.next_value_seed(Nesting(inner))?;
+        }
+        Ok(())
+    }
+}
+
+/// `"click"` (`None`) or a strength.
+fn click_or_strength<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<u16>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, expecting = "expected \"click\" or a number 0..=255")]
+    enum Strength {
+        Value(u16),
+        Name(String),
+    }
+    match Strength::deserialize(value)? {
+        Strength::Value(value) => Ok(Some(value)),
+        Strength::Name(name) if name == "click" => Ok(None),
+        Strength::Name(name) => Err(serde::de::Error::custom(format!(
+            "invalid force_haptic \"{name}\" (want \"click\" or 0..=255)"
+        ))),
+    }
+}
+
 /// `"auto"` (`None`) or a rate in Hz.
 fn auto_or_hz<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<u32>, D::Error> {
     #[derive(Deserialize)]
@@ -323,6 +526,15 @@ pub enum Gesture {
 
 impl Gesture {
     pub const ALL: [Self; 3] = [Self::Tap, Self::PinchIn, Self::PinchOut];
+
+    /// Its key in `[gesture]`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tap => "tap_5",
+            Self::PinchIn => "pinch_in_5",
+            Self::PinchOut => "pinch_out_5",
+        }
+    }
 }
 
 fn default_log_level() -> String {
@@ -465,9 +677,13 @@ where
     let raw = BTreeMap::<String, u16>::deserialize(deserializer)?;
     raw.into_iter()
         .map(|(k, v)| {
-            k.parse::<u8>()
-                .map_err(serde::de::Error::custom)
-                .map(|key| (key, v))
+            let count = k.parse::<u8>().map_err(serde::de::Error::custom)?;
+            // `02` and `2` would be two rows when files are merged.
+            if k != count.to_string() {
+                let message = format!("finger count \"{k}\" (write {count})");
+                return Err(serde::de::Error::custom(message));
+            }
+            Ok((count, v))
         })
         .collect()
 }
@@ -515,6 +731,8 @@ impl Default for Config {
             gesture: GestureConfig::default(),
             spoof: SpoofConfig::default(),
             touchpad: TouchpadConfig::default(),
+            trackpad: Vec::new(),
+            layers: Vec::new(),
         }
     }
 }
@@ -584,7 +802,7 @@ impl<'de> Deserialize<'de> for ActionBinding {
 }
 
 impl ActionBinding {
-    fn parse(&self) -> std::result::Result<ClickAction, String> {
+    pub fn parse(&self) -> std::result::Result<ClickAction, String> {
         if self.stagger_ms.is_some_and(|ms| ms > 500) {
             return Err("stagger_ms must be 0..=500 milliseconds".into());
         }
@@ -860,7 +1078,7 @@ impl Config {
         if let Some(h) = self.haptics.force_haptic {
             if h > MAX_BYTE_VALUE {
                 anyhow::bail!(
-                    "invalid [haptics] force_haptic {h} (want 0..={MAX_BYTE_VALUE}; omit to use haptic)"
+                    "invalid [haptics] force_haptic {h} (want 0..={MAX_BYTE_VALUE}; \"click\" = same as haptic)"
                 );
             }
         }
@@ -890,7 +1108,91 @@ impl Config {
                 "invalid [touchpad] force_pressure {force} (want 0 = off, or above press_pressure {press})"
             );
         }
+        for (index, section) in self.trackpad.iter().enumerate() {
+            // By number, to keep ids out of the journal.
+            let number = index + 1;
+            let ids = &section.id;
+            anyhow::ensure!(
+                !ids.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| !id.trim().is_empty() && !id.contains(char::is_control)),
+                "invalid id in [[trackpad]] number {number} (want an id or name as `ltd doctor` prints it)"
+            );
+            let alone = Self {
+                pointer: section.pointer.clone(),
+                click: section.click.clone(),
+                haptics: section.haptics.clone(),
+                force: section.force.clone(),
+                slide: section.slide.clone(),
+                gesture: section.gesture.clone(),
+                spoof: section.spoof.clone(),
+                ..Self::default()
+            };
+            alone
+                .validate()
+                .with_context(|| format!("in [[trackpad]] number {number}"))?;
+        }
         Ok(())
+    }
+
+    /// Settings from the text of one file. All of it must be valid.
+    pub fn parse(text: &str) -> Result<Self> {
+        check_nesting(text)?;
+        // Straight from the text, so that errors name the line.
+        let config: Self = toml::from_str(text)?;
+        config.checked(vec![toml::from_str(text)?])
+    }
+
+    /// Settings from several files, lowest priority first.
+    pub fn from_layers(layers: Vec<toml::Table>) -> Result<Self> {
+        if layers.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut merged = toml::Table::new();
+        for layer in &layers {
+            merge(&mut merged, layer.clone());
+        }
+        let config: Self = merged.try_into()?;
+        config.checked(layers)
+    }
+
+    fn checked(mut self, layers: Vec<toml::Table>) -> Result<Self> {
+        self.validate()?;
+        if layers.iter().any(|layer| layer.contains_key("trackpad")) {
+            self.layers = layers;
+        }
+        Ok(self)
+    }
+
+    /// The settings for one trackpad. In each file its `[[trackpad]]`
+    /// sections replace the shared settings, and a later file replaces both.
+    /// Within a file a hardware id beats a name, then the later section wins.
+    pub fn for_trackpad(&self, pad: &PadId) -> Self {
+        if self.layers.is_empty() {
+            return self.clone();
+        }
+        let mut merged = toml::Table::new();
+        for layer in &self.layers {
+            for (_, part) in parts_for(layer, pad) {
+                merge(&mut merged, part);
+            }
+        }
+        // Cannot fail: every part was checked, and none depends on another.
+        merged.try_into().unwrap_or_else(|_| {
+            log::error!("config: ignoring [[trackpad]] sections that do not fit");
+            Self {
+                trackpad: Vec::new(),
+                layers: Vec::new(),
+                ..self.clone()
+            }
+        })
+    }
+
+    /// The ids of every `[[trackpad]]` section, lowest priority file first.
+    pub fn trackpad_ids(&self) -> Vec<Vec<String>> {
+        let sections = self.layers.iter().flat_map(trackpad_sections);
+        sections.map(|(ids, _)| ids).collect()
     }
 
     /// Standard-level action for finger count `n` (`1..=5`).
@@ -1154,9 +1456,8 @@ pub fn load_selected_config_with_installed(
             let source = loaded_config_source(&selected.path);
             let text =
                 text.with_context(|| format!("config '{}' does not exist", selected.path))?;
-            let cfg: Config = toml::from_str(&text)
+            let cfg = Config::parse(&text)
                 .with_context(|| format!("parsing config '{}'", selected.path))?;
-            cfg.validate()?;
             Ok((cfg, source))
         }
         Err(e) => Err(anyhow::anyhow!(e).context(format!("reading config '{}'", selected.path))),
@@ -1210,6 +1511,147 @@ mod tests {
 
     fn toml_in(section: &str, key: &str, value: &str) -> String {
         format!("schema_version = 1\n[{section}]\n{key} = {value}\n")
+    }
+
+    #[test]
+    fn deep_nesting_is_an_error_not_a_stack_overflow() {
+        // As much stack as the daemon has: debug builds of `toml` need more
+        // than a test gets.
+        let test = std::thread::Builder::new().stack_size(8 * 1024 * 1024);
+        test.spawn(|| {
+            // About as deep as `toml` lets a file be.
+            let path = ["a"; 78].join(".");
+            let deep = (0..78).fold("1".to_string(), |deep, _| format!("{{{path}={deep}}}"));
+            for body in [
+                format!("unknown = {deep}"),
+                format!("pointer.output_rate_hz = {deep}"),
+                format!("[[trackpad]]\nid = {deep}"),
+            ] {
+                let text = minimal_toml(&body);
+                for error in [
+                    Config::parse(&text).unwrap_err(),
+                    crate::reload::parse_user_layer(&text, None).unwrap_err(),
+                ] {
+                    assert!(format!("{error:#}").contains("nested too deeply"));
+                }
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+        let deepest = "[[trackpad]]\nid = \"a\"\nclick.click_1 = { action = \"b\" }";
+        Config::parse(&minimal_toml(deepest)).unwrap();
+        // Only a value of the wrong type.
+        let date = Config::parse(&minimal_toml("click.click_1 = 2026-01-01")).unwrap_err();
+        assert!(!format!("{date:#}").contains("nested"));
+    }
+
+    fn layer(body: &str) -> toml::Table {
+        toml::from_str(&minimal_toml(body)).unwrap()
+    }
+
+    fn pad(hardware: &str, name: &str) -> PadId {
+        PadId {
+            hardware: (!hardware.is_empty()).then(|| hardware.to_string()),
+            name: name.to_string(),
+        }
+    }
+
+    #[test]
+    fn the_closest_trackpad_section_wins_within_a_file_and_a_later_file_over_both() {
+        const SYSTEM: &str = r#"
+            [pointer]
+            speed = 10
+            [click]
+            click_3 = { action = "back", stagger_ms = 9 }
+            [spoof.click]
+            2 = 3
+            [[trackpad]]
+            id = ["other", "aa:BB"]
+            pointer.speed = 30
+            click.click_3 = "forward"
+            spoof.click.4 = 1
+            [[trackpad]]
+            id = "Desk"
+            pointer.speed = 20
+            click.margin = 7
+        "#;
+        let speeds = |layers: &[&str]| {
+            let config = Config::from_layers(layers.iter().map(|text| layer(text)).collect());
+            let config = config.unwrap();
+            [pad("AA:bb", "Desk"), pad("", "desk"), pad("cc", "Sofa")]
+                .map(|pad| config.for_trackpad(&pad).pointer.speed)
+        };
+        assert_eq!(speeds(&[SYSTEM]), [30, 20, 10]);
+        let same_name = "[[trackpad]]\nid = \"desk\"\npointer.speed = 21";
+        assert_eq!(speeds(&[&format!("{SYSTEM}{same_name}")]), [30, 21, 10]);
+        // The user's shared speed beats every section of the system file.
+        let shared = "[pointer]\nspeed = 40";
+        assert_eq!(speeds(&[SYSTEM, shared]), [40, 40, 40]);
+        let own = format!("{shared}\n{same_name}");
+        assert_eq!(speeds(&[SYSTEM, &own]), [21, 21, 40]);
+        assert_eq!(speeds(&["", &own]), [21, 21, 40]);
+
+        // Both sections apply, on top of what they leave alone.
+        let config = Config::parse(&minimal_toml(SYSTEM)).unwrap();
+        let both = config.for_trackpad(&pad("aa:bb", "Desk"));
+        assert_eq!(both.click.margin, 7);
+        assert_eq!(both.click.click_3, "forward".into(), "no old stagger");
+        assert_eq!(both.spoof.click, [(2, 3), (4, 1)].into());
+    }
+
+    #[test]
+    fn other_trackpads_do_not_notice_a_new_section() {
+        let shared = "[pointer]\nspeed = 50\n";
+        let plain = Config::parse(&minimal_toml(shared)).unwrap();
+        let section = "[[trackpad]]\nid = \"desk\"\nhaptics.haptic = 9";
+        let with = Config::parse(&minimal_toml(&format!("{shared}{section}"))).unwrap();
+        assert_ne!(with, plain, "a change to apply");
+        let sofa = pad("", "sofa");
+        assert_eq!(with.for_trackpad(&sofa), plain.for_trackpad(&sofa));
+        assert_eq!(with.for_trackpad(&pad("", "")), plain);
+        assert_eq!(with.for_trackpad(&pad("", "desk")).haptics.haptic, 9);
+    }
+
+    #[test]
+    fn a_trackpad_section_is_as_strict_as_the_rest() {
+        for invalid in [
+            "pointer.speed = 5",
+            "id = []",
+            "id = \" \"",
+            "id = 5",
+            "id = \"a\\nb\"",
+            "id = \"a\"\npointer.speed = 0",
+            "id = \"a\"\npointer.sped = 5",
+            "id = \"a\"\nclick.click_1 = \"nope\"",
+            "id = \"a\"\nenhanced_clicks = false",
+            "id = \"a\"\ndevice.polling_rate = 90",
+            "id = \"a\"\ntouchpad.device = \"auto\"",
+        ] {
+            let text = minimal_toml(&format!("[[trackpad]]\n{invalid}"));
+            assert!(Config::parse(&text).is_err(), "{invalid}");
+        }
+        let error = Config::parse(&minimal_toml(
+            "[[trackpad]]\nid = \"desk\"\npointer.speed = 0",
+        ));
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(
+            error.contains("[[trackpad]] number 1") && error.contains("speed"),
+            "{error}"
+        );
+        assert!(!error.contains("desk"), "{error}");
+    }
+
+    #[test]
+    fn force_haptic_can_go_back_to_the_click_strength() {
+        let system = layer("[haptics]\nhaptic = 4\nforce_haptic = 200");
+        let user = layer("[haptics]\nforce_haptic = \"click\"");
+        let config = Config::from_layers(vec![system, user]).unwrap();
+        assert_eq!(config.effective_force_haptic(), 4);
+        for invalid in ["\"clik\"", "256", "-1", "true"] {
+            let text = toml_in("haptics", "force_haptic", invalid);
+            assert!(Config::parse(&text).is_err(), "{invalid}");
+        }
     }
 
     #[test]
@@ -1713,6 +2155,15 @@ mod tests {
                 &bad
             )
             .is_err());
+    }
+
+    #[test]
+    fn spoof_rows_have_one_spelling() {
+        assert!(Config::parse(&minimal_toml("[spoof.click]\n2 = 1")).is_ok());
+        for key in ["02", "\"+2\""] {
+            let error = Config::parse(&minimal_toml(&format!("[spoof.click]\n{key} = 1")));
+            assert!(format!("{:#}", error.unwrap_err()).contains("(write 2)"));
+        }
     }
 
     #[test]

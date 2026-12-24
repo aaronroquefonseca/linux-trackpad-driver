@@ -21,17 +21,22 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use toml::{Table, Value};
+use serde_json::json;
+use toml::Table;
 
-use crate::config::{Config, ConfigSourceKind, SelectedConfigSource, SCHEMA_VERSION};
+use crate::config::{Config, ConfigSourceKind, SelectedConfigSource};
+use crate::schema::{self, Problem};
 
 /// Per-user file, relative to the home directory in the account database.
 const USER_CONFIG: &str = ".config/linux-trackpad-driver/config.toml";
 /// logind's seat state, the file libsystemd's `sd_seat_get_active` reads.
-const SEAT_FILE: &str = "/run/systemd/seats/seat0";
+pub const SEAT_FILE: &str = "/run/systemd/seats/seat0";
+/// Between two trials.
+const TRIAL_INTERVAL: Duration = Duration::from_millis(200);
 const READ_INTERVAL: Duration = Duration::from_secs(1);
 /// Between the two reads of a changed file that must agree.
 const SETTLE: Duration = Duration::from_millis(20);
@@ -39,7 +44,7 @@ const SETTLE_TRIES: u32 = 50;
 /// How long a user who became active may take to deliver their file before the
 /// system settings take over from the previous user's.
 const USER_READ_LIMIT: Duration = Duration::from_millis(250);
-const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
 /// One read of a config file: its text, `None` when absent, or why it is
 /// unreadable. Never carries file contents in the error.
@@ -224,11 +229,11 @@ fn read_file(path: &Path) -> FileRead {
         return Err("not a regular file".into());
     }
     let mut text = String::new();
-    file.take(MAX_CONFIG_BYTES + 1)
+    file.take(MAX_CONFIG_BYTES as u64 + 1)
         .read_to_string(&mut text)
         .map_err(|e| e.to_string())?;
-    if text.len() as u64 > MAX_CONFIG_BYTES {
-        return Err(format!("larger than {MAX_CONFIG_BYTES} bytes"));
+    if text.len() > MAX_CONFIG_BYTES {
+        return Err(too_large());
     }
     Ok(Some(text))
 }
@@ -236,14 +241,14 @@ fn read_file(path: &Path) -> FileRead {
 /// Parse one file as strictly as startup does, but return only the keys it
 /// sets. The whole file must be valid.
 pub fn parse_layer(text: &str) -> Result<Table> {
-    let config: Config = toml::from_str(text)?;
-    config.validate()?;
+    Config::parse(text)?;
     Ok(toml::from_str(text)?)
 }
 
 /// Parse a user file and combine it with `system`. Only the result has to be
 /// valid: a user may set one of several keys that are checked together.
 pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Config)> {
+    crate::config::check_nesting(text)?;
     toml::from_str::<Config>(text)?;
     let user: Table = toml::from_str(text)?;
     let merged = merge_layers(system, Some(&user))?;
@@ -254,30 +259,11 @@ pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Co
 /// configures the hardware for everyone, and the hotplug and resume helpers,
 /// which never see a user file, must agree with the daemon on it.
 pub fn merge_layers(system: Option<&Table>, user: Option<&Table>) -> Result<Config> {
-    let mut merged = system.cloned().unwrap_or_else(|| {
-        Table::from_iter([("schema_version".to_string(), SCHEMA_VERSION.into())])
+    let user = user.cloned().map(|mut user| {
+        user.remove("device");
+        user
     });
-    let mut user = user.cloned().unwrap_or_default();
-    user.remove("device");
-    merge(&mut merged, user);
-    let config: Config = merged.try_into()?;
-    config.validate()?;
-    Ok(config)
-}
-
-fn merge(base: &mut Table, over: Table) {
-    for (key, value) in over {
-        match (base.get_mut(&key), value) {
-            // `{ action = ... }` is one value: a system `stagger_ms` must not
-            // leak into the user's binding.
-            (Some(Value::Table(base)), Value::Table(over)) if !over.contains_key("action") => {
-                merge(base, over);
-            }
-            (_, value) => {
-                base.insert(key, value);
-            }
-        }
-    }
+    Config::from_layers(system.cloned().into_iter().chain(user).collect())
 }
 
 /// One watched file and the last good settings read from it.
@@ -294,6 +280,8 @@ struct Layer {
     /// Read successfully at least once (including "absent").
     ready: bool,
     table: Option<Table>,
+    /// Why the last read is not in `table`.
+    problems: Vec<Problem>,
 }
 
 impl Layer {
@@ -308,6 +296,7 @@ impl Layer {
             opened: Instant::now(),
             ready: false,
             table: None,
+            problems: Vec::new(),
         }
     }
 
@@ -326,6 +315,7 @@ impl Layer {
             return false;
         }
         self.last = Some(read.clone());
+        self.problems.clear();
         let parsed = match read {
             Ok(None) if self.required => Err("file is missing".to_string()),
             Ok(None) => Ok(None),
@@ -353,10 +343,52 @@ impl Layer {
                     "config: {} not applied, keeping the settings in use: {reason}",
                     self.label
                 );
+                self.problems = match &self.last {
+                    Some(Ok(Some(text))) if self.is_user => schema::check(text, system),
+                    Some(Ok(Some(text))) => schema::check_system(text),
+                    _ => Vec::new(),
+                };
+                if self.problems.is_empty() {
+                    self.problems.push(reason.into());
+                }
                 false
             }
         }
     }
+
+    /// For the control socket. `applies` is false when the file is valid but
+    /// left out of the settings.
+    fn state(&self, applies: bool) -> serde_json::Value {
+        let status = match &self.last {
+            None => "loading",
+            Some(_) if !self.problems.is_empty() => "rejected",
+            Some(Ok(None)) => "absent",
+            Some(_) if applies => "applied",
+            Some(_) => "rejected",
+        };
+        let text = self
+            .last
+            .as_ref()
+            .and_then(|read| read.as_ref().ok()?.as_ref());
+        json!({
+            "path": self.label,
+            "status": status,
+            "hash": text.map(|text| content_hash(text)),
+            "problems": self.problems,
+        })
+    }
+}
+
+pub fn too_large() -> String {
+    format!("larger than {MAX_CONFIG_BYTES} bytes")
+}
+
+/// 64-bit FNV-1a, so that an app can tell which of its saves was read.
+fn content_hash(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 /// Why a user file is invalid, without quoting it: the journal has other
@@ -378,12 +410,17 @@ pub struct Reloader {
     /// Only the installed file takes a user file on top: `-c` and
     /// `$LTD_CONFIG` outrank it.
     per_user: bool,
-    /// logind's seat state, unless user files are off.
+    /// logind's seat state.
     seat: Option<Receiver<FileRead>>,
     active: Option<u32>,
     current: Config,
     /// The user's table fits the system file and is part of `current`.
     user_applies: bool,
+    /// Settings an app tries in place of that table, and for which user.
+    trial: Option<(u32, Arc<Table>)>,
+    last_trial: Instant,
+    /// The trial fits the system file and is part of `current`.
+    trial_applies: bool,
     /// Something changed that `current` does not reflect yet.
     changed: bool,
     wake: (SyncSender<()>, Receiver<()>),
@@ -397,9 +434,12 @@ impl Reloader {
         let wake = sync_channel(1);
         Self {
             per_user,
-            seat: per_user.then(|| watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
+            seat: Some(watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
             active: None,
             user_applies: false,
+            trial: None,
+            last_trial: Instant::now(),
+            trial_applies: false,
             changed: false,
             system: Layer::new(
                 selected.path,
@@ -431,9 +471,89 @@ impl Reloader {
             None => "built-in defaults",
         };
         match &self.user {
+            Some(_) if self.trial().is_some() => format!("{system} + settings an app tries"),
             Some((_, user)) if self.user_applies => format!("{system} + {}", user.label),
             _ => system.to_string(),
         }
+    }
+
+    /// The ordinary user who is active on seat0.
+    pub fn active(&self) -> Option<u32> {
+        self.active
+    }
+
+    /// Ends a [`Self::wait`].
+    pub fn waker(&self) -> SyncSender<()> {
+        self.wake.0.clone()
+    }
+
+    pub fn system(&self) -> Option<&Table> {
+        self.system.table.as_ref()
+    }
+
+    /// Use `trial` in place of the user file's settings until told otherwise.
+    /// False when a new one has to wait for a later call, so that an app cannot
+    /// keep the daemon busy with them.
+    pub fn set_trial(&mut self, trial: Option<(u32, Arc<Table>)>) -> bool {
+        let is_same = match (&self.trial, &trial) {
+            (Some((_, old)), Some((_, new))) => Arc::ptr_eq(old, new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if is_same {
+            return true;
+        }
+        if trial.is_some() && self.last_trial.elapsed() < TRIAL_INTERVAL {
+            return false;
+        }
+        self.trial = trial;
+        self.last_trial = Instant::now();
+        self.changed = true;
+        true
+    }
+
+    /// The trial's settings while they are in use.
+    pub fn trial(&self) -> Option<&Table> {
+        self.own_trial().filter(|_| self.trial_applies)
+    }
+
+    /// The trial, if it is the active user's.
+    fn own_trial(&self) -> Option<&Table> {
+        let trial = self.trial.as_ref();
+        let own = trial.filter(|(uid, _)| Some(*uid) == self.active)?;
+        Some(&own.1)
+    }
+
+    /// The files behind the settings, by name, lowest priority first.
+    pub fn files(&self) -> Vec<(&'static str, Table)> {
+        let system = match &self.system.table {
+            Some(table) => Some(("system", table.clone())),
+            // Never readable: what startup chose instead.
+            None if !self.system.problems.is_empty() => {
+                let mut fallback = Table::new();
+                fallback.insert(
+                    "enhanced_clicks".into(),
+                    self.current.enhanced_clicks.into(),
+                );
+                Some(("default", fallback))
+            }
+            None => None,
+        };
+        let user = self.user.as_ref().filter(|_| self.user_applies);
+        let user = user.and_then(|(_, user)| user.table.as_ref());
+        let user = self.trial().or(user).cloned().map(|mut table| {
+            table.remove("device");
+            ("user", table)
+        });
+        system.into_iter().chain(user).collect()
+    }
+
+    /// Both files' state for the control socket. No user file: `null`.
+    pub fn state(&self) -> serde_json::Value {
+        let user = self.user.as_ref();
+        json!({
+            "system": self.system.state(true),
+            "user": user.map(|(_, user)| user.state(self.user_applies)),
+        })
     }
 
     /// Sleep for `limit`, or until a file changed.
@@ -449,7 +569,8 @@ impl Reloader {
             self.active = active_uid_from(&seat);
         }
         let wake = self.wake.0.clone();
-        self.poll_as(self.active, move |uid| {
+        let user = self.active.filter(|_| self.per_user);
+        self.poll_as(user, move |uid| {
             Layer::new(user_label(uid), true, false, watch_user(uid, wake.clone()))
         })
     }
@@ -491,7 +612,13 @@ impl Reloader {
             self.user_applies = false;
             merge_layers(system, None)
         });
-        let merged = merged.ok().filter(|merged| *merged != self.current)?;
+        // Checked before, but the system file may have changed since.
+        let trial = self
+            .own_trial()
+            .and_then(|trial| merge_layers(system, Some(trial)).ok());
+        self.trial_applies = trial.is_some();
+        let merged = trial.or(merged.ok());
+        let merged = merged.filter(|merged| *merged != self.current)?;
         self.current = merged.clone();
         Some(merged)
     }
@@ -500,6 +627,7 @@ impl Reloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::PadId;
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::rc::Rc;
@@ -511,6 +639,45 @@ mod tests {
 
     fn ok(body: &str) -> FileRead {
         Ok(Some(toml(body)))
+    }
+
+    #[test]
+    fn a_trial_replaces_the_user_file_for_its_user_only() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        fx.active = Some(1);
+        fx.reloader.active = fx.active;
+        fx.system(ok("click.margin = 7\n\
+             touchpad.press_pressure = 50\ntouchpad.release_pressure = 40"));
+        let saved = fx.user(1, ok("pointer.speed = 60")).unwrap();
+        let trial = |fx: &mut Fixture, uid: u32, body: &str| {
+            fx.reloader.last_trial -= TRIAL_INTERVAL;
+            let table: Table = ::toml::from_str(&toml(body)).unwrap();
+            assert!(fx.reloader.set_trial(Some((uid, Arc::new(table)))));
+            fx.poll()
+        };
+        let tried = trial(&mut fx, 1, "pointer.speed = 70").unwrap();
+        assert_eq!((tried.pointer.speed, tried.click.margin), (70, 7));
+        assert_eq!(fx.reloader.files()[1].1["pointer"]["speed"], 70.into());
+        // Too soon for another one.
+        let table: Table = ::toml::from_str(&toml("pointer.speed = 80")).unwrap();
+        assert!(!fx.reloader.set_trial(Some((1, Arc::new(table)))));
+        assert_eq!(fx.poll(), None);
+        // A file saved meanwhile counts afterwards.
+        assert_eq!(fx.user(1, ok("pointer.speed = 90")), None);
+        fx.reloader.set_trial(None);
+        assert_eq!(fx.poll().unwrap().pointer.speed, 90);
+        fx.user(1, ok("pointer.speed = 60"));
+        assert_eq!(fx.reloader.current, saved);
+        assert_eq!(trial(&mut fx, 2, "pointer.speed = 70"), None);
+        // One that no longer fits a new system file is not used.
+        trial(&mut fx, 1, "touchpad.release_pressure = 45").unwrap();
+        fx.system(ok(
+            "touchpad.press_pressure = 30\ntouchpad.release_pressure = 20",
+        ));
+        fx.poll();
+        assert_eq!(fx.reloader.current.pointer.speed, 60);
+        assert_eq!(fx.reloader.trial(), None);
+        assert_eq!(fx.reloader.files()[1].1["pointer"]["speed"], 60.into());
     }
 
     /// Reloader fed by the test instead of reader threads.
@@ -538,6 +705,9 @@ mod tests {
                     active: None,
                     current: Config::default(),
                     user_applies: false,
+                    trial: None,
+                    last_trial: Instant::now(),
+                    trial_applies: false,
                     changed: false,
                     wake: sync_channel(1),
                 },
@@ -722,6 +892,84 @@ haptic = 7
     }
 
     #[test]
+    fn state_tells_an_app_what_became_of_a_save() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        assert_eq!(fx.reloader.state()["system"]["status"], "loading");
+        assert!(fx.reloader.state()["user"].is_null());
+        fx.active = Some(1000);
+        fx.system(ok("[touchpad]\npress_pressure = 60\nrelease_pressure = 40"));
+        fx.user(1000, ok("[pointer]\nspeed = 50"));
+        let state = fx.reloader.state();
+        assert_eq!(state["system"]["status"], "applied");
+        assert_eq!(state["user"]["status"], "applied");
+        let hash = content_hash(&toml("[pointer]\nspeed = 50"));
+        assert_eq!(state["user"]["hash"], hash);
+        assert_eq!(content_hash("a"), "af63dc4c8601ec8c", "the usual FNV-1a");
+
+        fx.user(
+            1000,
+            ok("[pointer]\nspeed = 0\n[touchpad]\nrelease_pressure = 1"),
+        );
+        let user = &fx.reloader.state()["user"];
+        assert_eq!(user["status"], "rejected");
+        assert_eq!(user["problems"][0]["key"], "pointer.speed");
+        assert_ne!(user["hash"], hash);
+        let speed = &fx.reloader.files()[1].1["pointer"]["speed"];
+        assert_eq!(speed.as_integer(), Some(50), "still the last good one");
+
+        // Valid alone, but no longer with the system file.
+        fx.user(1000, ok("[touchpad]\npress_pressure = 70"));
+        fx.system(Ok(None));
+        assert_eq!(fx.reloader.state()["system"]["status"], "absent");
+        assert_eq!(fx.reloader.state()["user"]["status"], "rejected");
+        assert!(fx.reloader.files().is_empty());
+        fx.user(1000, Ok(None));
+        assert_eq!(fx.reloader.state()["user"]["status"], "absent");
+    }
+
+    #[test]
+    fn a_system_file_that_was_never_good_is_rejected_not_absent() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        // What startup falls back to.
+        fx.reloader.current.enhanced_clicks = false;
+        // Only a system file's `[device]` counts.
+        fx.system(ok("device.polling_rate = 0"));
+        let system = &fx.reloader.state()["system"];
+        assert_eq!(system["status"], "rejected");
+        assert_eq!(system["problems"][0]["key"], "device.polling_rate");
+        let files = fx.reloader.files();
+        assert_eq!(files[0].0, "default");
+        assert_eq!(files[0].1["enhanced_clicks"].as_bool(), Some(false));
+        fx.system(ok(""));
+        assert_eq!(fx.reloader.files()[0].0, "system");
+    }
+
+    #[test]
+    fn a_trackpad_section_applies_from_both_files_and_a_bad_one_changes_nothing() {
+        let section = |speed: u32| {
+            ok(&format!(
+                "[[trackpad]]\nid = \"a\"\npointer.speed = {speed}"
+            ))
+        };
+        let speed = |config: Option<Config>| {
+            let pad = PadId {
+                name: "A".into(),
+                ..PadId::default()
+            };
+            config.map(|config| config.for_trackpad(&pad).pointer.speed)
+        };
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        fx.active = Some(1000);
+        fx.poll();
+        fx.user(1000, Ok(None));
+        assert_eq!(speed(fx.system(section(30))), Some(30));
+        assert_eq!(speed(fx.user(1000, section(60))), Some(60));
+        assert_eq!(speed(fx.user(1000, section(0))), None);
+        assert_eq!(speed(fx.system(section(40))), Some(60), "still the user's");
+        assert_eq!(speed(fx.user(1000, Ok(None))), Some(40));
+    }
+
+    #[test]
     fn active_uid_comes_from_the_seat_file() {
         let dir = tempfile::tempdir().unwrap();
         let seat = dir.path().join("seat0");
@@ -747,9 +995,9 @@ haptic = 7
         assert_eq!(read_file(&path), Ok(None));
         std::fs::write(&path, "text").unwrap();
         assert_eq!(read_file(&path), Ok(Some("text".into())));
-        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize]).unwrap();
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES]).unwrap();
         assert!(read_file(&path).is_ok());
-        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES as usize + 1]).unwrap();
+        std::fs::write(&path, vec![b'#'; MAX_CONFIG_BYTES + 1]).unwrap();
         assert!(read_file(&path).unwrap_err().contains("larger"));
         std::fs::write(&path, [0xff, 0xfe]).unwrap();
         assert!(read_file(&path).is_err());

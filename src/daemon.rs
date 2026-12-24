@@ -41,6 +41,8 @@ use anyhow::{Context, Result};
 
 use crate::apple_parse::TouchSource;
 use crate::config::Config;
+use crate::control::state::{Live, Native, Trackpad};
+use crate::control::{self, Control};
 use crate::discovery::{self, DiscoveredDevice};
 use crate::init::{
     self, DeviceReadyEvent, DeviceReadyHub, HidrawSender, Transport, EFFECTIVE_CAP_HZ,
@@ -428,6 +430,11 @@ pub const PUMP_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 /// total bounded teardown under ~8 s (5 s join + 1 s proxy + 2 s haptic).
 pub const PROXY_ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// How long the state for the control socket waits for one frame to finish.
+pub const STATE_PATIENCE: std::time::Duration = std::time::Duration::from_millis(5);
+/// Between looks at the state while someone is subscribed to it.
+const STATE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// Result of [`DaemonSession::shutdown`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShutdownOutcome {
@@ -488,7 +495,13 @@ pub(crate) fn lock_bounded<'a, T>(
 type DaemonManager =
     PumpManager<RealGrab, DualSink<RealUinput, RealUinput>, AsyncHaptic<RealHaptic>, PumpSource>;
 impl DaemonManager {
-    fn attach(&self, event: &crate::init::DeviceReadyEvent) {
+    /// Switch to what `cfg` says for the trackpad at `devnode`.
+    fn apply_config_for(&self, cfg: &Config, devnode: &str) -> bool {
+        self.apply_config(&cfg.for_trackpad(&discovery::pad_id_for_node(devnode)))
+    }
+
+    /// `cfg` holds the settings of all trackpads.
+    fn attach(&self, event: &crate::init::DeviceReadyEvent, cfg: &Config) {
         use crate::init::ReadyKind;
         if event.kind != ReadyKind::Ready {
             return;
@@ -545,6 +558,14 @@ impl DaemonManager {
                     self.detach(&init::detached(&event.devnode, event.transport));
                 }
             }
+        }
+        // This manager may have served another trackpad before.
+        if !self.apply_config_for(cfg, &event.devnode) {
+            log::warn!(
+                "pump: cannot apply the settings of {} yet, deferring attach",
+                event.devnode
+            );
+            return;
         }
         // Proven-selection log (INFO): which node, which USB interface,
         // and WHY it sorts first (If1 pump rule preferred, MT abs bits
@@ -921,17 +942,20 @@ struct Trackpads {
     /// trackpad, so no further ones are served.
     pinned: bool,
     display: std::sync::Arc<crate::display::DisplayRate>,
+    feed: std::sync::Arc<control::live::Feed>,
     managers: std::sync::Mutex<Vec<std::sync::Arc<DaemonManager>>>,
 }
 
 impl Trackpads {
     fn new(cfg: &Config) -> Self {
         let display = Default::default();
-        let first = spawn_manager(cfg, &display);
+        let feed = Default::default();
+        let first = spawn_manager(cfg, &display, &feed);
         Self {
             cfg: std::sync::Mutex::new(cfg.clone()),
             pinned: std::env::var_os(crate::evdev::EVDEV_ENV).is_some_and(|pin| !pin.is_empty()),
             display,
+            feed,
             managers: std::sync::Mutex::new(vec![first]),
         }
     }
@@ -983,7 +1007,7 @@ impl Trackpads {
                 return;
             }
             None => {
-                let new = spawn_manager(&self.cfg(), &self.display);
+                let new = spawn_manager(&self.cfg(), &self.display, &self.feed);
                 self.managers
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -991,7 +1015,8 @@ impl Trackpads {
                 new
             }
         };
-        manager.attach(event);
+        let cfg = self.cfg().clone();
+        manager.attach(event, &cfg);
     }
 
     fn needs_attach(&self, devnode: &str) -> bool {
@@ -1018,6 +1043,26 @@ pub struct DaemonSession {
     trackpads: std::sync::Arc<Trackpads>,
 }
 
+/// A claimed trackpad for the control socket. `own` are the latest settings.
+fn live<G, U, H, S>(proxy: &ClickProxy<G, U, H, S>, own: &Config) -> Live
+where
+    G: GrabDevice,
+    U: UinputSink,
+    H: HapticSender,
+    S: TouchSource,
+{
+    let (report_hz, auto_hz) = proxy.rates_hz();
+    let used = proxy.live_config();
+    let output_hz = used.as_ref().and_then(|used| used.pointer.output_rate_hz);
+    Live {
+        // Its output can fail. It is attached again then.
+        native: (!proxy.is_attached()).then(|| Native::new("starting")),
+        output_hz: output_hz.or(auto_hz),
+        waiting: used.as_deref() != Some(own),
+        report_hz,
+    }
+}
+
 impl DaemonSession {
     /// Health query for the reconciliation loop: true when `devnode`
     /// still needs an attachment attempt.
@@ -1041,9 +1086,68 @@ impl DaemonSession {
         *self.trackpads.cfg() = cfg.clone();
         let mut applied = true;
         for manager in self.trackpads.all() {
-            applied &= manager.apply_config(cfg);
+            // One without a trackpad gets that trackpad's settings on attach.
+            applied &= match manager.active_session() {
+                Some(session) => manager.apply_config_for(cfg, &session.devnode),
+                None => manager.apply_config(cfg),
+            };
         }
         applied
+    }
+
+    /// Every Apple trackpad for the control socket. `wanted` are the latest
+    /// settings. `None` = busy, ask again.
+    pub fn state(&self, wanted: &Config, files: &[(&str, toml::Table)]) -> Option<Vec<Trackpad>> {
+        let devices = discovery::scan_trackpads().unwrap_or_default();
+        let managers = self.trackpads.all();
+        let mut all = Vec::new();
+        for device in &devices {
+            // The other USB interfaces belong to the same trackpad.
+            if device.transport == Transport::Usb
+                && !touch_interface_eligible(discovery::interface_number_for_node(&device.devnode))
+            {
+                continue;
+            }
+            let id = discovery::pad_id_for_node(&device.devnode);
+            let serving = managers.iter().find(|manager| {
+                let session = manager.active_session();
+                session.is_some_and(|session| session.devnode == device.devnode)
+            });
+            let live = match serving {
+                Some(manager) => {
+                    // Before the lock, which the input thread needs.
+                    let own = wanted.for_trackpad(&id);
+                    let proxy = lock_bounded(&manager.proxy, STATE_PATIENCE)?;
+                    live(&proxy, &own)
+                }
+                None => Live {
+                    native: Some(Native::new(if wanted.enhanced_clicks {
+                        "starting"
+                    } else {
+                        "off"
+                    })),
+                    ..Live::default()
+                },
+            };
+            all.push(Trackpad::apple(device, &id, live, files));
+        }
+        Some(all)
+    }
+
+    /// Play a feedback on the trackpad with this node, as `wanted` has it.
+    /// Dropped while that trackpad is busy.
+    pub fn buzz(&self, node: &str, kind: control::live::Buzz, wanted: &Config) {
+        for manager in self.trackpads.all() {
+            let session = manager.active_session();
+            let Some(session) = session.filter(|s| control::live::node_name(&s.devnode) == node)
+            else {
+                continue;
+            };
+            let own = wanted.for_trackpad(&discovery::pad_id_for_node(&session.devnode));
+            if let Some(proxy) = lock_bounded(&manager.proxy, STATE_PATIENCE) {
+                proxy.buzz(&own, kind);
+            }
+        }
     }
 
     /// Repair the live sessions' haptic routes (late sibling or failed open).
@@ -1191,6 +1295,7 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
 fn spawn_manager(
     cfg: &Config,
     display: &std::sync::Arc<crate::display::DisplayRate>,
+    feed: &std::sync::Arc<control::live::Feed>,
 ) -> std::sync::Arc<DaemonManager> {
     let uinput_node = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let mut proxy = DaemonProxy::new(
@@ -1204,6 +1309,7 @@ fn spawn_manager(
         PumpSource::Idle,
     );
     proxy.set_display(std::sync::Arc::clone(display));
+    proxy.set_feed(std::sync::Arc::clone(feed));
     let proxy = std::sync::Arc::new(std::sync::Mutex::new(proxy));
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (thread, control) = crate::pump::spawn_pump(
@@ -1449,12 +1555,23 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
     if !reloader.per_user() {
         log::info!("config: user files are not used, -c or LTD_CONFIG selects a single file");
     }
+    let control = Control::start(
+        control::socket_path(&sock),
+        reloader.waker(),
+        std::sync::Arc::clone(&session.trackpads.feed),
+        control::live::screen_is_locked,
+        reloader.per_user(),
+    )
+    .inspect_err(|e| log::warn!("control: no socket for settings apps: {e:#}"))
+    .ok();
+    let mut state_due = std::time::Instant::now();
     let mut waiting: Option<Config> = None;
     let mut overflow_reported = false;
     let mut display_due = std::time::Instant::now();
     let mut touchpad = crate::touchpad::TouchpadSession::new(
         &cfg,
         std::sync::Arc::clone(&session.trackpads.display),
+        std::sync::Arc::clone(&session.trackpads.feed),
     );
     let mut touchpad_failure = None;
     while shutdown_running() {
@@ -1469,6 +1586,8 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             break;
         }
         let now = std::time::Instant::now();
+        let trial = control.as_ref().and_then(Control::trial);
+        let newest_trial = reloader.set_trial(trial.clone());
         if let Some(changed) = reloader.poll() {
             waiting = Some(changed);
         }
@@ -1480,8 +1599,13 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             .take_if(|next| ready && session.apply_config(next) & touchpad.apply_config(next, now))
         {
             crate::config::init_logging(&next.log_level);
-            log::info!("config: applied {}", reloader.sources());
-            crate::touchpad::warn_if_inactive(&next);
+            // An app may try a lot of them.
+            if reloader.trial().is_some() {
+                log::debug!("config: applied {}", reloader.sources());
+            } else {
+                log::info!("config: applied {}", reloader.sources());
+                crate::touchpad::warn_if_inactive(&next);
+            }
             // The verify pass re-initializes nodes at a new rate. When
             // `enhanced_clicks` was turned on it also attaches the session,
             // right after `apply_config` saw the trackpad idle.
@@ -1492,6 +1616,36 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             }
             // Retries whatever that pass left pending.
             schedule.wake(now);
+        }
+        if let Some(control) = &control {
+            control.set_active(reloader.active(), reloader.system());
+            // Not with settings the app has replaced already.
+            let buzz = newest_trial
+                .then(|| control.take_buzz(trial.as_ref()))
+                .flatten();
+            if let Some((node, kind)) = buzz {
+                let wanted = waiting.as_ref().unwrap_or(&cfg);
+                session.buzz(&node, kind, wanted);
+                touchpad.buzz(&node, kind, wanted);
+            }
+            // While the user changes, the settings are still the previous one's.
+            let is_due = now >= state_due && !reloader.is_switching();
+            if is_due && control.has_subscribers() {
+                let wanted = waiting.as_ref().unwrap_or(&cfg);
+                let files = reloader.files();
+                let apple = session.state(wanted, &files);
+                let input_root = crate::evdev_generic::input_sysfs_dir();
+                let built_in = touchpad.state(wanted, &files, &input_root);
+                if let Some((mut all, built_in)) = apple.zip(built_in) {
+                    all.extend(built_in);
+                    control.publish(serde_json::json!({
+                        "files": reloader.state(),
+                        "trackpads": all,
+                        "trying": reloader.trial().is_some(),
+                    }));
+                }
+                state_due = now + STATE_INTERVAL;
+            }
         }
         if now >= display_due && session.trackpads.display.take_request() {
             session
@@ -3705,7 +3859,7 @@ mod tests {
             PumpManager::new(proxy, Arc::new(AtomicBool::new(false)), || PumpSource::Idle)
                 .with_thread(std::thread::spawn(|| {}))
                 .with_control(Arc::clone(&control));
-        manager.attach(&crate::init::usb_ready("/dev/hidraw1"));
+        manager.attach(&crate::init::usb_ready("/dev/hidraw1"), &Config::default());
         assert!(
             control_wakes_within(&control, std::time::Duration::from_secs(2)),
             "attach did not notify a poll-blocked pump"
@@ -3871,6 +4025,30 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_app_sees_what_a_trackpad_uses_not_what_was_asked_for() {
+        let hub = hub();
+        let session = TestSession::subscribe(&hub, false);
+        hub.emit(&init::usb_ready("/dev/hidraw90"));
+        let mut session = session.lock().unwrap();
+        let rate = |hz: u32| {
+            let mut cfg = Config::default();
+            cfg.pointer.output_rate_hz = Some(hz);
+            cfg
+        };
+        assert!(session.proxy.reconfigure(&rate(120)));
+        let seen = |session: &TestSession, wanted: u32| {
+            let live = live(&session.proxy, &rate(wanted));
+            (live.native, live.output_hz, live.waiting)
+        };
+        assert_eq!(seen(&session, 120), (None, Some(120), false));
+        assert_eq!(seen(&session, 240), (None, Some(120), true));
+        // Its output failed.
+        session.proxy.uinput().destroy();
+        let native = Some(Native::new("starting"));
+        assert_eq!(seen(&session, 120), (native, Some(120), false));
+    }
+
+    #[test]
     fn a_further_trackpad_needs_attaching_while_others_are_served() {
         let cfg = Config {
             enhanced_clicks: true,
@@ -3905,7 +4083,7 @@ mod tests {
         let hub = hub();
         let session = subscribe_click_proxy(&Config::default(), &hub);
         let trackpads = &session.trackpads;
-        let second = spawn_manager(&trackpads.cfg(), &trackpads.display);
+        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
         trackpads.managers.lock().unwrap().push(second);
         let all = trackpads.all();
         for (n, manager) in all.iter().enumerate() {
@@ -3930,6 +4108,100 @@ mod tests {
     }
 
     #[test]
+    fn a_trackpad_section_reaches_only_its_trackpad() {
+        let _env = crate::test_env::lock_env();
+        let sysfs = tempfile::tempdir().unwrap();
+        for n in 0..2 {
+            let device = sysfs.path().join(format!("hidraw9{n}/device"));
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(
+                device.join("uevent"),
+                format!("HID_ID=0005:0000004C:00000265\nHID_UNIQ=serial{n}\n"),
+            )
+            .unwrap();
+        }
+        let isolated = [discovery::SYSFS_CLASS_ENV, "LTD_UINPUT_NODE"];
+        let old = isolated.map(std::env::var_os);
+        for name in isolated {
+            unsafe { std::env::set_var(name, sysfs.path()) };
+        }
+
+        let hub = hub();
+        let session = subscribe_click_proxy(&Config::default(), &hub);
+        let trackpads = &session.trackpads;
+        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
+        trackpads.managers.lock().unwrap().push(second);
+        let all = trackpads.all();
+        for (n, manager) in all.iter().enumerate() {
+            claim(manager, &format!("/dev/hidraw9{n}"));
+        }
+        let speeds = || {
+            [&all[0], &all[1]].map(|manager| {
+                let live = manager.proxy.lock().unwrap().live_config();
+                live.map(|cfg| cfg.pointer.speed)
+            })
+        };
+        let section = |speed: u32| {
+            let text = format!(
+                "schema_version = 1\n[[trackpad]]\nid = \"SERIAL1\"\npointer.speed = {speed}"
+            );
+            Config::parse(&text).unwrap()
+        };
+        assert!(session.apply_config(&section(150)));
+        assert_eq!(speeds(), [Some(100), Some(150)]);
+        // Only the one that changes waits until it is not in use.
+        let px = |n: usize| all[n].proxy.lock().unwrap();
+        px(0).hold_button_for_test();
+        assert!(session.apply_config(&section(160)));
+        assert_eq!(speeds(), [Some(100), Some(160)]);
+        px(1).hold_button_for_test();
+        assert!(!session.apply_config(&section(170)));
+        assert_eq!(speeds(), [Some(100), Some(160)]);
+
+        // What a settings app is told about it.
+        let states = |wanted: &Config| -> Vec<_> {
+            let state = session.state(wanted, &[]).unwrap();
+            let state = state
+                .into_iter()
+                .map(|pad| (pad.ids, pad.native, pad.waiting));
+            let mut state: Vec<_> = state.collect();
+            state.sort_by(|a, b| a.0.cmp(&b.0));
+            state
+        };
+        // Neither has an output here, so neither is in use yet.
+        let native = Some(Native::new("starting"));
+        let claimed =
+            |n: usize, waiting: bool| (vec![format!("serial{n}")], native.clone(), waiting);
+        assert_eq!(states(&section(170)), [claimed(0, false), claimed(1, true)]);
+        *all[0].active.lock().unwrap() = None;
+        assert_eq!(states(&section(160))[0], claimed(0, false));
+        {
+            let _busy = px(1);
+            assert!(session.state(&section(160), &[]).is_none());
+        }
+
+        // A manager that served another trackpad takes over the new one's.
+        // The attach itself fails right after: there is no such device.
+        let reused = spawn_manager(&Config::default(), &trackpads.display, &trackpads.feed);
+        for (n, expected) in [(1, 150), (0, 100)] {
+            let event = init::usb_ready(&format!("/dev/hidraw9{n}"));
+            reused.attach(&event, &section(150));
+            assert!(reused.active_session().is_none());
+            let live = reused.proxy.lock().unwrap().live_config().unwrap();
+            assert_eq!(live.pointer.speed, expected);
+        }
+        reused.shutdown_inner();
+
+        session.shutdown(&hub);
+        for (name, old) in isolated.into_iter().zip(old) {
+            match old {
+                Some(old) => unsafe { std::env::set_var(name, old) },
+                None => unsafe { std::env::remove_var(name) },
+            }
+        }
+    }
+
+    #[test]
     fn a_stuck_trackpad_does_not_hold_up_shutdown_of_the_others() {
         use std::time::Duration;
         let hub = hub();
@@ -3943,7 +4215,7 @@ mod tests {
         let session = subscribe_click_proxy(&Config::default(), &hub);
         let trackpads = &session.trackpads;
         for _ in 0..2 {
-            let new = spawn_manager(&trackpads.cfg(), &trackpads.display);
+            let new = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
             trackpads.managers.lock().unwrap().push(new);
         }
         let all = trackpads.all();
@@ -4304,6 +4576,7 @@ mod tests {
                 pinned: false,
                 cfg: Mutex::new(cfg),
                 display: Default::default(),
+                feed: Default::default(),
                 managers: Mutex::new(vec![Arc::new(manager)]),
             }),
         };

@@ -6,7 +6,8 @@ suspend re-init). The pressure click engine (clicks, haptics, force levels,
 touch actions) is on by default and configured in one file, with optional
 per-user overrides.
 
-Several Magic Trackpads work at the same time, with the same settings. A
+Several Magic Trackpads work at the same time, with shared or
+[separate](docs/CONFIG.md#settings-for-one-trackpad-trackpad) settings. A
 laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 
 ## Features
@@ -281,7 +282,7 @@ Run `ltd doctor` to see whether yours is supported, then:
 device = "auto"          # or the name `ltd doctor` prints
 ```
 
-The native touchpad comes back when the service stops or fails. Haptics,
+The native touchpad comes back when the service stops or fails. External
 USB and Bluetooth touchpads are not supported. Read
 [the reference](docs/CONFIG.md#other-touchpads-touchpad) first, above all for
 pressure clicks, which need values measured on your pad.

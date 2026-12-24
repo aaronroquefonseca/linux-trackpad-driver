@@ -253,7 +253,12 @@ user file ────reader thread──┘        ▲
   editors that save during typing harmless.
   A user file is checked combined with the system file. If a new system file
   stops fitting it, the system settings apply alone until both fit again.
-- Every trackpad and the built-in touchpad change on their own, each when idle.
+- `Config` holds the settings of all trackpads. `Config::for_trackpad` resolves
+  one trackpad's from the unmerged files, because a user's shared key outranks a
+  system `[[trackpad]]` section. It runs on attach and on every change, and
+  `ClickProxy` only ever sees the result.
+- Every trackpad and the built-in touchpad change on their own, each when idle,
+  and only if their own settings changed.
   `Trackpads::cfg` is what later trackpads start with. `TouchpadSession` takes
   its pad over again only when `[touchpad]` changed.
 - `ClickProxy::reconfigure` accepts new settings only while no contact, latch,
@@ -262,6 +267,23 @@ user file ────reader thread──┘        ▲
   normal attach reconciliation, once no finger or button is down on the kernel
   device. Every grab is refused, and retried, while a physical button is held:
   the compositor would never see its release.
+
+## Control socket (`src/control.rs`, [CONTROL.md](CONTROL.md))
+
+- One thread serves every client with `poll(2)`. The daemon loop only hands it
+  the active user, the system file and, while someone is subscribed, the state
+  every 250 ms. A client that does not read its answers gets no new ones, and
+  nothing piles up.
+- `src/schema.rs` describes every setting for apps. `Config` still decides what
+  is valid; tests compare both on every limit, and defaults come from
+  `config/default.toml`.
+- `src/control/state.rs` is what an app is told about a trackpad.
+- `src/control/live.rs`: while an app watches, the input threads put touches into
+  a bounded channel without ever waiting, and the socket thread sends what
+  changed. Nothing is sampled otherwise, or with the screen locked.
+- Tried settings are a table that `Reloader` uses in place of the user file's.
+  The daemon loop ends them by the clock, so neither an app nor the socket thread
+  can keep them.
 
 ## Daemon CLI
 

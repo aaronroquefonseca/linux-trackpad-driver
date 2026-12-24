@@ -595,11 +595,23 @@ fn selection_never_guesses() {
 #[test]
 fn off_by_default_and_without_enhanced_clicks() {
     let mut cfg = Config::default();
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_none()
+    );
     cfg.touchpad.device = "auto".to_string();
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_some());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_some()
+    );
     cfg.enhanced_clicks = false;
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_none()
+    );
 }
 
 #[test]
@@ -615,7 +627,7 @@ fn new_settings_wait_for_the_pads_button_and_reach_the_session() {
     assert!(rig.proxy.lock().unwrap().reconfigure(&faster));
 
     let now = Instant::now();
-    let mut session = TouchpadSession::new(&faster, Default::default());
+    let mut session = TouchpadSession::new(&faster, Default::default(), Default::default());
     let mut wanted = faster.clone();
     wanted.touchpad.device = "auto".into();
     assert!(session.apply_config(&wanted, now + SCAN_INTERVAL));
@@ -658,6 +670,14 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     let pressure = report(Some(&cfg), &class).text;
     assert!(pressure.contains("sensitivity"));
 
+    let name = evdev_generic::scan(&class)[0].name.clone();
+    let own = Config::parse(&format!(
+        "schema_version = 1\ntouchpad.device = \"auto\"\n\
+         [[trackpad]]\nid = {name:?}\nclick.margin = 9"
+    ));
+    let own = report(Some(&own.unwrap()), &class).text;
+    assert!(own.contains("sensitivity"), "its section counts: {own}");
+
     let dir = tempfile::tempdir().unwrap();
     let mut haptic = Config::default();
     haptic.touchpad.device = "auto".to_string();
@@ -694,4 +714,37 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     let missing = report(Some(&cfg), &class);
     assert!(!missing.selected && missing.failed);
     assert!(missing.text.contains("[FAIL]"));
+}
+
+#[test]
+fn state_says_why_a_touchpad_is_native() {
+    let dir = tempfile::tempdir().unwrap();
+    let class = sysfs(dir.path(), &[l1_device()]);
+    let native = |cfg: &Config| {
+        let session = TouchpadSession::new(cfg, Default::default(), Default::default());
+        let state = session.state(cfg, &[], &class).unwrap();
+        assert_eq!((state.len(), state[0].connection), (1, "built_in"));
+        assert!(state[0].size_mm.is_none() && state[0].pressure.is_some());
+        state[0].native.as_ref().unwrap().reason
+    };
+    let mut cfg = Config::default();
+    assert_eq!(native(&cfg), "not_selected");
+    cfg.touchpad.device = "auto".to_string();
+    assert_eq!(native(&cfg), "starting");
+    cfg.enhanced_clicks = false;
+    assert_eq!(native(&cfg), "off");
+
+    // The bus counts, except that a MacBook's own trackpad is on USB.
+    let mut external = l1_device();
+    external.id[0] = 0x03;
+    let dir = tempfile::tempdir().unwrap();
+    let class = sysfs(dir.path(), &[external, macbook_device()]);
+    let session = TouchpadSession::new(&cfg, Default::default(), Default::default());
+    let state = session.state(&cfg, &[], &class).unwrap();
+    let mut places: Vec<_> = state
+        .iter()
+        .map(|pad| (pad.connection, pad.model))
+        .collect();
+    places.sort_unstable();
+    assert_eq!(places, [("built_in", "macbook"), ("usb", "other")]);
 }

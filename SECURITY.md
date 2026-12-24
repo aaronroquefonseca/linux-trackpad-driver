@@ -90,12 +90,12 @@ pinned by `tests/packaging.rs`:
   `/dev/uinput` (upstream systemd#25075, fixed in v252). Time access stays
   read-only without it; re-add only with a systemd version floor plus
   hardware validation.
-- Privilege: `NoNewPrivileges=yes` (the daemon spawns no child processes),
+- Privilege: `NoNewPrivileges=yes` (the only child process is `loginctl`, see below),
   `RestrictSUIDSGID=yes`, `RestrictRealtime=yes`, `LockPersonality=yes`,
   `RestrictNamespaces=yes` (no namespace creation; the hotplug monitor only
   binds netlink).
 - Sockets: `RestrictAddressFamilies=AF_UNIX AF_NETLINK` on the daemon (the
-  only families used in `src`: `AF_UNIX` lock socket, `AF_NETLINK` hotplug
+  only families used in `src`: `AF_UNIX` lock and control sockets, `AF_NETLINK` hotplug
   monitor — no `AF_INET`/`AF_PACKET` anywhere); `AF_UNIX` only on the
   reconnect/resume one-shots, which never open the netlink monitor.
 - `[touchpad]` needs no sandbox or udev change: it uses the same evdev, uinput
@@ -133,8 +133,7 @@ user files off; `ProtectHome=yes` can then be restored there as well.
 
 Verification so far: `systemd-analyze verify` on all three units, the full
 cargo gates (`fmt --check`, `clippy -D warnings`, `cargo test`), and a
-source audit that every restricted facility is unused (no child processes,
-no setuid/setgid, no realtime scheduling, no namespace creation, no
+source audit that every restricted facility is unused (no setuid/setgid, no realtime scheduling, no namespace creation, no
 non-Unix/netlink sockets, no sysfs writes — discovery and evdev resolution
 are read-only). Hardware re-validation on a real pad (hidraw init +
 evdev grab + uinput creation under the sandboxed unit) has NOT been done
@@ -166,6 +165,25 @@ What is in place today:
   opening the card briefly makes the daemon its DRM master; it gives that up
   at once, but a compositor starting in that instant could see `EBUSY`.
 - No network listener or remote API. A local Unix socket is used for single-instance locking and daemon liveness detection.
+- A second one, `control.sock`, describes the trackpads and settings to an app of
+  the user who is active on `seat0` ([docs/CONTROL.md](docs/CONTROL.md),
+  `src/control.rs`). No request can write or name a file, press a key or run a
+  command. Settings can be tried for up to a minute, which allows no more than the
+  same app could do by writing the user file, and is refused when user files are
+  off. Any process of the active user can watch when and how many fingers touch,
+  how hard, and which actions they trigger, also while other apps are used. It never learns
+  where they touch, which would tell, for example, what is tapped on an on-screen
+  keyboard. Sandboxed apps without access to `/run` cannot connect. A user change
+  disconnects every app; until the daemon notices it, normally within tens of
+  milliseconds, the previous user's app can still watch. Touches are read only
+  while an app asks for them and logind says the screen is unlocked, which the
+  daemon checks each second with `loginctl`; no answer for two seconds counts as
+  locked. Every local user can connect, because the
+  daemon checks the peer's user id (`SO_PEERCRED`) itself and answers nobody
+  else. Requests, connections and unsent output are limited, and its thread
+  shares only a snapshot with the rest of the daemon. The active user learns the
+  serial numbers and Bluetooth addresses of the connected trackpads and the
+  system file's settings and errors.
 - No secret storage.
 - HID report lengths are validated before parsing (`src/apple_parse.rs`).
 - The USB proxy never swallows input it cannot re-emit: grab failure,
