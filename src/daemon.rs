@@ -1587,9 +1587,8 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             break;
         }
         let now = std::time::Instant::now();
-        let newest_trial = control
-            .as_ref()
-            .is_none_or(|control| reloader.set_trial(control.trial()));
+        let trial = control.as_ref().and_then(Control::trial);
+        let newest_trial = reloader.set_trial(trial.clone());
         if let Some(changed) = reloader.poll() {
             waiting = Some(changed);
         }
@@ -1622,7 +1621,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         if let Some(control) = &control {
             control.set_active(reloader.active(), reloader.system());
             // Not with settings the app has replaced already.
-            let buzz = newest_trial.then(|| control.take_buzz()).flatten();
+            let buzz = newest_trial
+                .then(|| control.take_buzz(trial.as_ref()))
+                .flatten();
             if let Some((node, kind)) = buzz {
                 let wanted = waiting.as_ref().unwrap_or(&cfg);
                 session.buzz(&node, kind, wanted);

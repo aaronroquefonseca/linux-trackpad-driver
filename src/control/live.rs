@@ -82,6 +82,8 @@ pub struct Sample {
 #[derive(Debug)]
 pub struct Feed {
     watched: AtomicBool,
+    /// A sample did not fit since the last [`Self::take`].
+    has_lost: AtomicBool,
     sender: SyncSender<Sample>,
     /// Only the socket thread locks it.
     samples: Mutex<Receiver<Sample>>,
@@ -92,6 +94,7 @@ impl Default for Feed {
         let (sender, samples) = sync_channel(CAPACITY);
         Self {
             watched: AtomicBool::new(false),
+            has_lost: AtomicBool::new(false),
             sender,
             samples: Mutex::new(samples),
         }
@@ -110,12 +113,16 @@ impl Feed {
 
     /// Never waits.
     pub fn report(&self, sample: Sample) {
-        let _ = self.sender.try_send(sample);
+        if self.sender.try_send(sample).is_err() {
+            self.has_lost.store(true, Ordering::Relaxed);
+        }
     }
 
-    pub fn take(&self) -> Vec<Sample> {
+    /// The samples, and whether none got lost.
+    pub fn take(&self) -> (Vec<Sample>, bool) {
         let samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
-        samples.try_iter().take(CAPACITY).collect()
+        let samples = samples.try_iter().take(CAPACITY).collect();
+        (samples, !self.has_lost.swap(false, Ordering::Relaxed))
     }
 }
 
@@ -163,6 +170,15 @@ impl Pads {
             pad.fired.clear();
         }
         news
+    }
+
+    /// Show no more touches, but still send the actions.
+    pub fn lift(&mut self) {
+        for pad in self.0.values_mut() {
+            pad.is_news = true;
+            pad.touches.clear();
+            pad.pressed = None;
+        }
     }
 
     /// Forget everything not sent yet and show no more touches.
@@ -284,7 +300,7 @@ mod tests {
         let feed = Feed::default();
         let mut pads = Pads::default();
         let news = |pads: &mut Pads| {
-            pads.add(&feed.take());
+            pads.add(&feed.take().0);
             pads.news()
         };
         assert_eq!(news(&mut pads), None);
@@ -325,7 +341,21 @@ mod tests {
         for _ in 0..2 * CAPACITY {
             feed.report(sample(None, None));
         }
-        assert_eq!(feed.take().len(), CAPACITY);
+        let (samples, is_complete) = feed.take();
+        assert_eq!((samples.len(), is_complete), (CAPACITY, false));
+        assert!(feed.take().1);
+        // The lost one may have been the lift.
+        feed.report(Sample {
+            fired: vec![fired("click.click_1")],
+            ..sample(Some(vec![touch(2.0)]), Some("click"))
+        });
+        pads.add(&feed.take().0);
+        pads.lift();
+        let action = json!([{ "key": "click.click_1", "action": "a" }]);
+        assert_eq!(
+            news(&mut pads).unwrap(),
+            json!({ "hidraw4": { "touches": [], "pressed": null, "fired": action } })
+        );
     }
 
     #[test]

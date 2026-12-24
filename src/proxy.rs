@@ -1260,7 +1260,10 @@ where
     /// Play a click feedback as `cfg` has it, unless it could be mistaken for
     /// that of a press under way.
     pub fn buzz(&self, cfg: &Config, kind: Buzz) {
-        let is_pressed = self.machine.active().is_some() || self.machine.force_active().is_some();
+        let is_pressed = self.machine.active().is_some()
+            || self.machine.force_active().is_some()
+            || self.physical_left_down
+            || self.native_buttons != 0;
         if !self.attached || self.passthrough || is_pressed {
             return;
         }
@@ -3120,7 +3123,7 @@ mod tests {
         let mut step = |px: &mut DualTestProxy, ms: u64| {
             px.handle_frame_at(&cfg, t0 + std::time::Duration::from_millis(ms))
                 .unwrap();
-            pads.add(&feed.take());
+            pads.add(&feed.take().0);
             pads.news().map(|mut news| news[&node].take())
         };
         assert_eq!(step(&mut px, 0), None, "nobody watches");
@@ -3143,7 +3146,7 @@ mod tests {
         let key = serde_json::json!([{ "key": "click.click_1", "action": "a" }]);
         assert_eq!(fired, key);
         px.teardown_session("test");
-        pads.add(&feed.take());
+        pads.add(&feed.take().0);
         let end = pads.news().unwrap();
         assert_eq!(end[&node]["touches"], serde_json::json!([]));
         assert!(end[&node]["pressed"].is_null());
@@ -3155,7 +3158,7 @@ mod tests {
     fn feedback_on_request_uses_the_given_settings() {
         let sinks = TestSinks::new();
         let haptic = Arc::new(FakeHaptic::new());
-        let px = drive_ready_proxy(&sinks, &haptic, Vec::new());
+        let mut px = drive_ready_proxy(&sinks, &haptic, Vec::new());
         let mut cfg = Config::default();
         cfg.click.sensitivity = 40;
         (cfg.haptics.haptic, cfg.haptics.quiet_click) = (9, true);
@@ -3169,6 +3172,10 @@ mod tests {
             [(40, 9, true), (40, 20, force_quiet)]
         );
         assert_eq!(*haptic.releases.lock().unwrap(), [(40, true)]);
+        px.hold_button_for_test();
+        px.buzz(&cfg, Buzz::Click);
+        assert_eq!(haptic.calls.lock().unwrap().len(), 2, "not during a press");
+        px.physical_left_down = false;
         cfg.haptics.haptic = 0;
         px.buzz(&cfg, Buzz::Click);
         assert_eq!(haptic.calls.lock().unwrap().len(), 2, "silent stays silent");
@@ -9018,7 +9025,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         for ms in [0, 10, 11, 50, 100] {
             px.handle_frame_at(&cfg, ms_after(t0, ms)).unwrap();
         }
-        let last = feed.take().pop().unwrap();
+        let last = feed.take().0.pop().unwrap();
         assert_eq!(last.pressed, None, "a watching app sees the end too");
         assert!(key_values(&sinks.pointer, BTN_LEFT).is_empty());
         assert_eq!(key_values(&sinks.extras, 125), vec![1, 0]);

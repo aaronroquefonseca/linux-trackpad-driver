@@ -45,7 +45,7 @@ const MAX_REQUEST: usize = 256 * 1024;
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Between two messages with touches.
-const LIVE_INTERVAL: Duration = Duration::from_millis(16);
+const LIVE_INTERVAL: Duration = Duration::from_millis(17);
 /// How often to look for the user's answer.
 const ANSWER_INTERVAL: Duration = Duration::from_millis(100);
 const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
@@ -72,6 +72,8 @@ pub fn socket_path(lock_socket: &str) -> PathBuf {
 struct Shared {
     /// The only user who gets answers.
     active: Option<u32>,
+    /// How often `active` has changed. A user who comes back starts anew.
+    switches: u64,
     /// What user files are checked against.
     system: Option<Table>,
     /// Not with `-c` or `$LTD_CONFIG`.
@@ -149,7 +151,7 @@ impl Control {
             screen: Screen::new(screen_is_locked),
             screen_is_locked,
             ask,
-            active: None,
+            switches: 0,
         };
         let thread = std::thread::Builder::new()
             .name("control".into())
@@ -171,6 +173,7 @@ impl Control {
         }
         if shared.active != active {
             shared.active = active;
+            shared.switches += 1;
             // They are about the previous user.
             shared.state = None;
             shared.trial = None;
@@ -206,8 +209,16 @@ impl Control {
     }
 
     /// A feedback to play on the trackpad with this node.
-    pub fn take_buzz(&self) -> Option<(String, Buzz)> {
-        lock(&self.shared).buzz.take()
+    /// Not when the app tries other settings than `trial` by now: it is meant
+    /// for those.
+    pub fn take_buzz(&self, trial: Option<&(u32, Arc<Table>)>) -> Option<(String, Buzz)> {
+        let mut shared = lock(&self.shared);
+        let newest = shared.trial.as_ref().map(|trial| &trial.settings);
+        let is_newest = match (newest, trial) {
+            (Some(newest), Some((_, settings))) => Arc::ptr_eq(newest, settings),
+            (newest, trial) => newest.is_none() && trial.is_none(),
+        };
+        is_newest.then(|| shared.buzz.take()).flatten()
     }
 
     fn notify(&self) {
@@ -232,6 +243,8 @@ struct Client {
     number: u64,
     stream: UnixStream,
     peer: Peer,
+    /// [`Shared::switches`] when it connected. The next one ends it.
+    switches: u64,
     ask: Ask,
     question: Option<Question>,
     /// The user lets it see touches and try settings.
@@ -262,7 +275,8 @@ struct Server {
     screen: Screen,
     screen_is_locked: fn() -> bool,
     ask: Ask,
-    active: Option<u32>,
+    /// The last [`Shared::switches`] seen.
+    switches: u64,
 }
 
 impl Server {
@@ -270,17 +284,16 @@ impl Server {
         loop {
             self.wait();
             while matches!((&self.woken).read(&mut [0; 64]), Ok(n) if n > 0) {}
-            let active = {
+            let (active, switches) = {
                 let shared = lock(&self.shared);
                 if shared.stop {
                     return;
                 }
-                shared.active
+                (shared.active, shared.switches)
             };
-            self.clients
-                .retain(|client| Some(client.peer.uid) == active);
-            if std::mem::replace(&mut self.active, active) != active {
+            if std::mem::replace(&mut self.switches, switches) != switches {
                 // Of the previous user.
+                self.clients.clear();
                 self.feed.take();
                 self.screen = Screen::new(self.screen_is_locked);
             }
@@ -298,7 +311,7 @@ impl Server {
         let wanted = self.clients.iter().any(|client| client.pads.is_some());
         let open = self.screen.is_open(wanted);
         self.feed.set_watched(open);
-        let samples = self.feed.take();
+        let (samples, is_complete) = self.feed.take();
         let now = Instant::now();
         let is_due = now >= self.live_due;
         let shared = &self.shared;
@@ -309,6 +322,11 @@ impl Server {
             };
             if open {
                 pads.add(&samples);
+                if !is_complete {
+                    // A lift may be among the lost ones. The next report
+                    // brings back what still touches.
+                    pads.lift();
+                }
             } else {
                 pads.lift_all();
             }
@@ -393,6 +411,7 @@ impl Server {
                 number: self.accepted,
                 stream,
                 peer,
+                switches: self.switches,
                 ask: self.ask,
                 question: None,
                 is_allowed: false,
@@ -438,7 +457,7 @@ impl Client {
             let Some(end) = self.input.iter().position(|&byte| byte == b'\n') else {
                 break;
             };
-            if lock(shared).active != Some(self.peer.uid) {
+            if lock(shared).switches != self.switches {
                 // The user changed since this round began.
                 return Err(ErrorKind::ConnectionAborted.into());
             }
@@ -455,7 +474,7 @@ impl Client {
                 let shared = lock(shared);
                 // The user may have changed since this round began.
                 let is_news = shared.subscribers > 0
-                    && shared.active == Some(self.peer.uid)
+                    && shared.switches == self.switches
                     && shared.revision != self.revision;
                 self.revision = if is_news {
                     shared.revision
@@ -490,7 +509,7 @@ impl Client {
 
     fn send_live(&mut self, news: &Value, shared: &Mutex<Shared>) -> std::io::Result<()> {
         // The user may have changed since this round began.
-        if lock(shared).active != Some(self.peer.uid) {
+        if lock(shared).switches != self.switches {
             return Err(ErrorKind::ConnectionAborted.into());
         }
         self.send(&json!({ "event": "live", "data": news }))
@@ -626,7 +645,7 @@ impl Client {
                 };
                 let mut shared = lock(shared);
                 // The user may have changed since this round began.
-                if shared.active != Some(self.peer.uid) {
+                if shared.switches != self.switches {
                     return error(id, "refused", "not active any more");
                 }
                 if shared
@@ -684,7 +703,7 @@ impl Client {
         }
         let mut shared = lock(shared);
         // The user may have changed since this round began.
-        if shared.active == Some(self.peer.uid) {
+        if shared.switches == self.switches {
             shared.trial = trial;
             shared.has_orders = true;
         }
@@ -940,6 +959,7 @@ mod tests {
             number: 1,
             stream,
             peer: Peer::of(&other).unwrap(),
+            switches: 1,
             ask: yes,
             question: None,
             is_allowed: false,
@@ -998,6 +1018,35 @@ mod tests {
     }
 
     #[test]
+    fn a_user_who_is_back_must_connect_and_be_asked_again() {
+        let fx = Fixture::new();
+        let mut app = fx.connect_allowed();
+        app.ask(r#"{"method":"watch"}"#);
+        wait_until(|| fx.feed.is_watched());
+        // Faster than the socket thread may notice.
+        fx.control.set_active(Some(own_uid() + 1), None);
+        fx.feed.report(pressed("click"));
+        fx.control.set_active(Some(own_uid()), None);
+        assert_eq!(app.read(), None);
+        assert_eq!(
+            fx.connect().ask(r#"{"method":"watch"}"#)["error"]["code"],
+            "not_allowed"
+        );
+    }
+
+    #[test]
+    fn a_feedback_waits_for_the_settings_it_is_meant_for() {
+        let fx = Fixture::new();
+        let mut app = fx.connect_allowed();
+        let old = fx.control.trial();
+        app.ask(r#"{"method":"try","params":{"text":"schema_version = 1","seconds":5}}"#);
+        app.ask(r#"{"method":"buzz","params":{"node":"hidraw4","kind":"click"}}"#);
+        assert_eq!(fx.control.take_buzz(old.as_ref()), None);
+        let new = fx.control.trial();
+        assert!(fx.control.take_buzz(new.as_ref()).is_some());
+    }
+
+    #[test]
     fn a_locked_screen_shows_no_touches() {
         let fx = Fixture::with(|| true, yes, true);
         let mut app = fx.connect_allowed();
@@ -1016,8 +1065,8 @@ mod tests {
         assert_eq!(app.ask(ask)["result"], json!({}));
         fx.woken.recv_timeout(Duration::from_secs(5)).unwrap();
         let buzz = Some(("hidraw4".to_string(), Buzz::Force));
-        assert_eq!(fx.control.take_buzz(), buzz);
-        assert_eq!(fx.control.take_buzz(), None);
+        assert_eq!(fx.control.take_buzz(None), buzz);
+        assert_eq!(fx.control.take_buzz(None), None);
         assert_eq!(app.ask(ask)["error"]["code"], "refused");
         let wrong = r#"{"method":"buzz","params":{"node":"hidraw4","kind":"loud"}}"#;
         assert_eq!(app.ask(wrong)["error"]["code"], "bad_request");
@@ -1083,7 +1132,7 @@ mod tests {
         let (mut client, other) = client();
         client.subscribed = true;
         let shared = Mutex::new(Shared {
-            active: Some(6),
+            switches: client.switches + 1,
             subscribers: 1,
             state: Some(json!("of user 6")),
             revision: 1,
@@ -1093,7 +1142,7 @@ mod tests {
         other.set_nonblocking(true).unwrap();
         let nothing = (&other).read(&mut [0; 64]).unwrap_err();
         assert_eq!(nothing.kind(), ErrorKind::WouldBlock);
-        lock(&shared).active = Some(client.peer.uid);
+        lock(&shared).switches = client.switches;
         client.serve(&shared).unwrap();
         assert!((&other).read(&mut [0; 64]).unwrap() > 0);
     }
@@ -1103,7 +1152,7 @@ mod tests {
         const REQUESTS: usize = 1500;
         let (mut client, other) = client();
         let shared = Mutex::new(Shared {
-            active: Some(client.peer.uid),
+            switches: client.switches,
             ..Shared::default()
         });
         let sender = other.try_clone().unwrap();
@@ -1148,7 +1197,7 @@ mod tests {
         for app in [&mut app, &mut no.connect()] {
             assert_eq!(app.ask(allow)["error"]["code"], "refused");
         }
-        assert!(no.control.trial().is_none() && no.control.take_buzz().is_none());
+        assert!(no.control.trial().is_none() && no.control.take_buzz(None).is_none());
 
         let broken = Fixture::with(|| false, |_| Err(ErrorKind::NotFound.into()), true);
         let mut app = broken.connect();
@@ -1205,7 +1254,7 @@ mod tests {
         let (mut client, mut other) = client();
         other.write_all(b"{\"method\":\"schema\"}\n").unwrap();
         let shared = Mutex::new(Shared {
-            active: Some(client.peer.uid + 1),
+            switches: client.switches + 1,
             ..Shared::default()
         });
         let error = client.serve(&shared).unwrap_err();
