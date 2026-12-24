@@ -210,7 +210,12 @@ pub fn settings() -> &'static [Setting] {
 }
 
 /// The settings and the key names actions are made of.
-pub fn to_json() -> serde_json::Value {
+pub fn to_json() -> &'static serde_json::Value {
+    static JSON: OnceLock<serde_json::Value> = OnceLock::new();
+    JSON.get_or_init(describe)
+}
+
+fn describe() -> serde_json::Value {
     let settings: Vec<_> = settings().iter().map(Setting::to_json).collect();
     let keys: Vec<_> = action_tokens::grouped_tokens()
         .into_iter()

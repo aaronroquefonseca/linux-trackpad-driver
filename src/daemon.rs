@@ -1092,9 +1092,10 @@ impl DaemonSession {
             });
             let live = match serving {
                 Some(manager) => {
+                    // Before the lock, which the input thread needs.
+                    let own = wanted.for_trackpad(&id);
                     let proxy = lock_bounded(&manager.proxy, STATE_PATIENCE)?;
                     let (report_hz, auto_hz) = proxy.rates_hz();
-                    let own = wanted.for_trackpad(&id);
                     Live {
                         native: None,
                         output_hz: own.pointer.output_rate_hz.or(auto_hz),

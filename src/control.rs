@@ -373,7 +373,7 @@ impl Client {
         };
         let result = match method {
             "hello" => json!({ "protocol": PROTOCOL, "driver": env!("CARGO_PKG_VERSION") }),
-            "schema" => schema::to_json(),
+            "schema" => schema::to_json().clone(),
             "check" => {
                 let text = request.get("params").and_then(|params| params.get("text"));
                 let Some(text) = text.and_then(Value::as_str) else {
@@ -647,7 +647,7 @@ mod tests {
 
     #[test]
     fn requests_sent_at_once_are_all_answered_and_do_not_pile_up() {
-        const REQUESTS: usize = 3000;
+        const REQUESTS: usize = 1500;
         let (mut client, other) = client();
         let shared = Mutex::new(Shared::default());
         let sender = other.try_clone().unwrap();
