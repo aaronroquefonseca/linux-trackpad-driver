@@ -1043,6 +1043,26 @@ pub struct DaemonSession {
     trackpads: std::sync::Arc<Trackpads>,
 }
 
+/// A claimed trackpad for the control socket. `own` are the latest settings.
+fn live<G, U, H, S>(proxy: &ClickProxy<G, U, H, S>, own: &Config) -> Live
+where
+    G: GrabDevice,
+    U: UinputSink,
+    H: HapticSender,
+    S: TouchSource,
+{
+    let (report_hz, auto_hz) = proxy.rates_hz();
+    let used = proxy.live_config();
+    let output_hz = used.as_ref().and_then(|used| used.pointer.output_rate_hz);
+    Live {
+        // Its output can fail. It is attached again then.
+        native: (!proxy.is_attached()).then(|| Native::new("starting")),
+        output_hz: output_hz.or(auto_hz),
+        waiting: used.as_deref() != Some(own),
+        report_hz,
+    }
+}
+
 impl DaemonSession {
     /// Health query for the reconciliation loop: true when `devnode`
     /// still needs an attachment attempt.
@@ -1098,13 +1118,7 @@ impl DaemonSession {
                     // Before the lock, which the input thread needs.
                     let own = wanted.for_trackpad(&id);
                     let proxy = lock_bounded(&manager.proxy, STATE_PATIENCE)?;
-                    let (report_hz, auto_hz) = proxy.rates_hz();
-                    Live {
-                        native: None,
-                        output_hz: own.pointer.output_rate_hz.or(auto_hz),
-                        waiting: proxy.live_config().as_deref() != Some(&own),
-                        report_hz,
-                    }
+                    live(&proxy, &own)
                 }
                 None => Live {
                     native: Some(Native::new(if wanted.enhanced_clicks {
@@ -4010,6 +4024,30 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_app_sees_what_a_trackpad_uses_not_what_was_asked_for() {
+        let hub = hub();
+        let session = TestSession::subscribe(&hub, false);
+        hub.emit(&init::usb_ready("/dev/hidraw90"));
+        let mut session = session.lock().unwrap();
+        let rate = |hz: u32| {
+            let mut cfg = Config::default();
+            cfg.pointer.output_rate_hz = Some(hz);
+            cfg
+        };
+        assert!(session.proxy.reconfigure(&rate(120)));
+        let seen = |session: &TestSession, wanted: u32| {
+            let live = live(&session.proxy, &rate(wanted));
+            (live.native, live.output_hz, live.waiting)
+        };
+        assert_eq!(seen(&session, 120), (None, Some(120), false));
+        assert_eq!(seen(&session, 240), (None, Some(120), true));
+        // Its output failed.
+        session.proxy.uinput().destroy();
+        let native = Some(Native::new("starting"));
+        assert_eq!(seen(&session, 120), (native, Some(120), false));
+    }
+
+    #[test]
     fn a_further_trackpad_needs_attaching_while_others_are_served() {
         let cfg = Config {
             enhanced_clicks: true,
@@ -4129,14 +4167,13 @@ mod tests {
             state.sort_by(|a, b| a.0.cmp(&b.0));
             state
         };
-        let served = |n: usize, waiting: bool| (vec![format!("serial{n}")], None, waiting);
-        assert_eq!(states(&section(170)), [served(0, false), served(1, true)]);
-        *all[0].active.lock().unwrap() = None;
+        // Neither has an output here, so neither is in use yet.
         let native = Some(Native::new("starting"));
-        assert_eq!(
-            states(&section(160))[0],
-            (vec!["serial0".into()], native, false)
-        );
+        let claimed =
+            |n: usize, waiting: bool| (vec![format!("serial{n}")], native.clone(), waiting);
+        assert_eq!(states(&section(170)), [claimed(0, false), claimed(1, true)]);
+        *all[0].active.lock().unwrap() = None;
+        assert_eq!(states(&section(160))[0], claimed(0, false));
         {
             let _busy = px(1);
             assert!(session.state(&section(160), &[]).is_none());

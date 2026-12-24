@@ -414,6 +414,10 @@ impl Client {
             let Some(end) = self.input.iter().position(|&byte| byte == b'\n') else {
                 break;
             };
+            if lock(shared).active != Some(self.uid) {
+                // The user changed since this round began.
+                return Err(ErrorKind::ConnectionAborted.into());
+            }
             let request: Vec<u8> = self.input.drain(..=end).collect();
             let answer = self.answer(&request, shared);
             self.send(&answer)?;
@@ -457,11 +461,12 @@ impl Client {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) => return Err(e),
             }
-            if self.input.contains(&b'\n') {
-                return Ok(());
-            }
-            if self.input.len() > MAX_REQUEST {
+            let end = self.input.iter().position(|&byte| byte == b'\n');
+            if end.unwrap_or(self.input.len()) > MAX_REQUEST {
                 return Err(ErrorKind::InvalidData.into());
+            }
+            if end.is_some() {
+                return Ok(());
             }
         }
     }
@@ -639,6 +644,11 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::sync::mpsc::{sync_channel, Receiver};
 
+    fn own_uid() -> u32 {
+        // SAFETY: it takes nothing and cannot fail.
+        unsafe { libc::geteuid() }
+    }
+
     struct Fixture {
         control: Control,
         feed: Arc<Feed>,
@@ -660,7 +670,7 @@ mod tests {
             let feed = Arc::new(Feed::default());
             let control =
                 Control::start(path, wake, Arc::clone(&feed), is_locked, takes_user_files).unwrap();
-            control.set_active(Some(unsafe { libc::geteuid() }), None);
+            control.set_active(Some(own_uid()), None);
             Self {
                 control,
                 feed,
@@ -746,8 +756,7 @@ mod tests {
         assert_eq!(problems(&mut app), 1);
         let system = "schema_version = 1\n[touchpad]\npress_pressure = 50\nrelease_pressure = 40";
         let system: Table = toml::from_str(system).unwrap();
-        fx.control
-            .set_active(Some(unsafe { libc::geteuid() }), Some(&system));
+        fx.control.set_active(Some(own_uid()), Some(&system));
         assert_eq!(problems(&mut app), 0);
     }
 
@@ -805,6 +814,9 @@ mod tests {
         let mut endless = fx.connect();
         endless.send(&"x".repeat(2 * MAX_REQUEST));
         assert_eq!(endless.read(), None);
+        let mut long = fx.connect();
+        long.send(&format!("{}\n", " ".repeat(MAX_REQUEST + 1)));
+        assert_eq!(long.read(), None);
         // Asks a lot and never reads the answers.
         let deaf = fx.connect();
         let limit = Some(Duration::from_millis(200));
@@ -993,7 +1005,10 @@ mod tests {
     fn requests_sent_at_once_are_all_answered_and_do_not_pile_up() {
         const REQUESTS: usize = 1500;
         let (mut client, other) = client();
-        let shared = Mutex::new(Shared::default());
+        let shared = Mutex::new(Shared {
+            active: Some(client.uid),
+            ..Shared::default()
+        });
         let sender = other.try_clone().unwrap();
         let sending = std::thread::spawn(move || {
             let requests = "{\"method\":\"schema\"}\n".repeat(REQUESTS);
@@ -1008,6 +1023,19 @@ mod tests {
         drop(client);
         sending.join().unwrap();
         assert_eq!(reading.join().unwrap(), REQUESTS);
+    }
+
+    #[test]
+    fn a_request_the_previous_user_sent_gets_no_answer() {
+        let (mut client, mut other) = client();
+        other.write_all(b"{\"method\":\"schema\"}\n").unwrap();
+        let shared = Mutex::new(Shared {
+            active: Some(client.uid + 1),
+            ..Shared::default()
+        });
+        let error = client.serve(&shared).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::ConnectionAborted);
+        assert!(client.output.is_empty());
     }
 
     #[test]

@@ -51,7 +51,7 @@ not be read, `id` is `null`. `message` is for developers.
 | `choices` | `choice`: the allowed words. |
 | `default` | Value when no file sets it. |
 | `unit` | `Hz`, `%`, `ms`, `mm` or `null`. |
-| `scope` | `trackpad`: also in a `[[trackpad]]` section. `driver`: only for all trackpads. `system`: only in the system file. |
+| `scope` | `trackpad`: also in a `[[trackpad]]` section. `driver`: only for all trackpads. `system`: only in the system file; ignored in a user file, which `check` does not call a problem. |
 
 An `action` is a string of key names joined by `+`, `none`, `empty`, or an object
 `{"action": "...", "stagger_ms": 0..500}`; see
