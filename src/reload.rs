@@ -24,9 +24,9 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use toml::{Table, Value};
+use toml::Table;
 
-use crate::config::{Config, ConfigSourceKind, SelectedConfigSource, SCHEMA_VERSION};
+use crate::config::{Config, ConfigSourceKind, SelectedConfigSource};
 
 /// Per-user file, relative to the home directory in the account database.
 const USER_CONFIG: &str = ".config/linux-trackpad-driver/config.toml";
@@ -236,14 +236,14 @@ fn read_file(path: &Path) -> FileRead {
 /// Parse one file as strictly as startup does, but return only the keys it
 /// sets. The whole file must be valid.
 pub fn parse_layer(text: &str) -> Result<Table> {
-    let config: Config = toml::from_str(text)?;
-    config.validate()?;
+    Config::parse(text)?;
     Ok(toml::from_str(text)?)
 }
 
 /// Parse a user file and combine it with `system`. Only the result has to be
 /// valid: a user may set one of several keys that are checked together.
 pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Config)> {
+    crate::config::check_nesting(text)?;
     toml::from_str::<Config>(text)?;
     let user: Table = toml::from_str(text)?;
     let merged = merge_layers(system, Some(&user))?;
@@ -254,30 +254,11 @@ pub fn parse_user_layer(text: &str, system: Option<&Table>) -> Result<(Table, Co
 /// configures the hardware for everyone, and the hotplug and resume helpers,
 /// which never see a user file, must agree with the daemon on it.
 pub fn merge_layers(system: Option<&Table>, user: Option<&Table>) -> Result<Config> {
-    let mut merged = system.cloned().unwrap_or_else(|| {
-        Table::from_iter([("schema_version".to_string(), SCHEMA_VERSION.into())])
+    let user = user.cloned().map(|mut user| {
+        user.remove("device");
+        user
     });
-    let mut user = user.cloned().unwrap_or_default();
-    user.remove("device");
-    merge(&mut merged, user);
-    let config: Config = merged.try_into()?;
-    config.validate()?;
-    Ok(config)
-}
-
-fn merge(base: &mut Table, over: Table) {
-    for (key, value) in over {
-        match (base.get_mut(&key), value) {
-            // `{ action = ... }` is one value: a system `stagger_ms` must not
-            // leak into the user's binding.
-            (Some(Value::Table(base)), Value::Table(over)) if !over.contains_key("action") => {
-                merge(base, over);
-            }
-            (_, value) => {
-                base.insert(key, value);
-            }
-        }
-    }
+    Config::from_layers(system.cloned().into_iter().chain(user).collect())
 }
 
 /// One watched file and the last good settings read from it.
@@ -500,6 +481,7 @@ impl Reloader {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::PadId;
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::rc::Rc;
@@ -719,6 +701,31 @@ haptic = 7
             assert!(!reason.contains("secret"), "{reason}");
             assert!(reason.starts_with(&format!("invalid{line};")), "{reason}");
         }
+    }
+
+    #[test]
+    fn a_trackpad_section_applies_from_both_files_and_a_bad_one_changes_nothing() {
+        let section = |speed: u32| {
+            ok(&format!(
+                "[[trackpad]]\nid = \"a\"\npointer.speed = {speed}"
+            ))
+        };
+        let speed = |config: Option<Config>| {
+            let pad = PadId {
+                name: "A".into(),
+                ..PadId::default()
+            };
+            config.map(|config| config.for_trackpad(&pad).pointer.speed)
+        };
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        fx.active = Some(1000);
+        fx.poll();
+        fx.user(1000, Ok(None));
+        assert_eq!(speed(fx.system(section(30))), Some(30));
+        assert_eq!(speed(fx.user(1000, section(60))), Some(60));
+        assert_eq!(speed(fx.user(1000, section(0))), None);
+        assert_eq!(speed(fx.system(section(40))), Some(60), "still the user's");
+        assert_eq!(speed(fx.user(1000, Ok(None))), Some(40));
     }
 
     #[test]

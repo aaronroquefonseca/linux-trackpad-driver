@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 
 use crate::apple_parse::TouchSource;
-use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig};
+use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, PadId};
 use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
@@ -236,7 +236,7 @@ pub fn report(cfg: Option<&Config>, input_root: &str) -> Report {
             }
             let click = pad.has_pressure && (pad.host_haptics || cfg.touchpad.press_pressure > 0);
             let force = click && cfg.touchpad.force_pressure > 0;
-            for setting in inactive_settings(cfg, pad, click, force) {
+            for setting in inactive_settings(&cfg.for_trackpad(&pad.pad_id()), pad, click, force) {
                 report
                     .text
                     .push_str(&format!("[..] inactive on this touchpad: {setting}\n"));
@@ -292,6 +292,7 @@ type PadManager =
 
 /// A touchpad that is grabbed and served.
 struct LivePad {
+    id: PadId,
     manager: PadManager,
     worker: JoinHandle<()>,
     /// The grabbed open file, to release it without the pump's help.
@@ -382,7 +383,8 @@ impl TouchpadSession {
         if let Some(live) = &self.live {
             match (&self.cfg, &cfg) {
                 (Some(old), Some(new)) if old.touchpad == new.touchpad => {
-                    if !live.reconfigure(new) {
+                    let new = new.for_trackpad(&live.id);
+                    if new != old.for_trackpad(&live.id) && !live.reconfigure(&new) {
                         return false;
                     }
                 }
@@ -426,7 +428,7 @@ impl TouchpadSession {
         let pads = evdev_generic::scan(&evdev_generic::input_sysfs_dir());
         let (wait, problem) = match select(&cfg.touchpad.device, &pads) {
             Err(e) => (SCAN_INTERVAL, format!("{e:#}")),
-            Ok(pad) => match attach(cfg, pad, &self.display) {
+            Ok(pad) => match attach(&cfg.for_trackpad(&pad.pad_id()), pad, &self.display) {
                 Ok(Some(live)) => {
                     self.live = Some(live);
                     (SCAN_INTERVAL, String::new())
@@ -586,6 +588,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         Arc::clone(&stop),
     );
     let live = LivePad {
+        id: pad.pad_id(),
         manager: PumpManager::new(proxy, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,

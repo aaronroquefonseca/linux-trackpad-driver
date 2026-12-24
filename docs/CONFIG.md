@@ -2,7 +2,7 @@
 
 Source truth: `src/config.rs` (`Config`, `DeviceConfig`, `PointerConfig`,
 `ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `GestureConfig`, `SpoofConfig`,
-`TouchpadConfig`,
+`TouchpadConfig`, `TrackpadSection`,
 `Config::validate`, `parse_click_action`), `src/clicks.rs` (thresholds, force
 level), `src/init.rs` (`resolve_polling`), `src/reload.rs` (user file, live
 changes), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
@@ -55,8 +55,8 @@ click_3 = "super+left"
 - **Per key:** a key you set wins, everything else comes from the system file.
   An action such as `{ action = "...", stagger_ms = 50 }` is one key and is
   replaced as a whole; `[spoof.*]` rows are separate keys (`0` undoes a system
-  row). A key can be changed but not removed, so to undo a system
-  `force_haptic`, set the number you want.
+  row). A key can be changed but not removed; to undo a system `force_haptic`,
+  set it to `"click"`.
 - **`[device]` is ignored** (with a warning): the polling rate configures the
   hardware for everyone, and the hotplug and resume helpers only read the
   system file.
@@ -64,6 +64,50 @@ click_3 = "super+left"
   read the target. It must be a regular file of at most 64 KiB.
 
 `ltd doctor`, run as yourself, checks your file and says whether it is in use.
+
+## Settings for one trackpad (`[[trackpad]]`)
+
+With several trackpads, a `[[trackpad]]` section changes settings for one of
+them. Whatever it does not set comes from the shared settings:
+
+```toml
+schema_version = 1
+[pointer]
+speed = 120
+
+[[trackpad]]
+id = ["CC2EXAMPLE123", "aa:bb:cc:00:11:22"]
+[trackpad.pointer]
+speed = 80
+[trackpad.click]
+click_3 = "super+left"
+
+[[trackpad]]
+id = "Example Touchpad"
+pointer.speed = 150
+```
+
+- **`id`** is one string or a list of them, as `ltd doctor` prints them for each
+  connected trackpad: its hardware id (USB serial number or Bluetooth address)
+  or its name. Upper and lower case do not matter. The same Magic Trackpad has a
+  different hardware id on USB and on Bluetooth, so list both. Built-in
+  touchpads only have a name. A name applies to every trackpad that has it.
+- **Allowed inside:** `pointer`, `click`, `haptics`, `force`, `slide`, `gesture`
+  and `spoof`. The other keys are for the whole driver, and an unknown key or a
+  wrong value rejects the file, as anywhere else.
+- **Which section wins:** in one file, a match by hardware id beats a match by
+  name; otherwise the later section wins. Both apply, key by key.
+- **System and user file:** the user file wins, even with a shared setting over
+  a system section. From weakest to strongest: system shared, system section,
+  user shared, user section.
+- A section for a trackpad that is not connected is fine. It applies when the
+  trackpad appears. Saving a change touches only the trackpads it affects.
+- A section does not opt a laptop's touchpad in;
+  [`[touchpad]`](#other-touchpads-touchpad) does.
+
+Serial numbers and Bluetooth addresses identify your hardware, and a trackpad's
+name may contain yours. Remove them before you post your file or the output of
+`ltd doctor`.
 
 ## Live changes
 
@@ -123,7 +167,7 @@ needs a restart.**
 | `haptics` | table | — | — | `enhanced_clicks` | Haptic output tuning. |
 | `haptics.haptic` | integer | `0..=255` | `2` | `enhanced_clicks` | Haptic output strength. `0` = silent. Actuator pressure byte = `sensitivity`, intensity = `haptic`. |
 | `haptics.quiet_click` | bool | `true\|false` | `true` | `enhanced_clicks` | Soft haptic waveform for the standard level. |
-| `haptics.force_haptic` | integer, optional | `0..=255`, or omit | omitted (= `haptic`) | `enhanced_clicks` | Force-level haptic override. Omitted = inherit `haptic` (`effective_force_haptic`). |
+| `haptics.force_haptic` | integer or `"click"` | `0..=255` or `"click"` | `"click"` | `enhanced_clicks` | Force-level haptic override. `"click"` = same as `haptic` (`effective_force_haptic`). |
 | `haptics.force_quiet_click` | bool | `true\|false` | `false` | `enhanced_clicks` | Soft waveform for the force level. |
 | `haptics.single_release_haptic` | bool | `true\|false` | `true` | `enhanced_clicks` | Emit a single release pulse on full liftoff after a force press (native macOS feel). `false` emits two: one when easing off the force level, one on liftoff. |
 | `force` | table | — | — | `enhanced_clicks` | Second pressure level. |
@@ -158,6 +202,8 @@ needs a restart.**
 | `touchpad.release_pressure` | integer | `1` to below `press_pressure` | `0` | `touchpad.press_pressure` | A click ends at or below this pressure. |
 | `touchpad.force_pressure` | integer | `0`, or above `press_pressure` | `0` | `touchpad.press_pressure` | Pressure of the force level. `0` = off. It ends as far below its threshold as a click does, but not below `press_pressure`. |
 | `touchpad.haptic_strength` | integer | `0..=100` | `90` | `touchpad.device` | Click feedback in percent, on L2s pads only. `0` = none. |
+| `trackpad` | list of tables | — | none | `enhanced_clicks` | Settings for single trackpads (see [Settings for one trackpad](#settings-for-one-trackpad-trackpad)). |
+| `trackpad.id` | string or list of strings | hardware id or name | required | — | The trackpads the section is about, as `ltd doctor` prints them. |
 
 For a silent five-finger window drag, use `slide_5 = "super+left"` under
 `[slide]`, `[spoof.slide]` with `5 = 1`, `[spoof] actions_follow_spoof = false`,

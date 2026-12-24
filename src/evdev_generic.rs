@@ -26,7 +26,7 @@ use anyhow::{ensure, Context, Result};
 
 use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFrame, TouchSource};
 use crate::clicks::{AxisRange, PadGeometry};
-use crate::config::TouchpadConfig;
+use crate::config::{PadId, TouchpadConfig};
 use crate::discovery::{self, BUS_USB, VID_APPLE_USB};
 use crate::haptic_pad::{FF_HAPTIC, PRESS_GRAMS, RELEASE_GRAMS};
 use crate::proxy::{
@@ -106,6 +106,14 @@ pub struct PadInfo {
 }
 
 impl PadInfo {
+    /// What the user's `[[trackpad]]` sections can call this touchpad.
+    pub fn pad_id(&self) -> PadId {
+        PadId {
+            hardware: None,
+            name: self.name.clone(),
+        }
+    }
+
     pub fn counts_five(&self) -> bool {
         self.keys.has(BTN_TOOL_QUINTTAP)
     }

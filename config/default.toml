@@ -44,7 +44,8 @@ click_5 = "none"
 # Strength 0..255 (0 = silent), default 2.
 haptic = 2
 quiet_click = true
-# force_haptic omitted = inherit haptic.
+# Strength of the force level 0..255, or "click" (default) = same as haptic.
+force_haptic = "click"
 force_quiet_click = false
 # One release pulse on full liftoff after a force press; false = two pulses
 # (force step-down, then liftoff).
@@ -111,3 +112,10 @@ force_pressure = 0
 # Click feedback in percent, on pads whose haptics the driver controls (L2s).
 # Those also click at a default force when press_pressure = 0.
 haptic_strength = 90
+
+# Settings for one trackpad, on top of the ones above. `ltd doctor` prints the
+# ids and names; docs/CONFIG.md explains which section wins.
+# [[trackpad]]
+# id = ["USB serial", "Bluetooth address"]
+# pointer.speed = 80
+# click.click_3 = "super+left"
