@@ -20,16 +20,20 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use toml::Table;
 
 use crate::apple_parse::TouchSource;
+use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, PadId};
-use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT};
+use crate::control::state::{Live, Native, Trackpad};
+use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT, STATE_PATIENCE};
 use crate::display::DisplayRate;
 use crate::evdev_generic::{self, EvdevPad, PadInfo, PadIo};
 use crate::haptic_pad::{HostHaptics, PadHaptic};
 use crate::init::{DeviceReadyEvent, ReadyKind, Transport};
 use crate::proxy::{
     ClickProxy, DualSink, GrabDevice, HapticSender, ProxySettings, RealUinput, UinputSink,
+    ABS_MT_PRESSURE,
 };
 use crate::pump::{spawn_pump, PumpSource};
 
@@ -293,6 +297,8 @@ type PadManager =
 /// A touchpad that is grabbed and served.
 struct LivePad {
     id: PadId,
+    /// Its node, which no other pad has.
+    event: String,
     manager: PadManager,
     worker: JoinHandle<()>,
     /// The grabbed open file, to release it without the pump's help.
@@ -300,6 +306,8 @@ struct LivePad {
     haptics: Option<HostHaptics>,
     /// Force clicks work on this pad.
     force: bool,
+    geometry: PadGeometry,
+    pressure: Option<AxisRange>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -393,6 +401,8 @@ impl TouchpadSession {
             }
         }
         self.cfg = cfg;
+        // It may name a pad only the previous user's settings know.
+        self.last_problem.clear();
         if self.live.is_none() {
             self.next_scan = now;
         }
@@ -448,6 +458,58 @@ impl TouchpadSession {
             self.last_problem = problem;
         }
         Ok(())
+    }
+
+    /// Every built-in touchpad for the control socket. `wanted` are the
+    /// latest settings. `None` = busy, ask again.
+    pub fn state(
+        &self,
+        wanted: &Config,
+        files: &[(&str, Table)],
+        input_root: &str,
+    ) -> Option<Vec<Trackpad>> {
+        let pads = evdev_generic::scan(input_root);
+        let chosen = &wanted.touchpad.device;
+        let selected = (!chosen.is_empty()).then(|| select(chosen, &pads));
+        let describe = |pad: &PadInfo| {
+            let id = pad.pad_id();
+            if let Some(live) = self.live.as_ref().filter(|live| live.event == pad.event) {
+                let (report_hz, auto_hz) =
+                    lock_bounded(live.manager.proxy(), STATE_PATIENCE)?.rates_hz();
+                let served = self.cfg.as_ref().map(|cfg| cfg.for_trackpad(&id));
+                let own = wanted.for_trackpad(&id);
+                let now = Live {
+                    native: None,
+                    output_hz: served
+                        .as_ref()
+                        .and_then(|served| served.pointer.output_rate_hz)
+                        .or(auto_hz),
+                    waiting: served.as_ref() != Some(&own),
+                    report_hz,
+                };
+                let geometry = Some(live.geometry);
+                return Some(Trackpad::touchpad(pad, geometry, live.pressure, now, files));
+            }
+            let native = match &selected {
+                _ if pad.unsupported.is_some() => {
+                    Native::because("unsupported", pad.unsupported.as_deref().unwrap_or(""))
+                }
+                Some(Ok(found)) if *found == pad => {
+                    if wanted.enhanced_clicks {
+                        Native::because("starting", &self.last_problem)
+                    } else {
+                        Native::new("off")
+                    }
+                }
+                _ => Native::new("not_selected"),
+            };
+            let now = Live {
+                native: Some(native),
+                ..Live::default()
+            };
+            Some(Trackpad::touchpad(pad, None, None, now, files))
+        };
+        pads.iter().map(describe).collect()
     }
 
     /// Give the pad back and remove its virtual devices. Safe to repeat.
@@ -549,6 +611,13 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     let (mut source, mirror) = EvdevPad::new(file.try_clone()?, pad, &cfg.touchpad)?;
     source.set_click_actions(click_actions(cfg));
     let (click, force) = (source.pressure_active(), source.force_active());
+    let geometry = source.geometry();
+    let pressure = pad.has_pressure.then(|| file.axis(ABS_MT_PRESSURE));
+    let pressure = pressure.transpose()?.map(|axis| AxisRange {
+        min: axis.minimum,
+        max: axis.maximum,
+        resolution: axis.resolution,
+    });
     if !click {
         // The physical click stays, and so does its own feedback.
         haptics = None;
@@ -577,7 +646,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
         sender,
         PumpSource::Idle,
     )
-    .with_native_pad(source.geometry(), pad.kernel_lifts_late);
+    .with_native_pad(geometry, pad.kernel_lifts_late);
     proxy.set_display(Arc::clone(display));
     let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));
@@ -589,11 +658,14 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     );
     let live = LivePad {
         id: pad.pad_id(),
+        event: pad.event.clone(),
         manager: PumpManager::new(proxy, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,
         haptics,
         force,
+        geometry,
+        pressure,
     };
     let event = DeviceReadyEvent {
         devnode: node,

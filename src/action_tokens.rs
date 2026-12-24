@@ -257,6 +257,34 @@ pub fn all_known_tokens() -> Vec<String> {
     out
 }
 
+/// Every accepted token with the kind of key it is.
+pub fn grouped_tokens() -> Vec<(String, &'static str)> {
+    // The first token of each part of the table.
+    const PARTS: &[(&str, &str)] = &[
+        ("left", "mouse"),
+        ("ctrl", "modifier"),
+        ("esc", "navigation"),
+        ("volup", "media"),
+        ("browserback", "browser"),
+        ("calc", "system"),
+    ];
+    let mut group = "";
+    let tokens = all_known_tokens().into_iter().enumerate();
+    let grouped = tokens.map(|(index, token)| {
+        if index >= KEY_TOKEN_CODES.len() {
+            group = match token.as_bytes() {
+                [b'a'..=b'z'] => "letter",
+                [_] => "digit",
+                _ => "function",
+            };
+        } else if let Some((_, next)) = PARTS.iter().find(|(first, _)| *first == token) {
+            group = next;
+        }
+        (token, group)
+    });
+    grouped.collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

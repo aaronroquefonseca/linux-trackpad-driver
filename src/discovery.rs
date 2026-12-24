@@ -33,7 +33,9 @@ use crate::init::Transport;
 pub const VID_APPLE_USB: u16 = 0x05ac;
 pub const VID_APPLE_BT: u16 = 0x004c;
 /// Supported product IDs: Lightning MT2 (`0265`), USB-C MT2 (`0324`).
-pub const SUPPORTED_PIDS: &[u16] = &[0x0265, 0x0324];
+pub const SUPPORTED_PIDS: &[u16] = &[0x0265, PID_USB_C];
+/// The Magic Trackpad with a USB-C port; the other one has Lightning.
+pub const PID_USB_C: u16 = 0x0324;
 
 /// HID bus types from `HID_ID` field 0: USB (`0003`), Bluetooth (`0005`).
 pub const BUS_USB: u16 = 0x0003;

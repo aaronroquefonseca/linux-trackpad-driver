@@ -703,3 +703,36 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     assert!(!missing.selected && missing.failed);
     assert!(missing.text.contains("[FAIL]"));
 }
+
+#[test]
+fn state_says_why_a_touchpad_is_native() {
+    let dir = tempfile::tempdir().unwrap();
+    let class = sysfs(dir.path(), &[l1_device()]);
+    let native = |cfg: &Config| {
+        let session = TouchpadSession::new(cfg, Default::default());
+        let state = session.state(cfg, &[], &class).unwrap();
+        assert_eq!((state.len(), state[0].connection), (1, "built_in"));
+        assert!(state[0].size_mm.is_none() && state[0].pressure.is_some());
+        state[0].native.as_ref().unwrap().reason
+    };
+    let mut cfg = Config::default();
+    assert_eq!(native(&cfg), "not_selected");
+    cfg.touchpad.device = "auto".to_string();
+    assert_eq!(native(&cfg), "starting");
+    cfg.enhanced_clicks = false;
+    assert_eq!(native(&cfg), "off");
+
+    // The bus counts, except that a MacBook's own trackpad is on USB.
+    let mut external = l1_device();
+    external.id[0] = 0x03;
+    let dir = tempfile::tempdir().unwrap();
+    let class = sysfs(dir.path(), &[external, macbook_device()]);
+    let session = TouchpadSession::new(&cfg, Default::default());
+    let state = session.state(&cfg, &[], &class).unwrap();
+    let mut places: Vec<_> = state
+        .iter()
+        .map(|pad| (pad.connection, pad.model))
+        .collect();
+    places.sort_unstable();
+    assert_eq!(places, [("built_in", "macbook"), ("usb", "other")]);
+}

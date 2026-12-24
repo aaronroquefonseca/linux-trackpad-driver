@@ -1,0 +1,127 @@
+# Control socket
+
+`/run/linux-trackpad-driver/control.sock` lets a settings app see the connected
+trackpads, the settings that apply to each, and every setting's limits. It is
+read-only: an app changes settings by writing the
+[user file](CONFIG.md#user-file), which the driver applies at once. The driver
+never writes a file for an app.
+
+## Rules
+
+- A Unix stream socket. Each message is one JSON object on one line, UTF-8.
+- Only the user who is active on `seat0` gets answers, also with `-c` or
+  `$LTD_CONFIG`. Others get the error `refused` and are disconnected. A switch
+  to another user disconnects the previous one's apps.
+- At most 4 connections, and 256 KiB for a request. A client that sends more, or
+  takes none of its answers for 5 seconds, is disconnected.
+- Ignore fields you do not know. New fields, methods and values may appear
+  without a new `protocol` number; it rises only when something existing changes
+  its meaning.
+- The socket is gone while the service is stopped, and new after a restart. A
+  daemon started with `$LTD_SOCKET` uses that path plus `.control` instead.
+
+A request has a `method`, an `id` of your choice that comes back in the answer,
+and `params` if the method takes any:
+
+```json
+{"id": 1, "method": "check", "params": {"text": "schema_version = 1\n"}}
+{"id": 1, "result": {"problems": []}}
+{"id": 2, "error": {"code": "unknown_method", "message": "no such method"}}
+```
+
+Error codes: `bad_request`, `unknown_method`, `refused`. When the request could
+not be read, `id` is `null`. `message` is for developers.
+
+## `hello`
+
+`{"protocol": 1, "driver": "0.1.5"}`
+
+## `schema`
+
+`settings`: every setting except `schema_version`, each with
+
+| field | meaning |
+| --- | --- |
+| `key` | Dotted key, for example `click.sensitivity`. Inside a `[[trackpad]]` section it is the same key. |
+| `type` | `switch` (true or false), `number`, `choice`, `text` or `action`. |
+| `min`, `max` | `number`: limits of the whole number. |
+| `also` | `number`: values allowed besides that range, such as `"auto"` or `0`. |
+| `choices` | `choice`: the allowed words. |
+| `default` | Value when no file sets it. |
+| `unit` | `Hz`, `%`, `ms`, `mm` or `null`. |
+| `scope` | `trackpad`: also in a `[[trackpad]]` section. `driver`: only for all trackpads. `system`: only in the system file; ignored in a user file, which `check` does not call a problem. |
+
+An `action` is a string of key names joined by `+`, `none`, `empty`, or an object
+`{"action": "...", "stagger_ms": 0..500}`; see
+[Action values](CONFIG.md#action-values-click_-force_-slide_-gesture).
+
+`keys`: the key names, each with `name`, `group` (`mouse`, `modifier`,
+`navigation`, `media`, `browser`, `system`, `letter`, `digit`, `function`) and
+`same_as`, the preferred name for the same key.
+
+## `check`
+
+`params.text` is the whole text of a user file. `problems` lists what is wrong
+with it on top of the current system file; when it is empty, the driver would
+apply the file. Nothing is saved.
+
+| field | meaning |
+| --- | --- |
+| `key` | The setting, or `null` for a problem of the whole file. |
+| `trackpad` | Number of the `[[trackpad]]` section, from 1, or `null`. |
+| `line` | Line of a syntax error, from 1, or `null`. |
+| `message` | What is wrong, in English. |
+
+A syntax error hides the others. Values that depend on each other, ids, and
+types of whole tables are checked once the single values are right.
+
+## `subscribe`
+
+After the empty result, the driver sends the whole state, and again after every
+change, at most four times a second:
+
+```json
+{"event": "state", "data": {"files": {}, "trackpads": []}}
+```
+
+`files.system` and `files.user` tell what became of a save. `user` is `null` when
+user files are not used (`-c` or `$LTD_CONFIG`).
+
+| field | meaning |
+| --- | --- |
+| `path` | The file, for display. |
+| `status` | `applied`, `absent`, `loading`, or `rejected`: the last good version stays in use. `user` stays `loading` until the system file has been valid once. |
+| `hash` | 64-bit FNV-1a of the bytes last read, as 16 hex digits, or `null`. |
+| `problems` | As in `check`. |
+
+A save has arrived when `hash` is that of the text you wrote. It is in use on a
+trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
+
+`trackpads` lists the connected ones, Apple trackpads first:
+
+| field | meaning |
+| --- | --- |
+| `node` | Kernel node. Unique now, but another trackpad can get it later. |
+| `name` | Device name. |
+| `ids` | What `id` in a `[[trackpad]]` section can be, best first. |
+| `connection` | `usb`, `bluetooth` or `built_in`: the bus, so a built-in touchpad on USB is `usb`, except in a MacBook. |
+| `model` | `magic_trackpad_usb_c`, `magic_trackpad_lightning`, `macbook` or `other`. |
+| `native` | `null` when this driver serves it. Otherwise why the desktop uses it directly, as `reason` and perhaps `detail`: `off` (`enhanced_clicks`), `starting` (not taken over yet; `detail` says what is in the way, if known), `not_selected` (`[touchpad] device`) or `unsupported`. |
+| `waiting` | The saved settings are not in use yet, because it is being touched. |
+| `size_mm` | Width and height, or `null` for a touchpad that is not served. |
+| `max_fingers` | How many fingers it can count, up to 5. |
+| `pressure` | `null` without pressure. `min` and `max` in the pad's own units, `units_per_gram` if they mean something outside it, `default_press` and `default_release` when `[touchpad] press_pressure = 0` still clicks by pressure. Each is `null` when unknown. |
+| `haptics` | Whether the driver plays the click feedback. |
+| `report_hz` | Measured rate of its reports, or `null` until it was moved. |
+| `output_hz` | Rate of smoothed positions, `0` = as reported, `null` until known. |
+| `settings` | For every key: `value`, `from` (`default`, `system` or `user`, or for a `[[trackpad]]` section `system_trackpad` or `user_trackpad`), and `used`, whether the key can do anything on this trackpad. |
+
+Values are written as in the file. The same Magic Trackpad on USB and on
+Bluetooth is two entries with different ids.
+
+## Example
+
+```sh
+printf '{"id":1,"method":"hello"}\n' |
+  socat -t1 - UNIX-CONNECT:/run/linux-trackpad-driver/control.sock
+```

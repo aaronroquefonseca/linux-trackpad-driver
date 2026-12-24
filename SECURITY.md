@@ -95,7 +95,7 @@ pinned by `tests/packaging.rs`:
   `RestrictNamespaces=yes` (no namespace creation; the hotplug monitor only
   binds netlink).
 - Sockets: `RestrictAddressFamilies=AF_UNIX AF_NETLINK` on the daemon (the
-  only families used in `src`: `AF_UNIX` lock socket, `AF_NETLINK` hotplug
+  only families used in `src`: `AF_UNIX` lock and control sockets, `AF_NETLINK` hotplug
   monitor — no `AF_INET`/`AF_PACKET` anywhere); `AF_UNIX` only on the
   reconnect/resume one-shots, which never open the netlink monitor.
 - `[touchpad]` needs no sandbox or udev change: it uses the same evdev, uinput
@@ -166,6 +166,15 @@ What is in place today:
   opening the card briefly makes the daemon its DRM master; it gives that up
   at once, but a compositor starting in that instant could see `EBUSY`.
 - No network listener or remote API. A local Unix socket is used for single-instance locking and daemon liveness detection.
+- A second one, `control.sock`, describes the trackpads and settings to an app of
+  the user who is active on `seat0` ([docs/CONTROL.md](docs/CONTROL.md),
+  `src/control.rs`). It is read-only: no request can change a setting, name a
+  file, press a key or read touches. Every local user can connect, because the
+  daemon checks the peer's user id (`SO_PEERCRED`) itself and answers nobody
+  else. Requests, connections and unsent output are limited, and its thread
+  shares only a snapshot with the rest of the daemon. The active user learns the
+  serial numbers and Bluetooth addresses of the connected trackpads and the
+  system file's settings and errors.
 - No secret storage.
 - HID report lengths are validated before parsing (`src/apple_parse.rs`).
 - The USB proxy never swallows input it cannot re-emit: grab failure,
