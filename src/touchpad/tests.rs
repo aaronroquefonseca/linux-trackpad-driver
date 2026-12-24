@@ -595,11 +595,23 @@ fn selection_never_guesses() {
 #[test]
 fn off_by_default_and_without_enhanced_clicks() {
     let mut cfg = Config::default();
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_none()
+    );
     cfg.touchpad.device = "auto".to_string();
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_some());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_some()
+    );
     cfg.enhanced_clicks = false;
-    assert!(TouchpadSession::new(&cfg, Default::default()).cfg.is_none());
+    assert!(
+        TouchpadSession::new(&cfg, Default::default(), Default::default())
+            .cfg
+            .is_none()
+    );
 }
 
 #[test]
@@ -615,7 +627,7 @@ fn new_settings_wait_for_the_pads_button_and_reach_the_session() {
     assert!(rig.proxy.lock().unwrap().reconfigure(&faster));
 
     let now = Instant::now();
-    let mut session = TouchpadSession::new(&faster, Default::default());
+    let mut session = TouchpadSession::new(&faster, Default::default(), Default::default());
     let mut wanted = faster.clone();
     wanted.touchpad.device = "auto".into();
     assert!(session.apply_config(&wanted, now + SCAN_INTERVAL));
@@ -709,7 +721,7 @@ fn state_says_why_a_touchpad_is_native() {
     let dir = tempfile::tempdir().unwrap();
     let class = sysfs(dir.path(), &[l1_device()]);
     let native = |cfg: &Config| {
-        let session = TouchpadSession::new(cfg, Default::default());
+        let session = TouchpadSession::new(cfg, Default::default(), Default::default());
         let state = session.state(cfg, &[], &class).unwrap();
         assert_eq!((state.len(), state[0].connection), (1, "built_in"));
         assert!(state[0].size_mm.is_none() && state[0].pressure.is_some());
@@ -727,7 +739,7 @@ fn state_says_why_a_touchpad_is_native() {
     external.id[0] = 0x03;
     let dir = tempfile::tempdir().unwrap();
     let class = sysfs(dir.path(), &[external, macbook_device()]);
-    let session = TouchpadSession::new(&cfg, Default::default());
+    let session = TouchpadSession::new(&cfg, Default::default(), Default::default());
     let state = session.state(&cfg, &[], &class).unwrap();
     let mut places: Vec<_> = state
         .iter()

@@ -90,7 +90,7 @@ pinned by `tests/packaging.rs`:
   `/dev/uinput` (upstream systemd#25075, fixed in v252). Time access stays
   read-only without it; re-add only with a systemd version floor plus
   hardware validation.
-- Privilege: `NoNewPrivileges=yes` (the daemon spawns no child processes),
+- Privilege: `NoNewPrivileges=yes` (the only child process is `loginctl`, see below),
   `RestrictSUIDSGID=yes`, `RestrictRealtime=yes`, `LockPersonality=yes`,
   `RestrictNamespaces=yes` (no namespace creation; the hotplug monitor only
   binds netlink).
@@ -168,8 +168,13 @@ What is in place today:
 - No network listener or remote API. A local Unix socket is used for single-instance locking and daemon liveness detection.
 - A second one, `control.sock`, describes the trackpads and settings to an app of
   the user who is active on `seat0` ([docs/CONTROL.md](docs/CONTROL.md),
-  `src/control.rs`). It is read-only: no request can change a setting, name a
-  file, press a key or read touches. Every local user can connect, because the
+  `src/control.rs`). No request can write or name a file, press a key or run a
+  command. Settings can be tried for up to a minute, which allows no more than the
+  same app could do by writing the user file. Touches can be watched, and with
+  them, for example, taps on an on-screen keyboard: any process of the active user
+  can do that, sandboxed ones without access to `/run` cannot. They are read only
+  while an app asks for them and logind says the screen is unlocked, which the
+  daemon checks each second with `loginctl`. Every local user can connect, because the
   daemon checks the peer's user id (`SO_PEERCRED`) itself and answers nobody
   else. Requests, connections and unsent output are limited, and its thread
   shares only a snapshot with the rest of the daemon. The active user learns the

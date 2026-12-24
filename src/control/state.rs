@@ -8,6 +8,7 @@ use toml::Table;
 use crate::apple_parse::PRESSURE_VALID_MAX;
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::PadId;
+use crate::control::live::node_name;
 use crate::discovery::{DiscoveredDevice, BUS_BLUETOOTH, BUS_USB, PID_USB_C};
 use crate::evdev_generic::PadInfo;
 use crate::haptic_pad::{PRESS_GRAMS, RELEASE_GRAMS};
@@ -169,7 +170,7 @@ impl Trackpad {
     ) -> Self {
         let ids = id.hardware.iter().chain([&id.name]);
         Self {
-            node: node.trim_start_matches("/dev/").to_string(),
+            node: node_name(node),
             name: id.name.clone(),
             ids: ids.filter(|id| !id.is_empty()).cloned().collect(),
             connection: "",

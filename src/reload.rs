@@ -21,6 +21,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -33,7 +34,9 @@ use crate::schema::{self, Problem};
 /// Per-user file, relative to the home directory in the account database.
 const USER_CONFIG: &str = ".config/linux-trackpad-driver/config.toml";
 /// logind's seat state, the file libsystemd's `sd_seat_get_active` reads.
-const SEAT_FILE: &str = "/run/systemd/seats/seat0";
+pub const SEAT_FILE: &str = "/run/systemd/seats/seat0";
+/// Between two trials.
+const TRIAL_INTERVAL: Duration = Duration::from_millis(200);
 const READ_INTERVAL: Duration = Duration::from_secs(1);
 /// Between the two reads of a changed file that must agree.
 const SETTLE: Duration = Duration::from_millis(20);
@@ -409,6 +412,9 @@ pub struct Reloader {
     current: Config,
     /// The user's table fits the system file and is part of `current`.
     user_applies: bool,
+    /// Settings an app tries in place of that table, and for which user.
+    trial: Option<(u32, Arc<Table>)>,
+    last_trial: Instant,
     /// Something changed that `current` does not reflect yet.
     changed: bool,
     wake: (SyncSender<()>, Receiver<()>),
@@ -425,6 +431,8 @@ impl Reloader {
             seat: Some(watch(wake.0.clone(), || Ok(PathBuf::from(SEAT_FILE)))),
             active: None,
             user_applies: false,
+            trial: None,
+            last_trial: Instant::now(),
             changed: false,
             system: Layer::new(
                 selected.path,
@@ -456,6 +464,7 @@ impl Reloader {
             None => "built-in defaults",
         };
         match &self.user {
+            Some(_) if self.trial().is_some() => format!("{system} + settings an app tries"),
             Some((_, user)) if self.user_applies => format!("{system} + {}", user.label),
             _ => system.to_string(),
         }
@@ -475,16 +484,38 @@ impl Reloader {
         self.system.table.as_ref()
     }
 
+    /// Use `trial` in place of the user file's settings until told otherwise.
+    /// A new one may have to wait for the next call, so that an app cannot keep
+    /// the daemon busy with them.
+    pub fn set_trial(&mut self, trial: Option<(u32, Arc<Table>)>) {
+        let is_same = match (&self.trial, &trial) {
+            (Some((_, old)), Some((_, new))) => Arc::ptr_eq(old, new),
+            (old, new) => old.is_none() && new.is_none(),
+        };
+        if is_same || (trial.is_some() && self.last_trial.elapsed() < TRIAL_INTERVAL) {
+            return;
+        }
+        self.trial = trial;
+        self.last_trial = Instant::now();
+        self.changed = true;
+    }
+
+    /// The trial's settings, if it is the active user's.
+    pub fn trial(&self) -> Option<&Table> {
+        let trial = self.trial.as_ref();
+        let own = trial.filter(|(uid, _)| Some(*uid) == self.active)?;
+        Some(&own.1)
+    }
+
     /// The files behind the settings, by name, lowest priority first.
     pub fn files(&self) -> Vec<(&'static str, Table)> {
         let system = self.system.table.clone().map(|table| ("system", table));
         let user = self.user.as_ref().filter(|_| self.user_applies);
-        let user = user
-            .and_then(|(_, user)| user.table.clone())
-            .map(|mut table| {
-                table.remove("device");
-                ("user", table)
-            });
+        let user = user.and_then(|(_, user)| user.table.as_ref());
+        let user = self.trial().or(user).cloned().map(|mut table| {
+            table.remove("device");
+            ("user", table)
+        });
         system.into_iter().chain(user).collect()
     }
 
@@ -553,7 +584,10 @@ impl Reloader {
             self.user_applies = false;
             merge_layers(system, None)
         });
-        let merged = merged.ok().filter(|merged| *merged != self.current)?;
+        // Checked before, but the system file may have changed since.
+        let trial = self.trial().map(|trial| merge_layers(system, Some(trial)));
+        let merged = trial.and_then(Result::ok).or(merged.ok());
+        let merged = merged.filter(|merged| *merged != self.current)?;
         self.current = merged.clone();
         Some(merged)
     }
@@ -574,6 +608,43 @@ mod tests {
 
     fn ok(body: &str) -> FileRead {
         Ok(Some(toml(body)))
+    }
+
+    #[test]
+    fn a_trial_replaces_the_user_file_for_its_user_only() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        fx.active = Some(1);
+        fx.reloader.active = fx.active;
+        fx.system(ok("click.margin = 7\n\
+             touchpad.press_pressure = 50\ntouchpad.release_pressure = 40"));
+        let saved = fx.user(1, ok("pointer.speed = 60")).unwrap();
+        let trial = |fx: &mut Fixture, uid: u32, body: &str| {
+            fx.reloader.last_trial -= TRIAL_INTERVAL;
+            let table: Table = ::toml::from_str(&toml(body)).unwrap();
+            fx.reloader.set_trial(Some((uid, Arc::new(table))));
+            fx.poll()
+        };
+        let tried = trial(&mut fx, 1, "pointer.speed = 70").unwrap();
+        assert_eq!((tried.pointer.speed, tried.click.margin), (70, 7));
+        assert_eq!(fx.reloader.files()[1].1["pointer"]["speed"], 70.into());
+        // Too soon for another one.
+        let table: Table = ::toml::from_str(&toml("pointer.speed = 80")).unwrap();
+        fx.reloader.set_trial(Some((1, Arc::new(table))));
+        assert_eq!(fx.poll(), None);
+        // A file saved meanwhile counts afterwards.
+        assert_eq!(fx.user(1, ok("pointer.speed = 90")), None);
+        fx.reloader.set_trial(None);
+        assert_eq!(fx.poll().unwrap().pointer.speed, 90);
+        fx.user(1, ok("pointer.speed = 60"));
+        assert_eq!(fx.reloader.current, saved);
+        assert_eq!(trial(&mut fx, 2, "pointer.speed = 70"), None);
+        // One that no longer fits a new system file is not used.
+        trial(&mut fx, 1, "touchpad.release_pressure = 45").unwrap();
+        fx.system(ok(
+            "touchpad.press_pressure = 30\ntouchpad.release_pressure = 20",
+        ));
+        fx.poll();
+        assert_eq!(fx.reloader.current.pointer.speed, 60);
     }
 
     /// Reloader fed by the test instead of reader threads.
@@ -601,6 +672,8 @@ mod tests {
                     active: None,
                     current: Config::default(),
                     user_applies: false,
+                    trial: None,
+                    last_trial: Instant::now(),
                     changed: false,
                     wake: sync_channel(1),
                 },

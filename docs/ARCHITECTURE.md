@@ -278,6 +278,12 @@ user file ────reader thread──┘        ▲
   is valid; tests compare both on every limit, and defaults come from
   `config/default.toml`.
 - `src/control/state.rs` is what an app is told about a trackpad.
+- `src/control/live.rs`: while an app watches, the input threads put touches into
+  a bounded channel without ever waiting, and the socket thread sends what
+  changed. Nothing is sampled otherwise, or with the screen locked.
+- Tried settings are a table that `Reloader` uses in place of the user file's.
+  The daemon loop ends them by the clock, so neither an app nor the socket thread
+  can keep them.
 
 ## Daemon CLI
 

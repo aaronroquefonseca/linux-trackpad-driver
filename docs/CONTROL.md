@@ -1,10 +1,10 @@
 # Control socket
 
 `/run/linux-trackpad-driver/control.sock` lets a settings app see the connected
-trackpads, the settings that apply to each, and every setting's limits. It is
-read-only: an app changes settings by writing the
-[user file](CONFIG.md#user-file), which the driver applies at once. The driver
-never writes a file for an app.
+trackpads and their touches, the settings that apply to each, and every
+setting's limits, and try settings for up to a minute. To change settings for
+good, an app writes the [user file](CONFIG.md#user-file), which the driver
+applies at once. The driver never writes a file or presses a key for an app.
 
 ## Rules
 
@@ -28,6 +28,8 @@ and `params` if the method takes any:
 {"id": 1, "result": {"problems": []}}
 {"id": 2, "error": {"code": "unknown_method", "message": "no such method"}}
 ```
+
+Events have an `event` instead of an `id` and can come before an answer.
 
 Error codes: `bad_request`, `unknown_method`, `refused`. When the request could
 not be read, `id` is `null`. `message` is for developers.
@@ -81,8 +83,11 @@ After the empty result, the driver sends the whole state, and again after every
 change, at most four times a second:
 
 ```json
-{"event": "state", "data": {"files": {}, "trackpads": []}}
+{"event": "state", "data": {"files": {}, "trackpads": [], "trying": false}}
 ```
+
+`trying` is `true` while settings from [`try`](#try) are used in place of the user
+file's.
 
 `files.system` and `files.user` tell what became of a save. `user` is `null` when
 user files are not used (`-c` or `$LTD_CONFIG`).
@@ -118,6 +123,62 @@ trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
 
 Values are written as in the file. The same Magic Trackpad on USB and on
 Bluetooth is two entries with different ids.
+
+## `try`
+
+Uses `params.text`, the whole text of a user file, in place of the user file for
+`params.seconds`, 1 to 60. The answer has `problems` as in `check`; if there are
+any, nothing changes. In `subscribe`, these settings have the `from` of the user
+file's, and `waiting` counts for them too.
+
+It ends when the time is up, with `"text": null`, when the connection that
+started it closes, and when the user changes. The driver keeps the time, so it
+ends even if the app hangs or no click works any more. The last `try` wins: the
+end of an older one's time or connection does not end it, but `"text": null` ends
+it from any connection. New settings apply at most five times a second, the last
+ones always.
+
+- To keep the settings, write them to the user file, wait until it is `applied`
+  with your `hash`, and then end the trial. Nothing changes in between.
+- To test actions without sending them, set every action that is not `none` to
+  `empty`, also in the user's `[[trackpad]]` sections. The click can still be
+  felt, and `watch` tells which setting it was. Clicking is not possible
+  meanwhile.
+- To see the pressure of a built-in touchpad this driver does not serve yet, try
+  `[touchpad] device = "auto"`.
+
+## `watch`
+
+Sends touches until `params.on` is `false`, for example:
+
+```json
+{"event": "live", "data": {"hidraw4": {
+  "touches": [{"id": 1, "x": 80.2, "y": 41.0, "pressure": 57}],
+  "pressed": "click",
+  "fired": [{"key": "click.click_1", "action": "left"}]
+}}}
+```
+
+`data` has every trackpad with news, by `node`. Only served ones report.
+
+| field | meaning |
+| --- | --- |
+| `touches` | All fingers on it. `x` and `y` in mm from its top left corner, `pressure` in the same units as in `subscribe`, or `null`. `id` stays the same until the finger lifts. |
+| `pressed` | `click`, `force` or `slide` while that level is held, or `null`. A built-in touchpad's own button counts as `click`, even if the desktop handles it and nothing is `fired`. |
+| `fired` | Actions that started since the last message: the setting and its value. |
+
+At most 60 messages a second. An app that reads slowly gets fewer positions, but
+every action. The last message of a touch has no `touches` and no `pressed`,
+also when the trackpad is unplugged. Nothing is sent while the screen is locked,
+as far as logind knows, from up to a second after locking.
+
+## `buzz`
+
+Plays the feedback `params.kind`, `click`, `force` or `release`, on the trackpad
+`params.node`, as the newest settings have it, tried ones and those still
+`waiting` included. A built-in touchpad plays the strength it has in use. At most
+one in 0.1 s, others are `refused`. Without an effect on a trackpad that is being
+pressed, is not served or has no `haptics`.
 
 ## Example
 

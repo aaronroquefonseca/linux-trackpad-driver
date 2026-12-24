@@ -123,8 +123,11 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::{FingerContact, TouchFrame, TouchSource};
-use crate::clicks::{self, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry};
+use crate::clicks::{
+    self, AxisRange, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry,
+};
 use crate::config::{ClickAction, Config, Gesture};
+use crate::control::live::{Buzz, Fired, Live, Sample, Touch};
 use crate::gestures::GestureTracker;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
 
@@ -337,6 +340,8 @@ pub struct ClickProxy<G, U, H, S> {
     /// output rate; `auto_rate` is the last one chosen (for logging).
     report_rate: ReportRate,
     display: std::sync::Arc<crate::display::DisplayRate>,
+    /// For a settings app.
+    live: Arc<Live>,
     auto_rate: Option<u32>,
     /// Last frame's spoofed count and touching real-id mask (`None` = real
     /// contacts emitted).
@@ -465,6 +470,7 @@ where
             motion: None,
             report_rate: ReportRate::default(),
             display: Default::default(),
+            live: Default::default(),
             auto_rate: None,
             spoof_key: None,
             contact_slots: [None; 16],
@@ -493,6 +499,10 @@ where
     /// Serve a non-Apple pad: use its coordinate space and pass on the
     /// buttons its source reports, also while fingers rest on it.
     /// `kernel_lifts_late`: see [`KERNEL_LIFT_DELAY`].
+    pub fn set_live(&mut self, live: Arc<Live>) {
+        self.live = live;
+    }
+
     pub fn with_native_pad(mut self, geometry: PadGeometry, kernel_lifts_late: bool) -> Self {
         self.native_pad = Some(geometry);
         self.kernel_lifts_late = kernel_lifts_late;
@@ -810,6 +820,12 @@ where
             self.uinput.destroy();
         }
         self.machine.reset();
+        let lifted = TouchFrame {
+            fingers: Vec::new(),
+            clicks: 0,
+            timestamp_ms: 0,
+        };
+        self.report_live(Some(&lifted), Vec::new());
         self.gestures = GestureTracker::default();
         self.held_first.clear();
         self.held_force.clear();
@@ -924,6 +940,9 @@ where
                 let was_first = self.machine.active().is_some();
                 let was_force = self.machine.force_active().is_some();
                 let released = self.machine.advance_releases_at(now);
+                if released {
+                    self.report_live(None, Vec::new());
+                }
                 let motion_emitted = self.emit_motion_tick(now)?;
                 if released || self.pending_force.is_some() || self.pending_buttons.is_some() {
                     // Releases must win ties with staged key-down deadlines.
@@ -1013,6 +1032,18 @@ where
                 return Ok((None, PumpActivity::Frame));
             }
         };
+        if self.live.is_watched() {
+            let edges = [&edges.slide, &edges.first, &edges.force];
+            let presses = edges.into_iter().flatten().filter(|press| !press.is_none());
+            let gesture = gesture.and_then(|gesture| {
+                let action = cfg.gesture_action(gesture).ok()?.raw;
+                let key = format!("gesture.{}", gesture.name());
+                Some(Fired { key, action })
+            });
+            let fired = presses.map(Fired::press);
+            let fired = fired.chain(gesture).collect();
+            self.report_live(Some(&frame), fired);
+        }
         // Before the touch frame, so a spoofed click count applies at once.
         if [self.machine.active(), self.machine.force_active()]
             .into_iter()
@@ -1170,6 +1201,84 @@ where
         self.emit_btn_left()?;
         self.uinput.sync()?;
         Ok((None, PumpActivity::Frame))
+    }
+
+    /// Tell a watching app. `None` = nothing new from the pad.
+    fn report_live(&self, frame: Option<&TouchFrame>, fired: Vec<Fired>) {
+        let Some(node) = self.attached_node.as_deref() else {
+            return;
+        };
+        if !self.live.is_watched() {
+            return;
+        }
+        let pad = self.geometry();
+        let mm = |value: i32, axis: AxisRange| {
+            let mm = f64::from(value - axis.min) / f64::from(axis.resolution);
+            (mm * 10.0).round() / 10.0
+        };
+        let touch = |finger: &FingerContact| Touch {
+            id: finger.id,
+            x: mm(finger.x, pad.x),
+            y: mm(finger.y, pad.y),
+            // Other pads' pressure reaches the click machine only in bands.
+            pressure: match self.native_pad {
+                None => Some(finger.pressure.into()),
+                Some(_) => self.source.native_axes(finger.id).and_then(|axes| {
+                    let pressure = axes.iter().find(|(axis, _)| *axis == ABS_MT_PRESSURE);
+                    pressure.map(|&(_, value)| value)
+                }),
+            },
+        };
+        let machine = &self.machine;
+        // Another pad's own button works without the click machine.
+        let buttons = frame.map_or(self.native_buttons, |frame| frame.clicks);
+        let own_click = (self.native_pad.is_some() && buttons != 0).then_some("click");
+        let levels = [
+            (machine.force_active(), "force"),
+            (machine.active(), "click"),
+            (machine.slide_active(), "slide"),
+        ];
+        self.live.report(Sample {
+            node: crate::control::live::node_name(node),
+            touches: frame.map(|frame| {
+                let touching = frame
+                    .fingers
+                    .iter()
+                    .filter(|finger| clicks::touch_present(finger));
+                touching.map(touch).collect()
+            }),
+            pressed: levels
+                .iter()
+                .find_map(|(press, name)| press.map(|_| *name))
+                .or(own_click),
+            fired,
+        });
+    }
+
+    /// Play a click feedback as `cfg` has it, unless it could be mistaken for
+    /// that of a press under way.
+    pub fn buzz(&self, cfg: &Config, kind: Buzz) {
+        let is_pressed = self.machine.active().is_some() || self.machine.force_active().is_some();
+        if !self.attached || self.passthrough || is_pressed {
+            return;
+        }
+        let pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
+        let (strength, quiet) = match kind {
+            Buzz::Click | Buzz::Release => (cfg.haptics.haptic, cfg.haptics.quiet_click),
+            Buzz::Force => (cfg.effective_force_haptic(), cfg.haptics.force_quiet_click),
+        };
+        if !clicks::should_emit_haptic(strength) {
+            return;
+        }
+        let sent = if kind == Buzz::Release {
+            self.haptic.release_feedback(pressure, quiet)
+        } else {
+            let strength = strength.min(255) as u8;
+            self.haptic.click_feedback(pressure, strength, quiet)
+        };
+        if let Err(e) = sent {
+            log::debug!("proxy: test feedback failed: {e:#}");
+        }
     }
 
     /// Start a recognized gesture's action. Mixed actions send modifiers first
@@ -2982,6 +3091,85 @@ mod tests {
         fn release_feedback(&self, down_pressure: u8, quiet: bool) -> Result<()> {
             self.0.release_feedback(down_pressure, quiet)
         }
+    }
+
+    #[test]
+    fn a_watching_app_sees_touches_presses_and_actions() {
+        use crate::control::live::Pads;
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FakeHaptic::new());
+        let corner = finger(1, 200, POSITION_MIN_X, POSITION_MIN_Y);
+        let frames = vec![
+            Ok(Some(frame(vec![corner], 0))),
+            Ok(Some(frame(vec![corner], 0))),
+            Ok(Some(frame(vec![], 0))),
+            Ok(None),
+            Ok(Some(frame(vec![corner], 0))),
+        ];
+        let mut px = drive_ready_proxy(&sinks, &haptic, frames);
+        let live = Arc::new(Live::default());
+        px.set_live(Arc::clone(&live));
+        let node = crate::control::live::node_name(px.attached_node.as_deref().unwrap());
+        let mut cfg = Config::default();
+        cfg.click.click_1 = "a".into();
+        cfg.haptics.haptic = 9;
+        let t0 = std::time::Instant::now();
+        let mut pads = Pads::default();
+        let mut step = |px: &mut DualTestProxy, ms: u64| {
+            px.handle_frame_at(&cfg, t0 + std::time::Duration::from_millis(ms))
+                .unwrap();
+            pads.collect(&live);
+            pads.news().map(|mut news| news[&node].take())
+        };
+        assert_eq!(step(&mut px, 0), None, "nobody watches");
+        px.buzz(&cfg, Buzz::Click);
+        assert_eq!(haptic.calls.lock().unwrap().len(), 1, "only the press");
+        live.set_watched(true);
+        assert_eq!(
+            step(&mut px, 10).unwrap(),
+            serde_json::json!({
+                "touches": [{ "id": 1, "x": 0.0, "y": 0.0, "pressure": 200 }],
+                "pressed": "click", "fired": [],
+            })
+        );
+        // The release debounce ends the press later than the touch.
+        assert_eq!(step(&mut px, 20).unwrap()["touches"], serde_json::json!([]));
+        let released = step(&mut px, 500);
+        assert!(released.is_none_or(|news| news["pressed"].is_null()));
+        assert!(px.machine.active().is_none());
+        let fired = step(&mut px, 1000).unwrap()["fired"].take();
+        let key = serde_json::json!([{ "key": "click.click_1", "action": "a" }]);
+        assert_eq!(fired, key);
+        px.teardown_session("test");
+        pads.collect(&live);
+        let end = pads.news().unwrap();
+        assert_eq!(end[&node]["touches"], serde_json::json!([]));
+        assert!(end[&node]["pressed"].is_null());
+        px.buzz(&cfg, Buzz::Click);
+        assert_eq!(haptic.calls.lock().unwrap().len(), 2, "not without a pad");
+    }
+
+    #[test]
+    fn feedback_on_request_uses_the_given_settings() {
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FakeHaptic::new());
+        let px = drive_ready_proxy(&sinks, &haptic, Vec::new());
+        let mut cfg = Config::default();
+        cfg.click.sensitivity = 40;
+        (cfg.haptics.haptic, cfg.haptics.quiet_click) = (9, true);
+        cfg.haptics.force_haptic = Some(20);
+        for kind in [Buzz::Click, Buzz::Force, Buzz::Release] {
+            px.buzz(&cfg, kind);
+        }
+        let force_quiet = cfg.haptics.force_quiet_click;
+        assert_eq!(
+            *haptic.calls.lock().unwrap(),
+            [(40, 9, true), (40, 20, force_quiet)]
+        );
+        assert_eq!(*haptic.releases.lock().unwrap(), [(40, true)]);
+        cfg.haptics.haptic = 0;
+        px.buzz(&cfg, Buzz::Click);
+        assert_eq!(haptic.calls.lock().unwrap().len(), 2, "silent stays silent");
     }
 
     #[test]

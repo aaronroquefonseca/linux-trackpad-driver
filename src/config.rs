@@ -526,6 +526,15 @@ pub enum Gesture {
 
 impl Gesture {
     pub const ALL: [Self; 3] = [Self::Tap, Self::PinchIn, Self::PinchOut];
+
+    /// Its key in `[gesture]`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tap => "tap_5",
+            Self::PinchIn => "pinch_in_5",
+            Self::PinchOut => "pinch_out_5",
+        }
+    }
 }
 
 fn default_log_level() -> String {

@@ -1,5 +1,6 @@
 //! Control socket: lets a settings app of the active user see the trackpads,
-//! the settings and their limits. Read-only. `docs/CONTROL.md` has the format.
+//! their touches, the settings and their limits, and try settings for a while.
+//! It never writes a file or presses a key. `docs/CONTROL.md` has the format.
 //!
 //! Every local user can connect, so each message is untrusted: only the user
 //! who is active on seat0 gets an answer, and messages, connections and
@@ -17,13 +18,17 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use toml::Table;
 
 use crate::lock::DRIVER_SOCK;
 use crate::schema;
 
+pub mod live;
 pub mod state;
+
+use live::{Buzz, Live, Pads, Screen};
 
 /// Raised when an existing message changes its meaning. New fields and new
 /// methods do not raise it.
@@ -33,6 +38,13 @@ const MAX_CONNECTIONS: usize = 4;
 const MAX_REQUEST: usize = 256 * 1024;
 /// A client that takes none of its output for this long is dropped.
 const WRITE_LIMIT: Duration = Duration::from_secs(5);
+
+/// Between two messages with touches.
+const LIVE_INTERVAL: Duration = Duration::from_millis(16);
+const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
+/// Long enough to try something, short enough to sit out clicks that do not
+/// work.
+const MAX_TRIAL_SECONDS: u64 = 60;
 
 /// As much as the main thread, which reads the same files.
 const STACK_SIZE: usize = 8 * 1024 * 1024;
@@ -57,7 +69,21 @@ struct Shared {
     /// For subscribers, and its number. `None` = not known yet.
     state: Option<Value>,
     revision: u64,
+    trial: Option<Trial>,
+    /// For the trackpad with this node.
+    buzz: Option<(String, Buzz)>,
+    last_buzz: Option<Instant>,
+    /// `trial` or `buzz` is new to the daemon loop.
+    has_orders: bool,
     stop: bool,
+}
+
+/// Settings used in place of the user file's for a while.
+struct Trial {
+    settings: Arc<Table>,
+    until: Instant,
+    /// The connection it ends with.
+    client: u64,
 }
 
 /// The daemon loop's handle on the socket thread.
@@ -76,7 +102,12 @@ impl Control {
     /// Serve `path`. Only the holder of the daemon lock may call this: it
     /// replaces a socket left there. `wake_daemon` gets a message when the
     /// daemon loop has something to publish.
-    pub fn start(path: PathBuf, wake_daemon: SyncSender<()>) -> Result<Self> {
+    pub fn start(
+        path: PathBuf,
+        wake_daemon: SyncSender<()>,
+        live: Arc<Live>,
+        screen_is_locked: fn() -> bool,
+    ) -> Result<Self> {
         match std::fs::remove_file(&path) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e).context("old socket"),
             _ => {}
@@ -95,6 +126,11 @@ impl Control {
             woken,
             wake_daemon,
             clients: Vec::new(),
+            accepted: 0,
+            live,
+            pads: Pads::default(),
+            live_due: Instant::now(),
+            screen: Screen::new(screen_is_locked),
         };
         let thread = std::thread::Builder::new()
             .name("control".into())
@@ -116,8 +152,10 @@ impl Control {
         }
         if shared.active != active {
             shared.active = active;
-            // It is about the previous user.
+            // They are about the previous user.
             shared.state = None;
+            shared.trial = None;
+            shared.buzz = None;
             drop(shared);
             self.notify();
         }
@@ -139,6 +177,20 @@ impl Control {
         }
     }
 
+    /// Settings to use in place of the user file's, and for which user. The
+    /// daemon loop asks all the time, so they end even if every app hangs.
+    pub fn trial(&self) -> Option<(u32, Arc<Table>)> {
+        let mut shared = lock(&self.shared);
+        shared.trial.take_if(|trial| Instant::now() >= trial.until);
+        let settings = Arc::clone(&shared.trial.as_ref()?.settings);
+        Some((shared.active?, settings))
+    }
+
+    /// A feedback to play on the trackpad with this node.
+    pub fn take_buzz(&self) -> Option<(String, Buzz)> {
+        lock(&self.shared).buzz.take()
+    }
+
     fn notify(&self) {
         // When full, the thread has a wakeup pending already.
         let _ = (&self.wake).write(&[1]);
@@ -157,6 +209,8 @@ impl Drop for Control {
 }
 
 struct Client {
+    /// Never used twice.
+    number: u64,
     stream: UnixStream,
     uid: u32,
     input: Vec<u8>,
@@ -166,6 +220,7 @@ struct Client {
     /// When output was last taken, or started waiting.
     progress: Instant,
     subscribed: bool,
+    watching: bool,
     /// The last state this client was sent.
     revision: u64,
 }
@@ -176,6 +231,12 @@ struct Server {
     woken: UnixStream,
     wake_daemon: SyncSender<()>,
     clients: Vec<Client>,
+    accepted: u64,
+    live: Arc<Live>,
+    pads: Pads,
+    /// When touches may be sent again.
+    live_due: Instant,
+    screen: Screen,
 }
 
 impl Server {
@@ -195,8 +256,31 @@ impl Server {
             let shared = &self.shared;
             self.clients
                 .retain_mut(|client| client.serve(shared).is_ok());
-            self.update_subscribers();
+            self.send_touches();
+            self.update_shared();
         }
+    }
+
+    /// Whoever takes them slowly gets fewer positions, but every action.
+    fn send_touches(&mut self) {
+        let wanted = self.clients.iter().any(|client| client.watching);
+        let open = self.screen.is_open(wanted);
+        self.live.set_watched(open);
+        if open {
+            self.pads.collect(&self.live);
+        } else {
+            self.pads.lift_all(&self.live);
+        }
+        let now = Instant::now();
+        let mut watching = self.clients.iter().filter(|client| client.watching);
+        if now < self.live_due || !watching.all(|client| client.output.is_empty()) {
+            return;
+        }
+        let Some(news) = self.pads.news() else { return };
+        self.live_due = now + LIVE_INTERVAL;
+        let shared = &self.shared;
+        self.clients
+            .retain_mut(|client| !client.watching || client.send_live(&news, shared).is_ok());
     }
 
     /// Until a client, the daemon loop or the clock needs something.
@@ -219,6 +303,9 @@ impl Server {
                 libc::POLLOUT
             };
             fds.push(poll(client.stream.as_raw_fd(), events));
+        }
+        if self.clients.iter().any(|client| client.watching) {
+            timeout = LIVE_INTERVAL.as_millis() as libc::c_int;
         }
         // SAFETY: `fds` is valid for its length, and every descriptor in it is
         // open for as long as `self` is borrowed.
@@ -257,27 +344,37 @@ impl Server {
                 let _ = (&stream).write(&line(&error(Value::Null, "refused", refusal)));
                 continue;
             }
+            self.accepted += 1;
             self.clients.push(Client {
+                number: self.accepted,
                 stream,
                 uid,
                 input: Vec::new(),
                 output: Vec::new(),
                 progress: Instant::now(),
                 subscribed: false,
+                watching: false,
                 revision: 0,
             });
         }
     }
 
-    fn update_subscribers(&self) {
+    fn update_shared(&self) {
         let subscribers = self.clients.iter().filter(|c| c.subscribed).count();
         let mut shared = lock(&self.shared);
         if shared.subscribers == 0 && subscribers > 0 {
             // Nobody kept it up to date. No client has seen it either.
             shared.state = None;
-            let _ = self.wake_daemon.try_send(());
+            shared.has_orders = true;
         }
         shared.subscribers = subscribers;
+        let is_gone = |trial: &mut Trial| self.clients.iter().all(|c| c.number != trial.client);
+        if shared.trial.take_if(is_gone).is_some() {
+            shared.has_orders = true;
+        }
+        if std::mem::take(&mut shared.has_orders) {
+            let _ = self.wake_daemon.try_send(());
+        }
     }
 }
 
@@ -317,6 +414,14 @@ impl Client {
             }
         }
         Ok(())
+    }
+
+    fn send_live(&mut self, news: &Value, shared: &Mutex<Shared>) -> std::io::Result<()> {
+        // The user may have changed since this round began.
+        if lock(shared).active != Some(self.uid) {
+            return Err(ErrorKind::ConnectionAborted.into());
+        }
+        self.send(&json!({ "event": "live", "data": news }))
     }
 
     fn receive(&mut self) -> std::io::Result<()> {
@@ -371,12 +476,12 @@ impl Client {
         let Some(method) = request.get("method").and_then(Value::as_str) else {
             return error(id, "bad_request", "no method");
         };
+        let params = request.get("params").cloned().unwrap_or_default();
         let result = match method {
             "hello" => json!({ "protocol": PROTOCOL, "driver": env!("CARGO_PKG_VERSION") }),
             "schema" => schema::to_json().clone(),
             "check" => {
-                let text = request.get("params").and_then(|params| params.get("text"));
-                let Some(text) = text.and_then(Value::as_str) else {
+                let Some(text) = params.get("text").and_then(Value::as_str) else {
                     return error(id, "bad_request", "check needs params.text");
                 };
                 let system = lock(shared).system.clone();
@@ -386,9 +491,83 @@ impl Client {
                 self.subscribed = true;
                 json!({})
             }
+            "watch" => match params.get("on").map_or(Some(true), Value::as_bool) {
+                Some(on) => {
+                    self.watching = on;
+                    json!({})
+                }
+                None => return error(id, "bad_request", "want on: true or false"),
+            },
+            "buzz" => {
+                let node = params.get("node").and_then(Value::as_str);
+                let kind = params
+                    .get("kind")
+                    .and_then(|kind| Buzz::deserialize(kind).ok());
+                let (Some(node), Some(kind)) = (node, kind) else {
+                    return error(
+                        id,
+                        "bad_request",
+                        "want node and kind: click, force or release",
+                    );
+                };
+                let mut shared = lock(shared);
+                if shared
+                    .last_buzz
+                    .is_some_and(|last| last.elapsed() < BUZZ_INTERVAL)
+                {
+                    return error(id, "refused", "too soon after the last one");
+                }
+                shared.last_buzz = Some(Instant::now());
+                shared.buzz = Some((node.to_string(), kind));
+                shared.has_orders = true;
+                json!({})
+            }
+            "try" => match self.start_trial(&params, shared) {
+                Ok(problems) => json!({ "problems": problems }),
+                Err(message) => return error(id, "bad_request", message),
+            },
             _ => return error(id, "unknown_method", "no such method"),
         };
         json!({ "id": id, "result": result })
+    }
+
+    /// `text: null` ends the one under way, whoever started it. The last one
+    /// wins.
+    fn start_trial(
+        &self,
+        params: &Value,
+        shared: &Mutex<Shared>,
+    ) -> std::result::Result<Vec<schema::Problem>, &'static str> {
+        let text = match params.get("text") {
+            Some(Value::Null) => None,
+            Some(Value::String(text)) => Some(text),
+            _ => return Err("want text, or null to end it"),
+        };
+        let mut trial = None;
+        if let Some(text) = text {
+            let seconds = params.get("seconds").and_then(Value::as_u64);
+            let seconds = seconds.filter(|seconds| (1..=MAX_TRIAL_SECONDS).contains(seconds));
+            let seconds = seconds.ok_or("want seconds from 1 to 60")?;
+            let system = lock(shared).system.clone();
+            let problems = schema::check(text, system.as_ref());
+            if !problems.is_empty() {
+                return Ok(problems);
+            }
+            let (settings, _) = crate::reload::parse_user_layer(text, system.as_ref())
+                .map_err(|_| "the system file changed, ask again")?;
+            trial = Some(Trial {
+                settings: Arc::new(settings),
+                until: Instant::now() + Duration::from_secs(seconds),
+                client: self.number,
+            });
+        }
+        let mut shared = lock(shared);
+        // The user may have changed since this round began.
+        if shared.active == Some(self.uid) {
+            shared.trial = trial;
+            shared.has_orders = true;
+        }
+        Ok(Vec::new())
     }
 }
 
@@ -432,6 +611,7 @@ mod tests {
 
     struct Fixture {
         control: Control,
+        live: Arc<Live>,
         woken: Receiver<()>,
         _dir: tempfile::TempDir,
     }
@@ -439,14 +619,20 @@ mod tests {
     impl Fixture {
         /// Serving the user who runs the tests.
         fn new() -> Self {
+            Self::with_screen(|| false)
+        }
+
+        fn with_screen(is_locked: fn() -> bool) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = socket_path(dir.path().join("driver.sock").to_str().unwrap());
             std::fs::write(&path, "left behind").unwrap();
             let (wake, woken) = sync_channel(1);
-            let control = Control::start(path, wake).unwrap();
+            let live = Arc::new(Live::default());
+            let control = Control::start(path, wake, Arc::clone(&live), is_locked).unwrap();
             control.set_active(Some(unsafe { libc::geteuid() }), None);
             Self {
                 control,
+                live,
                 woken,
                 _dir: dir,
             }
@@ -614,15 +800,132 @@ mod tests {
         let (stream, other) = UnixStream::pair().unwrap();
         stream.set_nonblocking(true).unwrap();
         let client = Client {
+            number: 1,
             stream,
             uid: 5,
             input: Vec::new(),
             output: Vec::new(),
             progress: Instant::now(),
             subscribed: false,
+            watching: false,
             revision: 0,
         };
         (client, other)
+    }
+
+    fn wait_until(mut done: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn pressed(level: &'static str) -> live::Sample {
+        live::Sample {
+            node: "hidraw4".into(),
+            touches: None,
+            pressed: Some(level),
+            fired: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn touches_go_only_to_who_watches() {
+        let fx = Fixture::new();
+        let (mut app, mut other) = (fx.connect(), fx.connect());
+        assert_eq!(app.ask(r#"{"method":"watch"}"#)["result"], json!({}));
+        wait_until(|| fx.live.is_watched());
+        fx.live.report(pressed("click"));
+        let event = app.read().unwrap();
+        assert_eq!(event["event"], "live");
+        assert_eq!(event["data"]["hidraw4"]["pressed"], "click");
+        assert_eq!(other.ask(r#"{"id":2,"method":"hello"}"#)["id"], 2);
+        // Not reported any more, but the last press is over for the app.
+        app.send("{\"id\":3,\"method\":\"watch\",\"params\":{\"on\":false}}\n");
+        assert_eq!(app.read().unwrap()["id"], 3);
+        wait_until(|| !fx.live.is_watched());
+        app.ask(r#"{"method":"watch"}"#);
+        wait_until(|| fx.live.is_watched());
+        drop(app);
+        wait_until(|| !fx.live.is_watched());
+    }
+
+    #[test]
+    fn a_locked_screen_shows_no_touches() {
+        let fx = Fixture::with_screen(|| true);
+        let mut app = fx.connect();
+        app.ask(r#"{"method":"watch"}"#);
+        fx.live.report(pressed("click"));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!fx.live.is_watched());
+        assert_eq!(app.ask(r#"{"id":1,"method":"hello"}"#)["id"], 1);
+    }
+
+    #[test]
+    fn feedback_is_limited() {
+        let fx = Fixture::new();
+        let mut app = fx.connect();
+        let ask = r#"{"method":"buzz","params":{"node":"hidraw4","kind":"force"}}"#;
+        assert_eq!(app.ask(ask)["result"], json!({}));
+        fx.woken.recv_timeout(Duration::from_secs(5)).unwrap();
+        let buzz = Some(("hidraw4".to_string(), Buzz::Force));
+        assert_eq!(fx.control.take_buzz(), buzz);
+        assert_eq!(fx.control.take_buzz(), None);
+        assert_eq!(app.ask(ask)["error"]["code"], "refused");
+        let wrong = r#"{"method":"buzz","params":{"node":"hidraw4","kind":"loud"}}"#;
+        assert_eq!(app.ask(wrong)["error"]["code"], "bad_request");
+    }
+
+    #[test]
+    fn a_trial_ends_with_time_connection_user_or_request() {
+        let fx = Fixture::new();
+        let speed = |fx: &Fixture| {
+            let (_, settings) = fx.control.trial()?;
+            settings["pointer"]["speed"].as_integer()
+        };
+        let start = |app: &mut App, speed: u32, seconds: u32| {
+            let text = format!("schema_version = 1\npointer.speed = {speed}");
+            let params = json!({ "text": text, "seconds": seconds });
+            app.ask(&json!({ "method": "try", "params": params }).to_string())
+        };
+        let end = r#"{"method":"try","params":{"text":null}}"#;
+        let (mut first, mut second) = (fx.connect(), fx.connect());
+        for (speed, seconds) in [(50, 0), (50, 61)] {
+            assert_eq!(
+                start(&mut first, speed, seconds)["error"]["code"],
+                "bad_request"
+            );
+        }
+        let problems = start(&mut first, 0, 5);
+        assert_eq!(problems["result"]["problems"][0]["key"], "pointer.speed");
+        assert_eq!(speed(&fx), None);
+
+        assert_eq!(start(&mut first, 50, 60)["result"]["problems"], json!([]));
+        fx.woken.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(speed(&fx), Some(50));
+        start(&mut second, 60, 60);
+        drop(first);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(speed(&fx), Some(60), "the last one wins");
+        second.ask(end);
+        assert_eq!(speed(&fx), None);
+
+        start(&mut second, 70, 60);
+        assert_eq!(speed(&fx), Some(70));
+        drop(second);
+        wait_until(|| speed(&fx).is_none());
+
+        let mut third = fx.connect();
+        start(&mut third, 80, 1);
+        assert_eq!(speed(&fx), Some(80));
+        let started = Instant::now();
+        wait_until(|| speed(&fx).is_none());
+        assert!(started.elapsed() > Duration::from_millis(800));
+
+        start(&mut third, 90, 60);
+        fx.control.set_active(Some(u32::MAX - 7), None);
+        assert_eq!(speed(&fx), None);
     }
 
     #[test]
