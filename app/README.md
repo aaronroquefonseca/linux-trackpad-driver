@@ -2,9 +2,8 @@
 
 A desktop app (GTK 4, libadwaita) for the driver's settings.
 
-**This is a preview.** The driver has no way to talk to an app yet, so the app
-runs on example trackpads. It does not read or change your trackpad, your config
-file or the running driver, and it forgets everything when you close it.
+It shows your real trackpads, follows your finger's pressure while you try a
+setting, and saves to your own config file.
 
 ## Run it
 
@@ -18,11 +17,30 @@ Needs GTK 4.14, libadwaita 1.5 and Rust 1.92 or newer.
 
 ```sh
 cd app
-cargo run
+cargo run            # needs driver 0.1.6 or newer, running
+cargo run -- --demo  # example trackpads, changes nothing
 ```
 
 The app is its own Cargo workspace, so the driver and its packages build
 without GTK.
+
+## How a change is saved
+
+1. The driver tries it at once. If it does not accept it, the app says why and
+   goes back.
+2. After a short pause, the app writes it to
+   `~/.config/linux-trackpad-driver/config.toml`. Your comments stay. The app
+   never writes the system file.
+3. Settings that leave no way to left click are only tried. They go back by
+   themselves after ten seconds unless you keep them.
+
+If something else changes the file, the app loads it again instead of writing
+over it. If the file has a mistake, the app says where, and can start a new one
+and keep the old one beside it.
+
+The colors you pick are in `app.toml`, next to the config file. The app talks to
+the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
+hard you press, not where your fingers are.
 
 ## Several trackpads
 
@@ -42,21 +60,26 @@ trackpad does not support.
 
 | File | Holds |
 | --- | --- |
-| `src/demo.rs` | The example trackpads and the settings. The real driver replaces this. |
+| `src/driver.rs` | What the driver sends. |
+| `src/session.rs` | Trying and saving a change. |
+| `src/file.rs` | Reading and writing the config file. |
 | `src/settings.rs` | Shared and own values, undo, and the comparison with before. |
 | `src/press.rs` | What a press does at each pressure. |
 | `src/state.rs` | Everything the window shows. |
+| `src/demo.rs`, `src/schema.json` | The example trackpads, and a copy of the driver's settings for them. |
 | `src/draw/` | The pictures. |
-| `src/ui/` | The window and its pages. |
+| `src/ui/` | The window and its pages. `link.rs` connects it to the driver. |
+| `data/` | The icon and the menu entry. |
+
+After changing the driver's settings, update the copy from the repository root:
+`LTD_UPDATE_SCHEMA=1 cargo test the_app_has_a_current_copy`
 
 ## Still open
 
-- The connection to the driver. The driver gets a socket that lists trackpads and
-  settings in [#128](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/128);
-  live pressure comes later. The app will save to your own config file itself.
-- Saving a trackpad's own values. The driver gets a place for them in
-  [#126](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/126).
+- Packages. Until then there is no menu entry.
+- One trackpad used by USB and by Bluetooth can show up as two, each with its
+  own settings.
 - Color: trackpads do not report theirs in any way we found, so you pick it.
 - Two built-in touchpads share one pressure setting although their units differ.
   The driver uses only one built-in touchpad at a time.
-- Packaging, a launcher entry and translations.
+- Translations.

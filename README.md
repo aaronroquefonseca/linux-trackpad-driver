@@ -1,3 +1,5 @@
+<img src="app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.svg" alt="" width="96">
+
 # linux-trackpad-driver
 
 Userspace Rust driver for the Apple Magic Trackpad 2 (Lightning + USB-C) on Linux.
@@ -24,8 +26,8 @@ laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 - Automatic reconnection and suspend/resume handling.
 - Fully userspace: no custom kernel modules, no DKMS.
 
-A desktop app for the settings is in the works. [`app/`](app/README.md) has a
-preview that runs on example trackpads only.
+A desktop app for the settings is in [`app/`](app/README.md). It has no package
+yet, so you build it yourself.
 
 ## Install
 
