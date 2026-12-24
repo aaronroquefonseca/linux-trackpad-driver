@@ -650,9 +650,13 @@ where
     let raw = BTreeMap::<String, u16>::deserialize(deserializer)?;
     raw.into_iter()
         .map(|(k, v)| {
-            k.parse::<u8>()
-                .map_err(serde::de::Error::custom)
-                .map(|key| (key, v))
+            let count = k.parse::<u8>().map_err(serde::de::Error::custom)?;
+            // `02` and `2` would be two rows when files are merged.
+            if k != count.to_string() {
+                let message = format!("finger count \"{k}\" (write {count})");
+                return Err(serde::de::Error::custom(message));
+            }
+            Ok((count, v))
         })
         .collect()
 }
@@ -2134,6 +2138,15 @@ mod tests {
                 &bad
             )
             .is_err());
+    }
+
+    #[test]
+    fn spoof_rows_have_one_spelling() {
+        assert!(Config::parse(&minimal_toml("[spoof.click]\n2 = 1")).is_ok());
+        for key in ["02", "\"+2\""] {
+            let error = Config::parse(&minimal_toml(&format!("[spoof.click]\n{key} = 1")));
+            assert!(format!("{:#}", error.unwrap_err()).contains("(write 2)"));
+        }
     }
 
     #[test]
