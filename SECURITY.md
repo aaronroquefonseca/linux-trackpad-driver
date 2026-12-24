@@ -133,8 +133,7 @@ user files off; `ProtectHome=yes` can then be restored there as well.
 
 Verification so far: `systemd-analyze verify` on all three units, the full
 cargo gates (`fmt --check`, `clippy -D warnings`, `cargo test`), and a
-source audit that every restricted facility is unused (no child processes,
-no setuid/setgid, no realtime scheduling, no namespace creation, no
+source audit that every restricted facility is unused (no setuid/setgid, no realtime scheduling, no namespace creation, no
 non-Unix/netlink sockets, no sysfs writes — discovery and evdev resolution
 are read-only). Hardware re-validation on a real pad (hidraw init +
 evdev grab + uinput creation under the sandboxed unit) has NOT been done
@@ -170,11 +169,13 @@ What is in place today:
   the user who is active on `seat0` ([docs/CONTROL.md](docs/CONTROL.md),
   `src/control.rs`). No request can write or name a file, press a key or run a
   command. Settings can be tried for up to a minute, which allows no more than the
-  same app could do by writing the user file. Touches can be watched, and with
+  same app could do by writing the user file, and is refused when user files are
+  off. Touches can be watched, and with
   them, for example, taps on an on-screen keyboard: any process of the active user
   can do that, sandboxed ones without access to `/run` cannot. They are read only
   while an app asks for them and logind says the screen is unlocked, which the
-  daemon checks each second with `loginctl`. Every local user can connect, because the
+  daemon checks each second with `loginctl`; no answer for two seconds counts as
+  locked. Every local user can connect, because the
   daemon checks the peer's user id (`SO_PEERCRED`) itself and answers nobody
   else. Requests, connections and unsent output are limited, and its thread
   shares only a snapshot with the rest of the daemon. The active user learns the

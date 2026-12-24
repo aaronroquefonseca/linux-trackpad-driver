@@ -6,9 +6,9 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +17,10 @@ use crate::clicks::{ClickEvent, ClickLevel};
 /// About two seconds of reports. Beyond that samples are lost.
 const CAPACITY: usize = 256;
 const SCREEN_INTERVAL: Duration = Duration::from_secs(1);
+/// How long the screen counts as unlocked after logind said so.
+const SCREEN_TRUST: Duration = Duration::from_secs(2);
+/// Actions kept for an app that does not read.
+const MAX_FIRED: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Touch {
@@ -65,7 +69,7 @@ pub fn node_name(node: &str) -> String {
 }
 
 /// What one trackpad reported.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Sample {
     pub node: String,
     /// `None` = as before.
@@ -76,14 +80,14 @@ pub struct Sample {
 
 /// Between the trackpads and the socket thread.
 #[derive(Debug)]
-pub struct Live {
+pub struct Feed {
     watched: AtomicBool,
     sender: SyncSender<Sample>,
     /// Only the socket thread locks it.
     samples: Mutex<Receiver<Sample>>,
 }
 
-impl Default for Live {
+impl Default for Feed {
     fn default() -> Self {
         let (sender, samples) = sync_channel(CAPACITY);
         Self {
@@ -94,7 +98,7 @@ impl Default for Live {
     }
 }
 
-impl Live {
+impl Feed {
     /// Whether to report at all.
     pub fn is_watched(&self) -> bool {
         self.watched.load(Ordering::Relaxed)
@@ -109,7 +113,7 @@ impl Live {
         let _ = self.sender.try_send(sample);
     }
 
-    fn take(&self) -> Vec<Sample> {
+    pub fn take(&self) -> Vec<Sample> {
         let samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
         samples.try_iter().take(CAPACITY).collect()
     }
@@ -126,23 +130,23 @@ struct Pad {
     is_news: bool,
 }
 
-/// Samples put together for the next message.
+/// Samples put together for one app's next message.
 #[derive(Debug, Default)]
 pub struct Pads(BTreeMap<String, Pad>);
 
 impl Pads {
-    /// Take what was reported, so that the channel does not fill up.
-    pub fn collect(&mut self, live: &Live) {
-        for sample in live.take() {
-            let pad = self.0.entry(sample.node).or_default();
+    pub fn add(&mut self, samples: &[Sample]) {
+        for sample in samples {
+            let pad = self.0.entry(sample.node.clone()).or_default();
             let is_same = sample.pressed == pad.pressed
                 && sample.fired.is_empty()
                 && sample.touches.as_ref().is_none_or(|t| *t == pad.touches);
             pad.is_news |= !is_same;
             pad.pressed = sample.pressed;
-            pad.fired.extend(sample.fired);
-            if let Some(touches) = sample.touches {
-                pad.touches = touches;
+            let room = MAX_FIRED - pad.fired.len();
+            pad.fired.extend(sample.fired.iter().take(room).cloned());
+            if let Some(touches) = &sample.touches {
+                pad.touches.clone_from(touches);
             }
         }
     }
@@ -162,8 +166,7 @@ impl Pads {
     }
 
     /// Forget everything not sent yet and show no more touches.
-    pub fn lift_all(&mut self, live: &Live) {
-        live.take();
+    pub fn lift_all(&mut self) {
         for pad in self.0.values_mut() {
             *pad = Pad {
                 is_news: true,
@@ -180,37 +183,43 @@ pub struct Screen {
     thread: Option<JoinHandle<()>>,
 }
 
+#[derive(Default)]
 struct ScreenState {
     is_wanted: AtomicBool,
-    is_locked: AtomicBool,
+    /// Start of the last check, if the screen was unlocked.
+    unlocked_at: Mutex<Option<Instant>>,
+}
+
+impl ScreenState {
+    fn unlocked_at(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.unlocked_at.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 impl Screen {
+    /// `check` tells whether it is locked, and may take its time.
     pub fn new(check: fn() -> bool) -> Self {
-        let state = Arc::new(ScreenState {
-            is_wanted: AtomicBool::new(false),
-            is_locked: AtomicBool::new(true),
-        });
         Self {
             check,
-            state,
+            state: Arc::default(),
             thread: None,
         }
     }
 
-    /// Whether `wanted`, and the screen is known to be unlocked. Never waits:
-    /// the check runs on its own thread.
+    /// Whether `wanted`, and the screen was unlocked a moment ago. Never waits:
+    /// the check runs on its own thread, and one that hangs counts as locked.
     pub fn is_open(&mut self, wanted: bool) -> bool {
         self.state.is_wanted.store(wanted, Ordering::Relaxed);
         if !wanted {
             return false;
         }
         if self.thread.as_ref().is_none_or(JoinHandle::is_finished) {
-            self.state.is_locked.store(true, Ordering::Relaxed);
             let (check, state) = (self.check, Arc::clone(&self.state));
             let watch = move || {
                 while state.is_wanted.load(Ordering::Relaxed) {
-                    state.is_locked.store(check(), Ordering::Relaxed);
+                    let now = Instant::now();
+                    let unlocked = (!check()).then_some(now);
+                    *state.unlocked_at() = unlocked;
                     std::thread::sleep(SCREEN_INTERVAL);
                 }
             };
@@ -219,7 +228,8 @@ impl Screen {
                 .spawn(watch)
                 .ok();
         }
-        !self.state.is_locked.load(Ordering::Relaxed)
+        let unlocked_at = *self.state.unlocked_at();
+        unlocked_at.is_some_and(|at| at.elapsed() < SCREEN_TRUST)
     }
 }
 
@@ -271,15 +281,15 @@ mod tests {
             key: key.into(),
             action: "a".into(),
         };
-        let live = Live::default();
+        let feed = Feed::default();
         let mut pads = Pads::default();
         let news = |pads: &mut Pads| {
-            pads.collect(&live);
+            pads.add(&feed.take());
             pads.news()
         };
         assert_eq!(news(&mut pads), None);
         for (x, key) in [(1.0, "click.click_1"), (2.0, "force.force_1")] {
-            live.report(Sample {
+            feed.report(Sample {
                 fired: vec![fired(key)],
                 ..sample(Some(vec![touch(x)]), Some("force"))
             });
@@ -292,29 +302,30 @@ mod tests {
                 { "key": "force.force_1", "action": "a" },
             ]}})
         );
-        live.report(sample(Some(vec![touch(2.0)]), Some("force")));
+        feed.report(sample(Some(vec![touch(2.0)]), Some("force")));
         assert_eq!(news(&mut pads), None, "nothing changed");
-        live.report(sample(None, None));
+        feed.report(sample(None, None));
         assert_eq!(
             news(&mut pads).unwrap(),
             json!({ "hidraw4": { "touches": touches, "pressed": null, "fired": [] } })
         );
-        live.report(sample(Some(Vec::new()), None));
+        feed.report(sample(Some(Vec::new()), None));
         assert_eq!(news(&mut pads).unwrap()["hidraw4"]["touches"], json!([]));
         assert!(pads.0.is_empty());
-        live.report(sample(Some(vec![touch(2.0)]), None));
+        feed.report(sample(Some(vec![touch(2.0)]), None));
         news(&mut pads);
-        live.report(sample(Some(vec![touch(3.0)]), Some("click")));
-        pads.lift_all(&live);
+        feed.report(sample(Some(vec![touch(3.0)]), Some("click")));
+        feed.take();
+        pads.lift_all();
         assert_eq!(
             news(&mut pads).unwrap(),
             json!({ "hidraw4": { "touches": [], "pressed": null, "fired": [] } })
         );
         // Nobody takes them: neither blocks nor grows.
         for _ in 0..2 * CAPACITY {
-            live.report(sample(None, None));
+            feed.report(sample(None, None));
         }
-        assert_eq!(live.take().len(), CAPACITY);
+        assert_eq!(feed.take().len(), CAPACITY);
     }
 
     #[test]
@@ -329,5 +340,9 @@ mod tests {
         }
         assert!(!locked.is_open(true));
         assert!(!unlocked.is_open(false));
+        // What a check that hangs leaves behind.
+        let old = Instant::now().checked_sub(SCREEN_TRUST).unwrap();
+        *locked.state.unlocked_at() = Some(old);
+        assert!(!locked.is_open(true));
     }
 }

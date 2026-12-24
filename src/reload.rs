@@ -415,6 +415,8 @@ pub struct Reloader {
     /// Settings an app tries in place of that table, and for which user.
     trial: Option<(u32, Arc<Table>)>,
     last_trial: Instant,
+    /// The trial fits the system file and is part of `current`.
+    trial_applies: bool,
     /// Something changed that `current` does not reflect yet.
     changed: bool,
     wake: (SyncSender<()>, Receiver<()>),
@@ -433,6 +435,7 @@ impl Reloader {
             user_applies: false,
             trial: None,
             last_trial: Instant::now(),
+            trial_applies: false,
             changed: false,
             system: Layer::new(
                 selected.path,
@@ -485,23 +488,32 @@ impl Reloader {
     }
 
     /// Use `trial` in place of the user file's settings until told otherwise.
-    /// A new one may have to wait for the next call, so that an app cannot keep
-    /// the daemon busy with them.
-    pub fn set_trial(&mut self, trial: Option<(u32, Arc<Table>)>) {
+    /// False when a new one has to wait for a later call, so that an app cannot
+    /// keep the daemon busy with them.
+    pub fn set_trial(&mut self, trial: Option<(u32, Arc<Table>)>) -> bool {
         let is_same = match (&self.trial, &trial) {
             (Some((_, old)), Some((_, new))) => Arc::ptr_eq(old, new),
             (old, new) => old.is_none() && new.is_none(),
         };
-        if is_same || (trial.is_some() && self.last_trial.elapsed() < TRIAL_INTERVAL) {
-            return;
+        if is_same {
+            return true;
+        }
+        if trial.is_some() && self.last_trial.elapsed() < TRIAL_INTERVAL {
+            return false;
         }
         self.trial = trial;
         self.last_trial = Instant::now();
         self.changed = true;
+        true
     }
 
-    /// The trial's settings, if it is the active user's.
+    /// The trial's settings while they are in use.
     pub fn trial(&self) -> Option<&Table> {
+        self.own_trial().filter(|_| self.trial_applies)
+    }
+
+    /// The trial, if it is the active user's.
+    fn own_trial(&self) -> Option<&Table> {
         let trial = self.trial.as_ref();
         let own = trial.filter(|(uid, _)| Some(*uid) == self.active)?;
         Some(&own.1)
@@ -585,8 +597,11 @@ impl Reloader {
             merge_layers(system, None)
         });
         // Checked before, but the system file may have changed since.
-        let trial = self.trial().map(|trial| merge_layers(system, Some(trial)));
-        let merged = trial.and_then(Result::ok).or(merged.ok());
+        let trial = self
+            .own_trial()
+            .and_then(|trial| merge_layers(system, Some(trial)).ok());
+        self.trial_applies = trial.is_some();
+        let merged = trial.or(merged.ok());
         let merged = merged.filter(|merged| *merged != self.current)?;
         self.current = merged.clone();
         Some(merged)
@@ -621,7 +636,7 @@ mod tests {
         let trial = |fx: &mut Fixture, uid: u32, body: &str| {
             fx.reloader.last_trial -= TRIAL_INTERVAL;
             let table: Table = ::toml::from_str(&toml(body)).unwrap();
-            fx.reloader.set_trial(Some((uid, Arc::new(table))));
+            assert!(fx.reloader.set_trial(Some((uid, Arc::new(table)))));
             fx.poll()
         };
         let tried = trial(&mut fx, 1, "pointer.speed = 70").unwrap();
@@ -629,7 +644,7 @@ mod tests {
         assert_eq!(fx.reloader.files()[1].1["pointer"]["speed"], 70.into());
         // Too soon for another one.
         let table: Table = ::toml::from_str(&toml("pointer.speed = 80")).unwrap();
-        fx.reloader.set_trial(Some((1, Arc::new(table))));
+        assert!(!fx.reloader.set_trial(Some((1, Arc::new(table)))));
         assert_eq!(fx.poll(), None);
         // A file saved meanwhile counts afterwards.
         assert_eq!(fx.user(1, ok("pointer.speed = 90")), None);
@@ -645,6 +660,8 @@ mod tests {
         ));
         fx.poll();
         assert_eq!(fx.reloader.current.pointer.speed, 60);
+        assert_eq!(fx.reloader.trial(), None);
+        assert_eq!(fx.reloader.files()[1].1["pointer"]["speed"], 60.into());
     }
 
     /// Reloader fed by the test instead of reader threads.
@@ -674,6 +691,7 @@ mod tests {
                     user_applies: false,
                     trial: None,
                     last_trial: Instant::now(),
+                    trial_applies: false,
                     changed: false,
                     wake: sync_channel(1),
                 },

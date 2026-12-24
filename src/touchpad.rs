@@ -25,7 +25,7 @@ use toml::Table;
 use crate::apple_parse::TouchSource;
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::{ClickConfig, Config, ForceConfig, HapticsConfig, PadId};
-use crate::control::live::{Buzz, Live as Feed};
+use crate::control::live::{Buzz, Feed};
 use crate::control::state::{Live, Native, Trackpad};
 use crate::daemon::{lock_bounded, PumpManager, PROXY_ACQUIRE_TIMEOUT, STATE_PATIENCE};
 use crate::display::DisplayRate;
@@ -668,7 +668,7 @@ fn attach(
     )
     .with_native_pad(geometry, pad.kernel_lifts_late);
     proxy.set_display(Arc::clone(display));
-    proxy.set_live(Arc::clone(feed));
+    proxy.set_feed(Arc::clone(feed));
     let proxy = Arc::new(Mutex::new(proxy));
     let stop = Arc::new(AtomicBool::new(false));
     let (worker, control) = spawn_pump(

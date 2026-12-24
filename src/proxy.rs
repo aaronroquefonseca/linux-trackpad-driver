@@ -127,7 +127,7 @@ use crate::clicks::{
     self, AxisRange, ClickEvent, ClickLevel, ClickMachine, FrameOutcome, PadGeometry,
 };
 use crate::config::{ClickAction, Config, Gesture};
-use crate::control::live::{Buzz, Fired, Live, Sample, Touch};
+use crate::control::live::{Buzz, Feed, Fired, Sample, Touch};
 use crate::gestures::GestureTracker;
 use crate::init::{DeviceReadyEvent, DeviceReadyHub, ReadyKind};
 
@@ -341,7 +341,7 @@ pub struct ClickProxy<G, U, H, S> {
     report_rate: ReportRate,
     display: std::sync::Arc<crate::display::DisplayRate>,
     /// For a settings app.
-    live: Arc<Live>,
+    feed: Arc<Feed>,
     auto_rate: Option<u32>,
     /// Last frame's spoofed count and touching real-id mask (`None` = real
     /// contacts emitted).
@@ -470,7 +470,7 @@ where
             motion: None,
             report_rate: ReportRate::default(),
             display: Default::default(),
-            live: Default::default(),
+            feed: Default::default(),
             auto_rate: None,
             spoof_key: None,
             contact_slots: [None; 16],
@@ -496,13 +496,14 @@ where
         self.display = display;
     }
 
+    /// Where a watching app gets touches from.
+    pub fn set_feed(&mut self, feed: Arc<Feed>) {
+        self.feed = feed;
+    }
+
     /// Serve a non-Apple pad: use its coordinate space and pass on the
     /// buttons its source reports, also while fingers rest on it.
     /// `kernel_lifts_late`: see [`KERNEL_LIFT_DELAY`].
-    pub fn set_live(&mut self, live: Arc<Live>) {
-        self.live = live;
-    }
-
     pub fn with_native_pad(mut self, geometry: PadGeometry, kernel_lifts_late: bool) -> Self {
         self.native_pad = Some(geometry);
         self.kernel_lifts_late = kernel_lifts_late;
@@ -1032,7 +1033,7 @@ where
                 return Ok((None, PumpActivity::Frame));
             }
         };
-        if self.live.is_watched() {
+        if self.feed.is_watched() {
             let edges = [&edges.slide, &edges.first, &edges.force];
             let presses = edges.into_iter().flatten().filter(|press| !press.is_none());
             let gesture = gesture.and_then(|gesture| {
@@ -1078,6 +1079,7 @@ where
             && !frame.fingers.iter().any(clicks::touch_present)
         {
             self.machine.cancel_pending_press_at(now);
+            self.report_live(None, Vec::new());
             self.release_held(phys_down)?;
         }
         // Slide re-select: a count change onto a different action ends the
@@ -1208,7 +1210,7 @@ where
         let Some(node) = self.attached_node.as_deref() else {
             return;
         };
-        if !self.live.is_watched() {
+        if !self.feed.is_watched() {
             return;
         }
         let pad = self.geometry();
@@ -1238,7 +1240,7 @@ where
             (machine.active(), "click"),
             (machine.slide_active(), "slide"),
         ];
-        self.live.report(Sample {
+        self.feed.report(Sample {
             node: crate::control::live::node_name(node),
             touches: frame.map(|frame| {
                 let touching = frame
@@ -3107,8 +3109,8 @@ mod tests {
             Ok(Some(frame(vec![corner], 0))),
         ];
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
-        let live = Arc::new(Live::default());
-        px.set_live(Arc::clone(&live));
+        let feed = Arc::new(Feed::default());
+        px.set_feed(Arc::clone(&feed));
         let node = crate::control::live::node_name(px.attached_node.as_deref().unwrap());
         let mut cfg = Config::default();
         cfg.click.click_1 = "a".into();
@@ -3118,13 +3120,13 @@ mod tests {
         let mut step = |px: &mut DualTestProxy, ms: u64| {
             px.handle_frame_at(&cfg, t0 + std::time::Duration::from_millis(ms))
                 .unwrap();
-            pads.collect(&live);
+            pads.add(&feed.take());
             pads.news().map(|mut news| news[&node].take())
         };
         assert_eq!(step(&mut px, 0), None, "nobody watches");
         px.buzz(&cfg, Buzz::Click);
         assert_eq!(haptic.calls.lock().unwrap().len(), 1, "only the press");
-        live.set_watched(true);
+        feed.set_watched(true);
         assert_eq!(
             step(&mut px, 10).unwrap(),
             serde_json::json!({
@@ -3141,7 +3143,7 @@ mod tests {
         let key = serde_json::json!([{ "key": "click.click_1", "action": "a" }]);
         assert_eq!(fired, key);
         px.teardown_session("test");
-        pads.collect(&live);
+        pads.add(&feed.take());
         let end = pads.news().unwrap();
         assert_eq!(end[&node]["touches"], serde_json::json!([]));
         assert!(end[&node]["pressed"].is_null());
@@ -9009,10 +9011,15 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         );
         let mut cfg = five_slide_cfg();
         cfg.click.click_5 = "super+left".into();
+        let feed = Arc::new(Feed::default());
+        feed.set_watched(true);
+        px.set_feed(Arc::clone(&feed));
         let t0 = std::time::Instant::now();
         for ms in [0, 10, 11, 50, 100] {
             px.handle_frame_at(&cfg, ms_after(t0, ms)).unwrap();
         }
+        let last = feed.take().pop().unwrap();
+        assert_eq!(last.pressed, None, "a watching app sees the end too");
         assert!(key_values(&sinks.pointer, BTN_LEFT).is_empty());
         assert_eq!(key_values(&sinks.extras, 125), vec![1, 0]);
     }

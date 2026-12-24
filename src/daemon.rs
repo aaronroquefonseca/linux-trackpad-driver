@@ -942,20 +942,20 @@ struct Trackpads {
     /// trackpad, so no further ones are served.
     pinned: bool,
     display: std::sync::Arc<crate::display::DisplayRate>,
-    live: std::sync::Arc<control::live::Live>,
+    feed: std::sync::Arc<control::live::Feed>,
     managers: std::sync::Mutex<Vec<std::sync::Arc<DaemonManager>>>,
 }
 
 impl Trackpads {
     fn new(cfg: &Config) -> Self {
         let display = Default::default();
-        let live = Default::default();
-        let first = spawn_manager(cfg, &display, &live);
+        let feed = Default::default();
+        let first = spawn_manager(cfg, &display, &feed);
         Self {
             cfg: std::sync::Mutex::new(cfg.clone()),
             pinned: std::env::var_os(crate::evdev::EVDEV_ENV).is_some_and(|pin| !pin.is_empty()),
             display,
-            live,
+            feed,
             managers: std::sync::Mutex::new(vec![first]),
         }
     }
@@ -1007,7 +1007,7 @@ impl Trackpads {
                 return;
             }
             None => {
-                let new = spawn_manager(&self.cfg(), &self.display, &self.live);
+                let new = spawn_manager(&self.cfg(), &self.display, &self.feed);
                 self.managers
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
@@ -1281,7 +1281,7 @@ pub fn subscribe_click_proxy(cfg: &Config, ready_hub: &DeviceReadyHub) -> Daemon
 fn spawn_manager(
     cfg: &Config,
     display: &std::sync::Arc<crate::display::DisplayRate>,
-    live: &std::sync::Arc<control::live::Live>,
+    feed: &std::sync::Arc<control::live::Feed>,
 ) -> std::sync::Arc<DaemonManager> {
     let uinput_node = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let mut proxy = DaemonProxy::new(
@@ -1295,7 +1295,7 @@ fn spawn_manager(
         PumpSource::Idle,
     );
     proxy.set_display(std::sync::Arc::clone(display));
-    proxy.set_live(std::sync::Arc::clone(live));
+    proxy.set_feed(std::sync::Arc::clone(feed));
     let proxy = std::sync::Arc::new(std::sync::Mutex::new(proxy));
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (thread, control) = crate::pump::spawn_pump(
@@ -1544,8 +1544,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
     let control = Control::start(
         control::socket_path(&sock),
         reloader.waker(),
-        std::sync::Arc::clone(&session.trackpads.live),
+        std::sync::Arc::clone(&session.trackpads.feed),
         control::live::screen_is_locked,
+        reloader.per_user(),
     )
     .inspect_err(|e| log::warn!("control: no socket for settings apps: {e:#}"))
     .ok();
@@ -1556,7 +1557,7 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
     let mut touchpad = crate::touchpad::TouchpadSession::new(
         &cfg,
         std::sync::Arc::clone(&session.trackpads.display),
-        std::sync::Arc::clone(&session.trackpads.live),
+        std::sync::Arc::clone(&session.trackpads.feed),
     );
     let mut touchpad_failure = None;
     while shutdown_running() {
@@ -1571,9 +1572,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             break;
         }
         let now = std::time::Instant::now();
-        if let Some(control) = &control {
-            reloader.set_trial(control.trial());
-        }
+        let newest_trial = control
+            .as_ref()
+            .is_none_or(|control| reloader.set_trial(control.trial()));
         if let Some(changed) = reloader.poll() {
             waiting = Some(changed);
         }
@@ -1586,12 +1587,12 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         {
             crate::config::init_logging(&next.log_level);
             // An app may try a lot of them.
-            let level = match reloader.trial() {
-                Some(_) => log::Level::Debug,
-                None => log::Level::Info,
-            };
-            log::log!(level, "config: applied {}", reloader.sources());
-            crate::touchpad::warn_if_inactive(&next);
+            if reloader.trial().is_some() {
+                log::debug!("config: applied {}", reloader.sources());
+            } else {
+                log::info!("config: applied {}", reloader.sources());
+                crate::touchpad::warn_if_inactive(&next);
+            }
             // The verify pass re-initializes nodes at a new rate. When
             // `enhanced_clicks` was turned on it also attaches the session,
             // right after `apply_config` saw the trackpad idle.
@@ -1605,7 +1606,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         }
         if let Some(control) = &control {
             control.set_active(reloader.active(), reloader.system());
-            if let Some((node, kind)) = control.take_buzz() {
+            // Not with settings the app has replaced already.
+            let buzz = newest_trial.then(|| control.take_buzz()).flatten();
+            if let Some((node, kind)) = buzz {
                 let wanted = waiting.as_ref().unwrap_or(&cfg);
                 session.buzz(&node, kind, wanted);
                 touchpad.buzz(&node, kind, wanted);
@@ -4041,7 +4044,7 @@ mod tests {
         let hub = hub();
         let session = subscribe_click_proxy(&Config::default(), &hub);
         let trackpads = &session.trackpads;
-        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.live);
+        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
         trackpads.managers.lock().unwrap().push(second);
         let all = trackpads.all();
         for (n, manager) in all.iter().enumerate() {
@@ -4087,7 +4090,7 @@ mod tests {
         let hub = hub();
         let session = subscribe_click_proxy(&Config::default(), &hub);
         let trackpads = &session.trackpads;
-        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.live);
+        let second = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
         trackpads.managers.lock().unwrap().push(second);
         let all = trackpads.all();
         for (n, manager) in all.iter().enumerate() {
@@ -4141,7 +4144,7 @@ mod tests {
 
         // A manager that served another trackpad takes over the new one's.
         // The attach itself fails right after: there is no such device.
-        let reused = spawn_manager(&Config::default(), &trackpads.display, &trackpads.live);
+        let reused = spawn_manager(&Config::default(), &trackpads.display, &trackpads.feed);
         for (n, expected) in [(1, 150), (0, 100)] {
             let event = init::usb_ready(&format!("/dev/hidraw9{n}"));
             reused.attach(&event, &section(150));
@@ -4174,7 +4177,7 @@ mod tests {
         let session = subscribe_click_proxy(&Config::default(), &hub);
         let trackpads = &session.trackpads;
         for _ in 0..2 {
-            let new = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.live);
+            let new = spawn_manager(&trackpads.cfg(), &trackpads.display, &trackpads.feed);
             trackpads.managers.lock().unwrap().push(new);
         }
         let all = trackpads.all();
@@ -4535,7 +4538,7 @@ mod tests {
                 pinned: false,
                 cfg: Mutex::new(cfg),
                 display: Default::default(),
-                live: Default::default(),
+                feed: Default::default(),
                 managers: Mutex::new(vec![Arc::new(manager)]),
             }),
         };

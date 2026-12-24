@@ -28,7 +28,7 @@ use crate::schema;
 pub mod live;
 pub mod state;
 
-use live::{Buzz, Live, Pads, Screen};
+use live::{Buzz, Feed, Pads, Screen};
 
 /// Raised when an existing message changes its meaning. New fields and new
 /// methods do not raise it.
@@ -65,6 +65,8 @@ struct Shared {
     active: Option<u32>,
     /// What user files are checked against.
     system: Option<Table>,
+    /// Not with `-c` or `$LTD_CONFIG`.
+    takes_user_files: bool,
     subscribers: usize,
     /// For subscribers, and its number. `None` = not known yet.
     state: Option<Value>,
@@ -105,8 +107,9 @@ impl Control {
     pub fn start(
         path: PathBuf,
         wake_daemon: SyncSender<()>,
-        live: Arc<Live>,
+        feed: Arc<Feed>,
         screen_is_locked: fn() -> bool,
+        takes_user_files: bool,
     ) -> Result<Self> {
         match std::fs::remove_file(&path) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e).context("old socket"),
@@ -119,7 +122,10 @@ impl Control {
         let (wake, woken) = UnixStream::pair()?;
         wake.set_nonblocking(true)?;
         woken.set_nonblocking(true)?;
-        let shared = Arc::new(Mutex::new(Shared::default()));
+        let shared = Arc::new(Mutex::new(Shared {
+            takes_user_files,
+            ..Shared::default()
+        }));
         let server = Server {
             shared: Arc::clone(&shared),
             listener,
@@ -127,10 +133,11 @@ impl Control {
             wake_daemon,
             clients: Vec::new(),
             accepted: 0,
-            live,
-            pads: Pads::default(),
+            feed,
             live_due: Instant::now(),
             screen: Screen::new(screen_is_locked),
+            screen_is_locked,
+            active: None,
         };
         let thread = std::thread::Builder::new()
             .name("control".into())
@@ -220,7 +227,8 @@ struct Client {
     /// When output was last taken, or started waiting.
     progress: Instant,
     subscribed: bool,
-    watching: bool,
+    /// Touches on their way to it, while it watches.
+    pads: Option<Pads>,
     /// The last state this client was sent.
     revision: u64,
 }
@@ -232,11 +240,12 @@ struct Server {
     wake_daemon: SyncSender<()>,
     clients: Vec<Client>,
     accepted: u64,
-    live: Arc<Live>,
-    pads: Pads,
+    feed: Arc<Feed>,
     /// When touches may be sent again.
     live_due: Instant,
     screen: Screen,
+    screen_is_locked: fn() -> bool,
+    active: Option<u32>,
 }
 
 impl Server {
@@ -252,6 +261,11 @@ impl Server {
                 shared.active
             };
             self.clients.retain(|client| Some(client.uid) == active);
+            if std::mem::replace(&mut self.active, active) != active {
+                // Of the previous user.
+                self.feed.take();
+                self.screen = Screen::new(self.screen_is_locked);
+            }
             self.accept(active);
             let shared = &self.shared;
             self.clients
@@ -263,24 +277,33 @@ impl Server {
 
     /// Whoever takes them slowly gets fewer positions, but every action.
     fn send_touches(&mut self) {
-        let wanted = self.clients.iter().any(|client| client.watching);
+        let wanted = self.clients.iter().any(|client| client.pads.is_some());
         let open = self.screen.is_open(wanted);
-        self.live.set_watched(open);
-        if open {
-            self.pads.collect(&self.live);
-        } else {
-            self.pads.lift_all(&self.live);
-        }
+        self.feed.set_watched(open);
+        let samples = self.feed.take();
         let now = Instant::now();
-        let mut watching = self.clients.iter().filter(|client| client.watching);
-        if now < self.live_due || !watching.all(|client| client.output.is_empty()) {
-            return;
-        }
-        let Some(news) = self.pads.news() else { return };
-        self.live_due = now + LIVE_INTERVAL;
+        let is_due = now >= self.live_due;
         let shared = &self.shared;
-        self.clients
-            .retain_mut(|client| !client.watching || client.send_live(&news, shared).is_ok());
+        let mut sent = false;
+        self.clients.retain_mut(|client| {
+            let Some(pads) = &mut client.pads else {
+                return true;
+            };
+            if open {
+                pads.add(&samples);
+            } else {
+                pads.lift_all();
+            }
+            if !is_due || !client.output.is_empty() {
+                return true;
+            }
+            let Some(news) = pads.news() else { return true };
+            sent = true;
+            client.send_live(&news, shared).is_ok()
+        });
+        if sent {
+            self.live_due = now + LIVE_INTERVAL;
+        }
     }
 
     /// Until a client, the daemon loop or the clock needs something.
@@ -304,7 +327,7 @@ impl Server {
             };
             fds.push(poll(client.stream.as_raw_fd(), events));
         }
-        if self.clients.iter().any(|client| client.watching) {
+        if self.clients.iter().any(|client| client.pads.is_some()) {
             timeout = LIVE_INTERVAL.as_millis() as libc::c_int;
         }
         // SAFETY: `fds` is valid for its length, and every descriptor in it is
@@ -353,7 +376,7 @@ impl Server {
                 output: Vec::new(),
                 progress: Instant::now(),
                 subscribed: false,
-                watching: false,
+                pads: None,
                 revision: 0,
             });
         }
@@ -493,7 +516,7 @@ impl Client {
             }
             "watch" => match params.get("on").map_or(Some(true), Value::as_bool) {
                 Some(on) => {
-                    self.watching = on;
+                    self.pads = on.then(|| self.pads.take().unwrap_or_default());
                     json!({})
                 }
                 None => return error(id, "bad_request", "want on: true or false"),
@@ -511,6 +534,10 @@ impl Client {
                     );
                 };
                 let mut shared = lock(shared);
+                // The user may have changed since this round began.
+                if shared.active != Some(self.uid) {
+                    return error(id, "refused", "not active any more");
+                }
                 if shared
                     .last_buzz
                     .is_some_and(|last| last.elapsed() < BUZZ_INTERVAL)
@@ -521,6 +548,9 @@ impl Client {
                 shared.buzz = Some((node.to_string(), kind));
                 shared.has_orders = true;
                 json!({})
+            }
+            "try" if !lock(shared).takes_user_files => {
+                return error(id, "refused", "-c or LTD_CONFIG turns user settings off");
             }
             "try" => match self.start_trial(&params, shared) {
                 Ok(problems) => json!({ "problems": problems }),
@@ -611,7 +641,7 @@ mod tests {
 
     struct Fixture {
         control: Control,
-        live: Arc<Live>,
+        feed: Arc<Feed>,
         woken: Receiver<()>,
         _dir: tempfile::TempDir,
     }
@@ -619,20 +649,21 @@ mod tests {
     impl Fixture {
         /// Serving the user who runs the tests.
         fn new() -> Self {
-            Self::with_screen(|| false)
+            Self::with(|| false, true)
         }
 
-        fn with_screen(is_locked: fn() -> bool) -> Self {
+        fn with(is_locked: fn() -> bool, takes_user_files: bool) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = socket_path(dir.path().join("driver.sock").to_str().unwrap());
             std::fs::write(&path, "left behind").unwrap();
             let (wake, woken) = sync_channel(1);
-            let live = Arc::new(Live::default());
-            let control = Control::start(path, wake, Arc::clone(&live), is_locked).unwrap();
+            let feed = Arc::new(Feed::default());
+            let control =
+                Control::start(path, wake, Arc::clone(&feed), is_locked, takes_user_files).unwrap();
             control.set_active(Some(unsafe { libc::geteuid() }), None);
             Self {
                 control,
-                live,
+                feed,
                 woken,
                 _dir: dir,
             }
@@ -807,7 +838,7 @@ mod tests {
             output: Vec::new(),
             progress: Instant::now(),
             subscribed: false,
-            watching: false,
+            pads: None,
             revision: 0,
         };
         (client, other)
@@ -835,30 +866,36 @@ mod tests {
         let fx = Fixture::new();
         let (mut app, mut other) = (fx.connect(), fx.connect());
         assert_eq!(app.ask(r#"{"method":"watch"}"#)["result"], json!({}));
-        wait_until(|| fx.live.is_watched());
-        fx.live.report(pressed("click"));
+        wait_until(|| fx.feed.is_watched());
+        fx.feed.report(pressed("click"));
         let event = app.read().unwrap();
         assert_eq!(event["event"], "live");
         assert_eq!(event["data"]["hidraw4"]["pressed"], "click");
         assert_eq!(other.ask(r#"{"id":2,"method":"hello"}"#)["id"], 2);
+        // One that does not read holds up nobody else.
+        other.ask(r#"{"method":"watch"}"#);
+        other.send(&"{\"method\":\"schema\"}\n".repeat(100));
+        fx.feed.report(pressed("force"));
+        assert_eq!(app.read().unwrap()["data"]["hidraw4"]["pressed"], "force");
+        drop(other);
         // Not reported any more, but the last press is over for the app.
         app.send("{\"id\":3,\"method\":\"watch\",\"params\":{\"on\":false}}\n");
         assert_eq!(app.read().unwrap()["id"], 3);
-        wait_until(|| !fx.live.is_watched());
+        wait_until(|| !fx.feed.is_watched());
         app.ask(r#"{"method":"watch"}"#);
-        wait_until(|| fx.live.is_watched());
+        wait_until(|| fx.feed.is_watched());
         drop(app);
-        wait_until(|| !fx.live.is_watched());
+        wait_until(|| !fx.feed.is_watched());
     }
 
     #[test]
     fn a_locked_screen_shows_no_touches() {
-        let fx = Fixture::with_screen(|| true);
+        let fx = Fixture::with(|| true, true);
         let mut app = fx.connect();
         app.ask(r#"{"method":"watch"}"#);
-        fx.live.report(pressed("click"));
+        fx.feed.report(pressed("click"));
         std::thread::sleep(Duration::from_millis(50));
-        assert!(!fx.live.is_watched());
+        assert!(!fx.feed.is_watched());
         assert_eq!(app.ask(r#"{"id":1,"method":"hello"}"#)["id"], 1);
     }
 
@@ -922,6 +959,10 @@ mod tests {
         let started = Instant::now();
         wait_until(|| speed(&fx).is_none());
         assert!(started.elapsed() > Duration::from_millis(800));
+
+        let pinned = Fixture::with(|| false, false);
+        let answer = start(&mut pinned.connect(), 50, 5);
+        assert_eq!(answer["error"]["code"], "refused");
 
         start(&mut third, 90, 60);
         fx.control.set_active(Some(u32::MAX - 7), None);

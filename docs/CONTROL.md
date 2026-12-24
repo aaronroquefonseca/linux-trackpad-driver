@@ -132,11 +132,13 @@ any, nothing changes. In `subscribe`, these settings have the `from` of the user
 file's, and `waiting` counts for them too.
 
 It ends when the time is up, with `"text": null`, when the connection that
-started it closes, and when the user changes. The driver keeps the time, so it
+started it closes, and when the user changes; like those of the user file, the
+settings stay until the next user's file is read, at most 0.25 s. The driver keeps the time, so it
 ends even if the app hangs or no click works any more. The last `try` wins: the
 end of an older one's time or connection does not end it, but `"text": null` ends
 it from any connection. New settings apply at most five times a second, the last
-ones always.
+ones always. With `-c` or `$LTD_CONFIG`, which turn user files off, it is
+`refused`.
 
 - To keep the settings, write them to the user file, wait until it is `applied`
   with your `hash`, and then end the trial. Nothing changes in between.
@@ -170,7 +172,7 @@ Sends touches until `params.on` is `false`, for example:
 At most 60 messages a second. An app that reads slowly gets fewer positions, but
 every action. The last message of a touch has no `touches` and no `pressed`,
 also when the trackpad is unplugged. Nothing is sent while the screen is locked,
-as far as logind knows, from up to a second after locking.
+as far as logind knows, from at most two seconds after locking.
 
 ## `buzz`
 
