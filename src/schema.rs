@@ -311,6 +311,26 @@ impl From<String> for Problem {
 /// Everything wrong with a user file on top of `system`. Empty when the
 /// driver would apply it.
 pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
+    check_with(text, Scope::Driver, |text| {
+        reload::parse_user_layer(text, system).map(drop)
+    })
+}
+
+/// The same for a system file.
+pub fn check_system(text: &str) -> Vec<Problem> {
+    check_with(text, Scope::System, |text| {
+        reload::parse_layer(text).map(drop)
+    })
+}
+
+/// `scope`: the widest one the file may set. `parse` is the real check. It
+/// stops at the first problem, but also knows ids and values that depend on
+/// each other.
+fn check_with(
+    text: &str,
+    scope: Scope,
+    parse: impl Fn(&str) -> anyhow::Result<()>,
+) -> Vec<Problem> {
     if text.len() > reload::MAX_CONFIG_BYTES {
         return vec![reload::too_large().into()];
     }
@@ -334,19 +354,23 @@ pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
             ..Problem::from(format!("want schema_version = {SCHEMA_VERSION}"))
         });
     }
-    check_values(&shared, "", None, &mut problems);
+    check_values(&shared, "", scope, None, &mut problems);
     let sections = sections.as_ref().and_then(Value::as_array);
     for (index, section) in sections.into_iter().flatten().enumerate() {
         if let Some(section) = section.as_table() {
             let mut section = section.clone();
             section.remove("id");
-            check_values(&section, "", Some(index + 1), &mut problems);
+            check_values(
+                &section,
+                "",
+                Scope::Trackpad,
+                Some(index + 1),
+                &mut problems,
+            );
         }
     }
     if problems.is_empty() {
-        // The real check. It stops at the first problem, but also knows ids
-        // and values that depend on each other.
-        if let Err(e) = reload::parse_user_layer(text, system) {
+        if let Err(e) = parse(text) {
             problems.push(format!("{e:#}").into());
         }
     }
@@ -355,23 +379,32 @@ pub fn check(text: &str, system: Option<&Table>) -> Vec<Problem> {
 
 /// Problems of the values below `prefix`. An unknown name is one problem, no
 /// matter what is in it: a small file can hold a lot of long paths.
-fn check_values(table: &Table, prefix: &str, trackpad: Option<usize>, problems: &mut Vec<Problem>) {
+fn check_values(
+    table: &Table,
+    prefix: &str,
+    scope: Scope,
+    trackpad: Option<usize>,
+    problems: &mut Vec<Problem>,
+) {
     for (name, value) in table {
         if problems.len() >= MAX_PROBLEMS {
             return;
         }
         let key = format!("{prefix}{name}");
         let inside = format!("{key}.");
-        let result = if let Some(setting) = find(&key) {
+        let result = if let Some(setting) = settings().iter().find(|setting| setting.key == key) {
             if trackpad.is_some() && setting.scope != Scope::Trackpad {
                 Err("cannot be set for a single trackpad".to_string())
+            } else if setting.scope == Scope::System && scope != Scope::System {
+                // The driver ignores it there, so its limits do not matter.
+                Ok(())
             } else {
                 setting.check(value)
             }
         } else if !settings().iter().any(|s| s.key.starts_with(&inside)) {
             Err("no such setting".to_string())
         } else if let Value::Table(table) = value {
-            check_values(table, &inside, trackpad, problems);
+            check_values(table, &inside, scope, trackpad, problems);
             Ok(())
         } else {
             Err("want a table".to_string())
@@ -385,18 +418,6 @@ fn check_values(table: &Table, prefix: &str, trackpad: Option<usize>, problems: 
             });
         }
     }
-}
-
-/// The setting `key` sets. Finger counts in `[spoof]` are numbers, so `01` is
-/// `1`.
-fn find(key: &str) -> Option<&'static Setting> {
-    let number = key.starts_with("spoof.").then(|| key.rsplit_once('.'));
-    let number = number.flatten().and_then(|(table, number)| {
-        let number: u8 = number.parse().ok()?;
-        Some(format!("{table}.{number}"))
-    });
-    let key = number.as_deref().unwrap_or(key);
-    settings().iter().find(|setting| setting.key == key)
 }
 
 /// A setting's value on one trackpad.
@@ -430,7 +451,7 @@ pub fn effective(
     for (name, table) in files {
         for (is_section, part) in config::parts_for(table, pad) {
             for (key, value) in leaves(&part) {
-                if let Some(effective) = find(&key).and_then(|s| all.get_mut(&s.key)) {
+                if let Some(effective) = all.get_mut(&key) {
                     effective.value = value.clone();
                     effective.from = match is_section {
                         true => format!("{name}_trackpad"),
@@ -553,7 +574,10 @@ mod tests {
         );
         assert_eq!(check("schema_version = 1\ntrackpad = 5", None).len(), 1);
         assert_eq!(check("pointer = 5\nschema_version = 1", None).len(), 1);
-        assert_eq!(check("schema_version = 1\n[spoof.click]\n01 = 2", None), []);
+        // Ignored in a user file, as long as it can be read at all.
+        let ignored = "schema_version = 1\ndevice.polling_rate = 0";
+        assert_eq!(check(ignored, None), []);
+        assert_eq!(check_system(ignored).len(), 1);
         let large = "#".repeat(reload::MAX_CONFIG_BYTES + 1);
         assert_eq!(check(&large, None), [reload::too_large().into()]);
         // One problem, and not a copy of the long name for each value.
@@ -573,7 +597,7 @@ mod tests {
         let system: Table = toml::from_str(
             "schema_version = 1\npointer.speed = 50\nclick.margin = 6\n\
              click.click_1 = { action = \"a\", stagger_ms = 5 }\n\
-             [[trackpad]]\nid = \"Pad\"\nclick.margin = 7\nspoof.click.02 = 3",
+             [[trackpad]]\nid = \"Pad\"\nclick.margin = 7\nspoof.click.2 = 3",
         )
         .unwrap();
         let user: Table = toml::from_str("schema_version = 1\npointer.speed = 60").unwrap();

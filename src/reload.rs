@@ -341,9 +341,13 @@ impl Layer {
                     self.label
                 );
                 self.problems = match &self.last {
-                    Some(Ok(Some(text))) => schema::check(text, system),
-                    _ => vec![reason.into()],
+                    Some(Ok(Some(text))) if self.is_user => schema::check(text, system),
+                    Some(Ok(Some(text))) => schema::check_system(text),
+                    _ => Vec::new(),
                 };
+                if self.problems.is_empty() {
+                    self.problems.push(reason.into());
+                }
                 false
             }
         }
@@ -477,7 +481,19 @@ impl Reloader {
 
     /// The files behind the settings, by name, lowest priority first.
     pub fn files(&self) -> Vec<(&'static str, Table)> {
-        let system = self.system.table.clone().map(|table| ("system", table));
+        let system = match &self.system.table {
+            Some(table) => Some(("system", table.clone())),
+            // Never readable: what startup chose instead.
+            None if !self.system.problems.is_empty() => {
+                let mut fallback = Table::new();
+                fallback.insert(
+                    "enhanced_clicks".into(),
+                    self.current.enhanced_clicks.into(),
+                );
+                Some(("default", fallback))
+            }
+            None => None,
+        };
         let user = self.user.as_ref().filter(|_| self.user_applies);
         let user = user
             .and_then(|(_, user)| user.table.clone())
@@ -818,6 +834,23 @@ haptic = 7
         assert!(fx.reloader.files().is_empty());
         fx.user(1000, Ok(None));
         assert_eq!(fx.reloader.state()["user"]["status"], "absent");
+    }
+
+    #[test]
+    fn a_system_file_that_was_never_good_is_rejected_not_absent() {
+        let mut fx = Fixture::new(ConfigSourceKind::Installed);
+        // What startup falls back to.
+        fx.reloader.current.enhanced_clicks = false;
+        // Only a system file's `[device]` counts.
+        fx.system(ok("device.polling_rate = 0"));
+        let system = &fx.reloader.state()["system"];
+        assert_eq!(system["status"], "rejected");
+        assert_eq!(system["problems"][0]["key"], "device.polling_rate");
+        let files = fx.reloader.files();
+        assert_eq!(files[0].0, "default");
+        assert_eq!(files[0].1["enhanced_clicks"].as_bool(), Some(false));
+        fx.system(ok(""));
+        assert_eq!(fx.reloader.files()[0].0, "system");
     }
 
     #[test]

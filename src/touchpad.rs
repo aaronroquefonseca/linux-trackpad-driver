@@ -297,6 +297,8 @@ type PadManager =
 /// A touchpad that is grabbed and served.
 struct LivePad {
     id: PadId,
+    /// Its node, which no other pad has.
+    event: String,
     manager: PadManager,
     worker: JoinHandle<()>,
     /// The grabbed open file, to release it without the pump's help.
@@ -399,6 +401,8 @@ impl TouchpadSession {
             }
         }
         self.cfg = cfg;
+        // It may name a pad only the previous user's settings know.
+        self.last_problem.clear();
         if self.live.is_none() {
             self.next_scan = now;
         }
@@ -469,14 +473,17 @@ impl TouchpadSession {
         let selected = (!chosen.is_empty()).then(|| select(chosen, &pads));
         let describe = |pad: &PadInfo| {
             let id = pad.pad_id();
-            if let Some(live) = self.live.as_ref().filter(|live| live.id == id) {
+            if let Some(live) = self.live.as_ref().filter(|live| live.event == pad.event) {
                 let (report_hz, auto_hz) =
                     lock_bounded(live.manager.proxy(), STATE_PATIENCE)?.rates_hz();
                 let served = self.cfg.as_ref().map(|cfg| cfg.for_trackpad(&id));
                 let own = wanted.for_trackpad(&id);
                 let now = Live {
                     native: None,
-                    output_hz: own.pointer.output_rate_hz.or(auto_hz),
+                    output_hz: served
+                        .as_ref()
+                        .and_then(|served| served.pointer.output_rate_hz)
+                        .or(auto_hz),
                     waiting: served.as_ref() != Some(&own),
                     report_hz,
                 };
@@ -651,6 +658,7 @@ fn attach(cfg: &Config, pad: &PadInfo, display: &Arc<DisplayRate>) -> Result<Opt
     );
     let live = LivePad {
         id: pad.pad_id(),
+        event: pad.event.clone(),
         manager: PumpManager::new(proxy, stop, || PumpSource::Idle).with_control(control),
         worker,
         grabbed: file,
