@@ -23,6 +23,9 @@ laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 - Automatic reconnection and suspend/resume handling.
 - Fully userspace: no custom kernel modules, no DKMS.
 
+A desktop app for the settings is in the works. [`app/`](app/README.md) has a
+preview that runs on example trackpads only.
+
 ## Install
 
 ### Arch Linux (AUR)
