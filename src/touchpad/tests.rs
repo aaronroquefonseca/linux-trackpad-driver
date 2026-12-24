@@ -658,6 +658,14 @@ fn report_names_the_pad_its_tier_and_what_is_inactive() {
     let pressure = report(Some(&cfg), &class).text;
     assert!(pressure.contains("sensitivity"));
 
+    let name = evdev_generic::scan(&class)[0].name.clone();
+    let own = Config::parse(&format!(
+        "schema_version = 1\ntouchpad.device = \"auto\"\n\
+         [[trackpad]]\nid = {name:?}\nclick.margin = 9"
+    ));
+    let own = report(Some(&own.unwrap()), &class).text;
+    assert!(own.contains("sensitivity"), "its section counts: {own}");
+
     let dir = tempfile::tempdir().unwrap();
     let mut haptic = Config::default();
     haptic.touchpad.device = "auto".to_string();

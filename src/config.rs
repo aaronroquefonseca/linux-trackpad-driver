@@ -1018,7 +1018,7 @@ impl Config {
             );
         }
         for (index, section) in self.trackpad.iter().enumerate() {
-            // By number: the journal must not show ids.
+            // By number, to keep ids out of the journal.
             let number = index + 1;
             let ids = &section.id;
             anyhow::ensure!(
