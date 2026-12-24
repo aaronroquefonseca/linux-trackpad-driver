@@ -51,8 +51,9 @@ trackpad does not support.
 
 ## Still open
 
-- The connection to the driver: a socket that lists trackpads and settings, and
-  sends live pressure. The app will save to your own config file itself.
+- The connection to the driver. The driver gets a socket that lists trackpads and
+  settings in [#128](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/128);
+  live pressure comes later. The app will save to your own config file itself.
 - Saving a trackpad's own values. The driver gets a place for them in
   [#126](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/126).
 - Color: trackpads do not report theirs in any way we found, so you pick it.

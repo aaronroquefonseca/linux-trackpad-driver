@@ -136,10 +136,7 @@ pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
 
 pub fn turn_on(ctx: &Ctx, on: bool) {
     let pad = ctx.read(|s| s.pad().clone());
-    // Whether a trackpad is used is never a setting of its own.
-    let scope = ctx.read(|s| s.scope);
     ctx.change(|s| {
-        s.scope = crate::settings::Scope::All;
         let mut values = vec![];
         if pad.model.is_magic() || on {
             values.push(("enhanced_clicks", Value::Bool(on)));
@@ -149,7 +146,6 @@ pub fn turn_on(ctx: &Ctx, on: bool) {
             values.push(("touchpad.device", Value::text(name)));
         }
         s.set(&values).expect("valid settings");
-        s.scope = scope;
     });
 }
 

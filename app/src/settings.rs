@@ -74,6 +74,11 @@ impl Catalog {
     }
 }
 
+/// Settings the driver has only once, not for each trackpad.
+fn for_whole_driver(key: &str) -> bool {
+    key == "enhanced_clicks" || key.starts_with("touchpad.")
+}
+
 type Layer = BTreeMap<String, Value>;
 
 #[derive(Clone, PartialEq, Default, Debug)]
@@ -211,7 +216,7 @@ impl Settings {
         let name = format!("{:?} {scope:?} {}", values.first().map(|v| v.0), pad.id);
         self.edit(&name, |layers, catalog| {
             for (key, value) in values {
-                if scope == Scope::ThisOne {
+                if scope == Scope::ThisOne && !for_whole_driver(key) {
                     let own = layers.own.entry(pad.id.into()).or_default();
                     own.insert(key.to_string(), value.clone());
                     continue;
@@ -371,6 +376,19 @@ mod tests {
         set(&mut s, a, Scope::All, 50);
         assert_eq!((s.int(a, KEY), s.int(b, KEY)), (50, 50));
         assert!(!s.is_own(a, KEY));
+    }
+
+    #[test]
+    fn driver_wide_settings_never_belong_to_one_trackpad() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let values = [
+            ("touchpad.press_pressure", Value::Int(90)),
+            ("enhanced_clicks", Value::Bool(false)),
+            (KEY, Value::Int(60)),
+        ];
+        s.set(&pads[3], Scope::ThisOne, &values).unwrap();
+        assert_eq!(s.own_keys(&pads[3]), [KEY]);
+        assert_eq!(s.int(&pads[4], "touchpad.press_pressure"), 90);
     }
 
     #[test]
