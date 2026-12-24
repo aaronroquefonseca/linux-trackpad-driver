@@ -122,12 +122,18 @@ pub enum Event {
 pub struct Level {
     pub click: bool,
     pub force: bool,
-    was_force: bool,
+    /// When the buzz for easing off a force click played.
+    eased_at: Option<f64>,
 }
 
+/// Lifting this soon after a force click ended is one release, as in the
+/// driver.
+const RELEASE_MERGE_MS: f64 = 100.;
+
 impl Level {
-    /// Moves to pressure `p` and returns what happened, with its buzz.
-    pub fn step(&mut self, p: f64, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
+    /// Moves to pressure `p` at `now` ms and returns what happened, with its
+    /// buzz.
+    pub fn step(&mut self, (now, p): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
         let mut out = vec![];
         let was_forced = self.force;
         if !self.click && p >= feel.click {
@@ -140,7 +146,6 @@ impl Level {
         if let Some(force) = feel.force {
             if !self.force && p >= force {
                 self.force = true;
-                self.was_force = true;
                 out.push((Event::Force, feel.force_buzz));
             }
         }
@@ -150,17 +155,15 @@ impl Level {
                 .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
         {
             self.force = false;
-            let buzz = feel.force_buzz.filter(|_| !feel.one_release_buzz);
-            out.push((Event::Ease, buzz));
+            self.eased_at = feel.force_buzz.map(|_| now);
+            out.push((Event::Ease, feel.force_buzz));
         }
         if self.click && p <= feel.release {
             self.click = false;
-            let buzz = if self.was_force && feel.one_release_buzz {
-                feel.force_buzz.or(feel.click_buzz)
-            } else {
-                feel.click_buzz
-            };
-            out.push((Event::Release, buzz));
+            let played = self
+                .eased_at
+                .is_some_and(|at| feel.one_release_buzz && now - at < RELEASE_MERGE_MS);
+            out.push((Event::Release, feel.click_buzz.filter(|_| !played)));
         }
         out
     }
@@ -338,7 +341,7 @@ impl Press {
         let start = self.time - WINDOW_MS - 300.;
         self.trace.retain(|s| s.0 >= start);
         self.peak = self.peak.max(self.pressure);
-        let events = self.level.step(self.pressure, feel);
+        let events = self.level.step((self.time, self.pressure), feel);
         self.tapped &= !self.level.click && self.target >= feel.click;
         Some(events)
     }
@@ -365,9 +368,7 @@ fn example(feel: &Feel) -> Vec<Sample> {
         (1050., click),
         (1230., deep),
         (1680., deep),
-        (1850., click),
-        (2060., click),
-        (2240., 0.),
+        (1860., 0.),
         (2760., 0.),
     ];
     let mut out = vec![];
@@ -389,10 +390,12 @@ mod tests {
     use crate::demo;
     use crate::settings::Scope;
 
+    /// What happens and whether it buzzes, with 99 ms between the pressures.
     fn events(feel: &Feel, path: &[f64]) -> Vec<(Event, bool)> {
         let mut level = Level::default();
         path.iter()
-            .flat_map(|p| level.step(*p, feel))
+            .enumerate()
+            .flat_map(|(i, p)| level.step((i as f64 * 99., *p), feel))
             .map(|(e, b)| (e, b.is_some()))
             .collect()
     }
@@ -406,11 +409,28 @@ mod tests {
         use Event::*;
         assert_eq!(
             events(&feel, &path),
-            [(Click, true), (Force, true), (Ease, false), (Release, true)]
+            [(Click, true), (Force, true), (Ease, true), (Release, false)]
         );
+        // Straight up is one release, a pause on the way makes it two.
+        assert_eq!(
+            events(&feel, &[200., 0.])[2..],
+            [(Ease, true), (Release, false)]
+        );
+        let pause = [200., 40., 40., 0.];
+        assert_eq!(events(&feel, &pause)[2..], [(Ease, true), (Release, true)]);
+        // The example lets go in one go, so the setting shows in the picture.
+        let last = |feel: &Feel| {
+            let mut level = Level::default();
+            let steps = example(feel).into_iter();
+            steps.flat_map(|at| level.step(at, feel)).last()
+        };
+        assert_eq!(last(&feel), Some((Release, None)));
         let twice = [("haptics.single_release_haptic", Value::Bool(false))];
         s.set(&pads[0], Scope::All, &twice).unwrap();
-        assert_eq!(events(&Feel::of(&pads[0], &s), &path)[2], (Ease, true));
+        let both = [(Ease, true), (Release, true)];
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &path)[2..], both);
+        assert_eq!(last(&feel), Some((Release, feel.click_buzz)));
     }
 
     #[test]

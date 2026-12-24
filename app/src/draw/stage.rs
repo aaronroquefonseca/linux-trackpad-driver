@@ -266,20 +266,14 @@ impl Stage<'_> {
     fn marks(&self, cr: &Context, l: &Layout, x_at: &dyn Fn(f64) -> f64) {
         let (pal, feel) = (&self.pal, self.feel);
         let mut level = Level::default();
-        let mut forced = false;
         cr.set_line_cap(gtk::cairo::LineCap::Round);
         for (t, p) in &self.press.trace {
-            for (event, buzz) in level.step(*p, feel) {
+            for (event, buzz) in level.step((*t, *p), feel) {
                 let (x, y) = (x_at(*t), TOP + depth(*p, feel.max));
                 if x < l.start {
                     continue;
                 }
-                forced = (forced && event != Event::Click) || event == Event::Force;
-                let deep = match event {
-                    Event::Click => false,
-                    Event::Force | Event::Ease => true,
-                    Event::Release => forced && feel.one_release_buzz,
-                };
+                let deep = matches!(event, Event::Force | Event::Ease);
                 let c = if deep { pal.force } else { pal.click };
                 let part = match event {
                     Event::Click => "click-buzz",

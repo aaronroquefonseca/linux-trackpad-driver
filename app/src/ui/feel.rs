@@ -511,8 +511,16 @@ fn release_buzz(ctx: &Ctx) -> gtk::Widget {
         picture: None,
     };
     let options = vec![
-        option(true, "Once", "When your finger lifts"),
-        option(false, "Twice", "When you ease off, and when you lift"),
+        option(
+            true,
+            "Once if quick",
+            "Twice only if you pause before you lift",
+        ),
+        option(
+            false,
+            "Always twice",
+            "When the force click ends, and when you lift",
+        ),
     ];
     let key = "haptics.single_release_haptic";
     choices(
