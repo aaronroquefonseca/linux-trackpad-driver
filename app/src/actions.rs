@@ -113,8 +113,9 @@ pub const KEYBOARD: [&[(&str, &str, i32)]; 6] = [
         ("ctrl", "Ctrl", 5),
         ("super", "Super", 5),
         ("alt", "Alt", 5),
-        ("space", "Space", 19),
+        ("space", "Space", 14),
         ("ralt", "Alt Gr", 5),
+        ("rmeta", "Super", 5),
         ("rctrl", "Ctrl", 5),
         ("left_arrow", "←", 4),
         ("up", "↑", 4),
@@ -422,6 +423,11 @@ mod tests {
             for (name, _, _) in row.iter().filter(|k| !k.0.is_empty()) {
                 assert!(catalog.key_names.iter().any(|k| k == name), "{name}");
             }
+        }
+        // The list of other keys has room for one, so no modifiers in there.
+        for name in MODIFIERS.iter().chain(&RIGHT_MODIFIERS) {
+            let mut keys = KEYBOARD.iter().flat_map(|row| row.iter());
+            assert!(keys.any(|k| k.0 == *name), "{name}");
         }
     }
 

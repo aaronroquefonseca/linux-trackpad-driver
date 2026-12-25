@@ -243,8 +243,8 @@ fn record(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> (gtk::ToggleButton, gtk
         gtk::glib::Propagation::Stop
     });
     dialog.add_controller(keys);
-    let r = record.clone();
-    dialog.connect_closed(move |_| r.set_active(false));
+    // On the other page or in a closed dialog, nobody expects it to listen.
+    record.connect_unmap(|record| record.set_active(false));
     (record, help)
 }
 
