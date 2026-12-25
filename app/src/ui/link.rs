@@ -14,7 +14,7 @@ use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 const RETRY: Duration = Duration::from_secs(2);
@@ -30,6 +30,8 @@ pub struct Link {
     /// The settings files are in the state.
     loaded: Cell<bool>,
     system: RefCell<Option<driver::File>>,
+    /// Looks whether the system file can be read by now.
+    unread: RefCell<Option<glib::SourceId>>,
     /// The last buzz, and one that has to wait.
     buzzed: Cell<Option<Instant>>,
     buzz_due: Cell<Option<Event>>,
@@ -50,6 +52,7 @@ enum Missing {
     Trackpad,
     ValidFile(String),
     ValidSystemFile(String),
+    ReadableSystemFile { path: String, why: String },
 }
 
 fn config_path() -> PathBuf {
@@ -103,6 +106,7 @@ impl Ctx {
                 }
             }
             ctx.link.session.take();
+            ctx.stop_looking();
             if ctx.link.loaded.replace(false) {
                 ctx.state.borrow_mut().update_pads(vec![]);
                 ctx.show_missing(Missing::Connection);
@@ -182,7 +186,14 @@ impl Ctx {
         self.toasts.add_toast(toast);
     }
 
+    fn stop_looking(&self) {
+        if let Some(timer) = self.link.unread.take() {
+            timer.remove();
+        }
+    }
+
     fn state_changed(&self, state: driver::State) {
+        self.stop_looking();
         let missing = match (&state.files.system, &state.files.user) {
             (_, None) => Some(Missing::UserFiles),
             (system, Some(user)) if user.status == "loading" => {
@@ -198,27 +209,13 @@ impl Ctx {
             }
             _ => None,
         };
-        if let Some(missing) = missing {
+        if let Some(missing) = missing.or_else(|| self.load_system(&state.files.system)) {
             self.link.loaded.set(false);
             self.state.borrow_mut().update_pads(vec![]);
-            return self.show_missing(missing);
-        }
-        let system = Some(state.files.system.clone());
-        if *self.link.system.borrow() != system {
-            if state.files.system.status == "rejected" {
-                self.say("The system settings file has a mistake. The driver still uses the settings from before it.");
-            } else {
-                // The user can read it, or the defaults have to do.
-                let text = file::load(state.files.system.path.as_ref());
-                if let Err(e) = &text {
-                    self.say(&format!("Could not read the system settings file, so some settings may differ from what you see: {e}"));
-                }
-                let text = text.unwrap_or_default();
-                let mut s = self.state.borrow_mut();
-                let layers = file::parse(&text, &s.settings.catalog).unwrap_or_default();
-                s.settings.set_system(layers);
+            if let Missing::ReadableSystemFile { path, .. } = &missing {
+                self.look_again(path.into(), state);
             }
-            self.link.system.replace(system);
+            return self.show_missing(missing);
         }
         let is_first = !self.link.loaded.replace(true);
         let news = self.with_session(|s| s.state(&state.files));
@@ -233,6 +230,52 @@ impl Ctx {
         }
         self.views.set_visible_child_name("main");
         self.sync();
+    }
+
+    /// Without the system file, the app cannot tell which clicks are left, so
+    /// there is nothing to set up then.
+    fn load_system(&self, system: &driver::File) -> Option<Missing> {
+        let known = self.link.system.borrow().clone();
+        if known.as_ref() == Some(system) {
+            return None;
+        }
+        if system.status == "rejected" {
+            if known.is_none() {
+                let why = system.problems.first().map_or(String::new(), describe);
+                return Some(Missing::ValidSystemFile(why));
+            }
+            self.say("The system settings file has a mistake. The driver still uses the settings from before it.");
+        } else {
+            let text = match file::load(system.path.as_ref()) {
+                Ok(text) => text,
+                Err(e) => {
+                    let (path, why) = (system.path.clone(), e.to_string());
+                    return Some(Missing::ReadableSystemFile { path, why });
+                }
+            };
+            let mut s = self.state.borrow_mut();
+            match file::parse(&text, &s.settings.catalog) {
+                Ok(layers) => s.settings.set_system(layers),
+                Err(why) => return Some(Missing::ValidSystemFile(why)),
+            }
+        }
+        self.link.system.replace(Some(system.clone()));
+        None
+    }
+
+    /// The driver sends nothing when only the permissions change.
+    fn look_again(&self, path: PathBuf, state: driver::State) {
+        let ctx = self.clone();
+        let mut state = Some(state);
+        let timer = glib::timeout_add_local(RETRY, move || {
+            if file::load(&path).is_err() {
+                return glib::ControlFlow::Continue;
+            }
+            ctx.link.unread.take();
+            state.take().into_iter().for_each(|s| ctx.state_changed(s));
+            glib::ControlFlow::Break
+        });
+        self.link.unread.replace(Some(timer));
     }
 
     /// Shows what the settings file has now.
@@ -455,13 +498,13 @@ impl Ctx {
     }
 
     fn show_missing(&self, missing: Missing) {
-        let mut command = None;
+        let mut command: Option<String> = None;
         let mut can_reset = false;
         let mut has_demo = true;
         let (title, text) = match missing {
             Missing::Connection => ("Connecting…", "Lost the connection to the driver.".into()),
             Missing::Service => {
-                command = Some("sudo systemctl enable --now linux-trackpad-driver.service");
+                command = Some("sudo systemctl enable --now linux-trackpad-driver.service".into());
                 let text = "This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:";
                 ("Start the Driver First", text.to_string())
             }
@@ -489,6 +532,12 @@ impl Ctx {
             Missing::ValidSystemFile(why) => {
                 has_demo = false;
                 ("The System Settings File Has a Mistake", format!("An administrator has to fix it first.\n\n{why}"))
+            }
+            Missing::ReadableSystemFile { path, why } => {
+                let folder = Path::new(&path).parent().unwrap_or(Path::new("/"));
+                let [folder, file] = [folder, path.as_ref()].map(|p| glib::shell_quote(p).display().to_string());
+                command = Some(format!("sudo chmod a+rX {folder} {file}"));
+                ("Cannot Read the System Settings", format!("This app needs them to know which settings are in use. {why}.\n\nTo let every user read them:"))
             }
         };
         let content = gtk::Box::builder()
