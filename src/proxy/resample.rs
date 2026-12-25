@@ -459,4 +459,94 @@ mod tests {
         // One 10 ms report behind, plus at most two ticks.
         assert!(restarted.is_some_and(|ms| ms <= 318), "{restarted:?}");
     }
+
+    /// How old the shown positions of a recorded motion are, in ms: the mean,
+    /// and the standard deviation, which is how uneven the motion looks.
+    ///
+    /// Recorded from one USB-C trackpad while a finger drew circles. The first
+    /// line is the time between its measurements in µs, the others are when a
+    /// report arrived in µs, x and y.
+    fn delay_of(recording: &str) -> (f64, f64) {
+        let (interval, reports) = recording.split_once('\n').unwrap();
+        let interval: i64 = interval.parse().unwrap();
+        let reports: Vec<(i64, Position)> = reports
+            .lines()
+            .map(|line| {
+                let mut values = line.split(' ').map(|value| value.parse::<i32>().unwrap());
+                let mut next = || values.next().unwrap();
+                (i64::from(next()), (next(), next()))
+            })
+            .collect();
+        // Measured evenly, then late by varying amounts. How long the fastest
+        // one took is unknown, so it counts as no time.
+        let first = (0i64..)
+            .zip(&reports)
+            .map(|(n, (arrived, _))| arrived - n * interval)
+            .min()
+            .unwrap();
+        // When the finger was closest to a shown position.
+        let measured_at = |now: i64, (x, y): Position| {
+            let mut best = (f64::MAX, 0.0);
+            for (n, pair) in (0i64..).zip(reports.windows(2)) {
+                let start = first + n * interval;
+                if start > now || start < now - 80_000 {
+                    continue;
+                }
+                let (from, to) = (pair[0].1, pair[1].1);
+                let (dx, dy) = (f64::from(to.0 - from.0), f64::from(to.1 - from.1));
+                let (px, py) = (f64::from(x - from.0), f64::from(y - from.1));
+                let length = (dx * dx + dy * dy).max(1.0);
+                let part = ((px * dx + py * dy) / length).clamp(0.0, 1.0);
+                let off = (px - dx * part).hypot(py - dy * part);
+                if off < best.0 {
+                    best = (off, start as f64 + part * interval as f64);
+                }
+            }
+            best.1
+        };
+
+        let begin = Instant::now();
+        let at = |us: i64| begin + Duration::from_micros(us as u64);
+        let (_, (x, y)) = reports[0];
+        let mut motion = MotionResampler::new(0, auto_rate_hz(60), begin, slot0(x, y), false);
+        let mut delays = Vec::new();
+        for &(arrived, (x, y)) in &reports[1..] {
+            while let Some(due) = motion.deadline().filter(|&due| due < at(arrived)) {
+                let now = (due - begin).as_micros() as i64;
+                for (_, shown) in motion.advance(due) {
+                    // The start has no usual delay yet.
+                    if now > 200_000 {
+                        delays.push((now as f64 - measured_at(now, shown)) / 1000.0);
+                    }
+                }
+            }
+            assert!(motion.observe(at(arrived), slot0(x, y)));
+        }
+        assert!(delays.len() > 300, "{}", delays.len());
+        let mean = delays.iter().sum::<f64>() / delays.len() as f64;
+        let variance = delays.iter().map(|d| (d - mean).powi(2)).sum::<f64>();
+        (mean, (variance / delays.len() as f64).sqrt())
+    }
+
+    /// Lower the limits when an improvement allows it. Raise them only for a
+    /// reason worth slower or less even motion.
+    #[test]
+    fn recorded_circles_stay_prompt_and_even() {
+        for (name, recording, most_delay, most_uneven) in [
+            (
+                "Bluetooth",
+                include_str!("tests/circles_bluetooth.txt"),
+                14.0,
+                0.9,
+            ),
+            ("USB", include_str!("tests/circles_usb.txt"), 10.2, 0.8),
+        ] {
+            let (delay, uneven) = delay_of(recording);
+            assert!(
+                delay <= most_delay && uneven <= most_uneven,
+                "{name}: {delay:.2} ms behind (at most {most_delay}), \
+                 uneven by {uneven:.2} ms (at most {most_uneven})"
+            );
+        }
+    }
 }
