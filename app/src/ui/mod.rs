@@ -378,6 +378,29 @@ impl Ctx {
             .child(&content)
             .build();
         view.set_content(Some(&scroll));
+        // Everything in it applies at once, so closing loses nothing.
+        let outside = gtk::GestureClick::new();
+        let began = Rc::new(Cell::new(false));
+        let is_outside = {
+            let (view, dialog) = (view.downgrade(), dialog.downgrade());
+            move |x: f64, y: f64| {
+                let (Some(view), Some(dialog)) = (view.upgrade(), dialog.upgrade()) else {
+                    return false;
+                };
+                let point = gtk::graphene::Point::new(x as f32, y as f32);
+                view.compute_bounds(&dialog)
+                    .is_some_and(|bounds| !bounds.contains_point(&point))
+            }
+        };
+        let (start, test) = (began.clone(), is_outside.clone());
+        outside.connect_pressed(move |_, _, x, y| start.set(test(x, y)));
+        let shown = dialog.downgrade();
+        outside.connect_released(move |_, _, x, y| {
+            if let Some(dialog) = shown.upgrade().filter(|_| began.get() && is_outside(x, y)) {
+                dialog.close();
+            }
+        });
+        dialog.add_controller(outside);
         dialog.set_child(Some(&view));
         let ctx = self.clone();
         dialog.connect_closed(move |_| ctx.fill(DIALOG, |_| ()));

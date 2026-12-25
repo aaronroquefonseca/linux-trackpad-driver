@@ -128,7 +128,7 @@ pub struct Level {
 
 /// Lifting this soon after a force click ended is one release, as in the
 /// driver.
-const RELEASE_MERGE_MS: f64 = 100.;
+const RELEASE_MERGE_MS: f64 = 150.;
 
 impl Level {
     /// Moves to pressure `p` at `now` ms and returns what happened, with its
@@ -395,12 +395,12 @@ mod tests {
     use crate::demo;
     use crate::settings::Scope;
 
-    /// What happens and whether it buzzes, with 99 ms between the pressures.
+    /// What happens and whether it buzzes, with 149 ms between the pressures.
     fn events(feel: &Feel, path: &[f64]) -> Vec<(Event, bool)> {
         let mut level = Level::default();
         path.iter()
             .enumerate()
-            .flat_map(|(i, p)| level.step((i as f64 * 99., *p), feel))
+            .flat_map(|(i, p)| level.step((i as f64 * 149., *p), feel))
             .map(|(e, b)| (e, b.is_some()))
             .collect()
     }
