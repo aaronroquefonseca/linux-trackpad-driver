@@ -281,6 +281,10 @@ impl From<&Config> for ProxySettings {
 /// collapse the gap.
 const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5);
 
+/// With `single_release_haptic`, a full liftoff this soon after the force
+/// level ended is one release and its pulse has already played.
+const RELEASE_MERGE: std::time::Duration = std::time::Duration::from_millis(150);
+
 /// How long a gesture's keys stay down. Same as the shortest click, which the
 /// release debounce holds this long.
 const GESTURE_HOLD: std::time::Duration =
@@ -365,10 +369,11 @@ pub struct ClickProxy<G, U, H, S> {
     /// action) leave this false so the release stays silent too.
     pressed_haptic: bool,
     /// Same for the live force-level latch (`force_haptic_triggered`).
-    /// With `single_release_haptic` it stays set after easing off, until
-    /// the full release pays it.
     /// The slide level never pulses (touch is silent): no flag, no debt.
     force_haptic: bool,
+    /// When the force release pulse played with the first level still held.
+    /// See [`RELEASE_MERGE`].
+    force_released_at: Option<std::time::Instant>,
     /// Cut-mode deferred force press: the force edge (frame N) emits the
     /// level-1/slide release + SYN, the fresh force-combo modifiers land
     /// once `now - released_at >= CUT_REPRESS_GAP` (5 ms floor on the
@@ -478,6 +483,7 @@ where
             physical_left_down: false,
             pressed_haptic: false,
             force_haptic: false,
+            force_released_at: None,
             pending_force: None,
             pending_buttons: None,
             native_pad: None,
@@ -833,6 +839,7 @@ where
         self.physical_left_down = false;
         self.pressed_haptic = false;
         self.force_haptic = false;
+        self.force_released_at = None;
         // Owned detach ends the session: retire queued pulses (tagged with
         // the old generation/target) so they never fire on the next node.
         self.haptic.retire_session();
@@ -1365,52 +1372,40 @@ where
             // along so a still-held hardware button suppresses the
             // latch's left-up (no 0-then-1 flutter in one frame).
             self.release_held(phys_down)?;
-            if cfg.haptics.single_release_haptic {
-                if self.force_haptic {
-                    self.fire_release(
-                        clicks::ClickLevel::Force,
-                        haptic_pressure,
-                        cfg.haptics.force_quiet_click,
-                    );
-                    self.pressed_haptic = false;
-                } else {
-                    self.fire_release(
-                        clicks::ClickLevel::First,
-                        haptic_pressure,
-                        cfg.haptics.quiet_click,
-                    );
-                }
-            } else {
-                // Old-service release snap: force up-pulse first (when its
-                // down pulse fired), then the first-level up-pulse. No 15 ms
-                // staging sleep (old inserts one between the two): the pump
-                // thread must not stall on a release frame.
-                if was_force {
-                    self.fire_release(
-                        clicks::ClickLevel::Force,
-                        haptic_pressure,
-                        cfg.haptics.force_quiet_click,
-                    );
-                }
-                self.fire_release(
-                    clicks::ClickLevel::First,
-                    haptic_pressure,
-                    cfg.haptics.quiet_click,
-                );
+            // Old-service release snap: force up-pulse first (when its down
+            // pulse fired), then the first-level up-pulse. No 15 ms staging
+            // sleep (old inserts one between the two): the pump thread must
+            // not stall on a release frame.
+            let eased_off = self.force_released_at.take();
+            let merge = cfg.haptics.single_release_haptic
+                && (self.force_haptic
+                    || eased_off
+                        .is_some_and(|at| now.saturating_duration_since(at) < RELEASE_MERGE));
+            self.fire_release(
+                clicks::ClickLevel::Force,
+                haptic_pressure,
+                cfg.haptics.force_quiet_click,
+            );
+            if merge {
+                self.pressed_haptic = false;
             }
+            self.fire_release(
+                clicks::ClickLevel::First,
+                haptic_pressure,
+                cfg.haptics.quiet_click,
+            );
         } else if force_gone {
             // Back to the first-level hold: force keys up, first keys stay
             // (continuous). In cut mode the first keys were released at the
             // force edge, so re-press the still-latched level-1 combo (keys
             // only, no haptic: no new edge fired).
             self.release_force_held()?;
-            if !cfg.haptics.single_release_haptic {
-                self.fire_release(
-                    clicks::ClickLevel::Force,
-                    haptic_pressure,
-                    cfg.haptics.force_quiet_click,
-                );
-            }
+            self.force_released_at = self.force_haptic.then_some(now);
+            self.fire_release(
+                clicks::ClickLevel::Force,
+                haptic_pressure,
+                cfg.haptics.force_quiet_click,
+            );
             if cfg.is_cut_transition() {
                 if let Some(ev) = self.machine.active().cloned() {
                     self.repress_keys(&ev, now)?;
@@ -11293,54 +11288,58 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         assert_eq!(d1, ms_after(t0, 65));
     }
 
-    #[test]
-    fn single_release_haptic_emits_only_one_up_pulse_after_force() {
-        // Case 1: Force -> ease back to First -> full liftoff
-        {
-            let sinks = TestSinks::new();
-            let haptic = Arc::new(FakeHaptic::new());
-            let frames = vec![
-                Ok(Some(frame(vec![finger(1, 50, 0, 0)], 0))),
-                Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
-                Ok(Some(frame(vec![finger(1, 100, 0, 0)], 0))),
-                Ok(Some(frame(vec![finger(1, 10, 0, 0)], 0))),
-            ];
-            let mut px = drive_ready_proxy(&sinks, &haptic, frames);
-            let mut cfg = owner_cfg();
-            cfg.haptics.single_release_haptic = true;
-            let t0 = std::time::Instant::now();
-            px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
-            px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
-            // Ease back to first hold: no intermediate release pulse.
-            px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
-            assert!(haptic.releases.lock().unwrap().is_empty());
-            // Full release: single release pulse using force waveform (quiet = false).
-            px.handle_frame_at(&cfg, spaced_at(t0, 3)).unwrap();
-            assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
-        }
-
-        // Case 2: Direct Force -> full liftoff
-        {
-            let sinks = TestSinks::new();
-            let haptic = Arc::new(FakeHaptic::new());
-            let frames = vec![
-                Ok(Some(frame(vec![finger(1, 50, 0, 0)], 0))),
-                Ok(Some(frame(vec![finger(1, 200, 0, 0)], 0))),
-                Ok(Some(frame(vec![finger(1, 10, 0, 0)], 0))),
-            ];
-            let mut px = drive_ready_proxy(&sinks, &haptic, frames);
-            let mut cfg = owner_cfg();
-            cfg.haptics.single_release_haptic = true;
-            let t0 = std::time::Instant::now();
-            px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
-            px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
-            px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
-            assert_eq!(haptic.releases.lock().unwrap().as_slice(), &[(30, false)]);
-        }
+    /// Release pulses played at each `(pressure, at_ms)` report.
+    fn release_pulses(single: bool, reports: &[(u8, u64)]) -> Vec<Vec<(u8, bool)>> {
+        let sinks = TestSinks::new();
+        let haptic = Arc::new(FakeHaptic::new());
+        let frames = reports
+            .iter()
+            .map(|&(pressure, _)| Ok(Some(frame(vec![finger(1, pressure, 0, 0)], 0))))
+            .collect();
+        let mut px = drive_ready_proxy(&sinks, &haptic, frames);
+        let mut cfg = owner_cfg();
+        cfg.haptics.single_release_haptic = single;
+        let t0 = std::time::Instant::now();
+        reports
+            .iter()
+            .map(|&(_, at)| {
+                px.handle_frame_at(&cfg, t0 + std::time::Duration::from_millis(at))
+                    .unwrap();
+                std::mem::take(&mut *haptic.releases.lock().unwrap())
+            })
+            .collect()
     }
 
     #[test]
-    fn single_release_haptic_preserves_owed_release_when_repress_fails() {
+    fn force_release_pulses_when_the_force_action_ends() {
+        let force = vec![(30, false)];
+        let click = vec![(30, true)];
+        let none = Vec::new();
+
+        // A lift that passes through the first level: one pulse, at once.
+        let lift = [(50, 0), (200, 60), (100, 120), (10, 269)];
+        let pulses = release_pulses(true, &lift);
+        assert_eq!(pulses[2..], [force.clone(), none.clone()]);
+        // Staying at the first level: its own end is felt too.
+        let pause = [(50, 0), (200, 60), (100, 120), (10, 270)];
+        let pulses = release_pulses(true, &pause);
+        assert_eq!(pulses[2..], [force.clone(), click.clone()]);
+        // Straight from the force level to nothing: one pulse.
+        let direct = [(50, 0), (200, 60), (10, 120)];
+        assert_eq!(release_pulses(true, &direct)[2], force);
+        // Back to force and then a pause: the first ease-off does not count.
+        let again = [(50, 0), (200, 60), (100, 120), (200, 130), (10, 190)];
+        let pulses = release_pulses(true, &again);
+        assert_eq!(pulses[2..], [force.clone(), none, force.clone()]);
+
+        // Off: always both.
+        let pulses = release_pulses(false, &lift);
+        assert_eq!(pulses[2..], [force.clone(), click.clone()]);
+        assert_eq!(release_pulses(false, &direct)[2], [force, click].concat());
+    }
+
+    #[test]
+    fn failed_second_force_press_owes_no_release_pulse() {
         struct FailSecondDownHaptic {
             down_count: std::sync::atomic::AtomicUsize,
             releases: Mutex<Vec<(u8, bool)>>,
