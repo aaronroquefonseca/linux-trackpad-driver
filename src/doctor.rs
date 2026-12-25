@@ -25,7 +25,7 @@ const UNIX_TABLE: &str = "/proc/net/unix";
 /// ([`init::check_usb_polling_usable`], via the doctor-facing
 /// [`init::validate_config_for_usb`] wrapper; USB startup shares the same
 /// predicate via [`crate::daemon::validate_polling_rate`] /
-/// [`init::resolve_polling`]):
+/// [`init::polling_report`]):
 /// polling below the device floor fails here exactly as it fails init, so
 /// doctor can no longer bless a config USB init would reject. `Ok` carries
 /// semantic warnings (effectively unreachable thresholds) that do not fail
@@ -545,7 +545,7 @@ mod tests {
             let err = result.unwrap_err().to_string();
             assert!(err.contains("USB hardware"), "{hz}: {err}");
             assert_eq!(source, "selected; on disk");
-            assert!(crate::init::resolve_polling(hz).is_err());
+            assert!(crate::init::polling_report(hz).is_err());
         }
         for hz in [16u32, 60, 110] {
             let text = format!("schema_version = 1\n[device]\npolling_rate = {hz}\n");
@@ -554,7 +554,7 @@ mod tests {
             let warnings = result.unwrap();
             assert!(warnings.is_empty(), "{hz}: {warnings:?}");
             assert_eq!(source, "selected; on disk");
-            assert!(crate::init::resolve_polling(hz).is_ok());
+            assert!(crate::init::polling_report(hz).is_ok());
         }
     }
 

@@ -3,18 +3,13 @@
 //! USB sequence (via hidraw `HIDIOCSFEATURE`, buf[0] = report ID):
 //!   1. multitouch enable  `02 01`
 //!   2. host-click enable  `21 01`
-//!   3. polling interval   `99 F2 X`  (0x99, 0xF2; third byte is `X`)
+//!   3. polling interval   `99 LO HI`  (time between reports in µs, u16)
 //!
-//! Polling posture (corrected): default request is the capped device maximum
-//! ~110 Hz (`X = 0x23 = 35`, `3850/35 ≈ 110`). Never request above the
-//! demonstrated ceiling (e.g. never 500 Hz): independent USB-C measurement
-//! confirms `99 F2 XX` with freq ≈ `3850/XX`, max demonstrated `XX = 0x23` →
-//! ~111 Hz; divisor values below 35 (`X < 35`) are unverified and the device
-//! may NAK/ignore them. `resolve_polling` therefore clamps the *request* to
-//! 110 Hz first, then maps to `X >= 35`. A user `-p` above 110 is clamped the
-//! same way (defense in depth), never sent to hardware.
-//! Sources: benjaminwestern/linux-apple-trackpad,
-//! mr-cal/Linux-Magic-Trackpad-2-USB-C-Driver#26.
+//! The device rounds the interval down to steps of 125 µs. Its touch chip
+//! needs 9 ms per report, so shorter intervals are accepted but do not get
+//! past ~111 Hz, and make its clock skip. Measured on a USB-C trackpad:
+//! 9125 µs → 108.9 Hz, 9090 and 9000 µs → 110.4 Hz, 8500 µs → 110.3 Hz,
+//! 15000 µs → 66.1 Hz, 20000 µs → 49.6 Hz. See docs/RESEARCH.md.
 //!
 //! Ordering (hidraw/probe race): the kernel `hid-magicmouse` probe sends its
 //! own init, so userspace `HIDIOCSFEATURE` at `add` time can race it. Callers
@@ -48,27 +43,17 @@ use std::sync::{Arc, Mutex};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::PRESSURE_VALID_MAX;
-use crate::config::{force_threshold_value, Config};
+use crate::config::{force_threshold_value, Config, MAX_POLLING_HZ};
 
 /// USB multitouch-enable feature report.
 pub const MULTITOUCH_USB: &[u8] = &[0x02, 0x01];
 /// USB host-click enable (`21 01`) / disable (`21 00`).
 pub const HOST_CLICK_USB_ON: &[u8] = &[0x21, 0x01];
 pub const HOST_CLICK_USB_OFF: &[u8] = &[0x21, 0x00];
-/// Polling report prefix bytes: 153 == 0x99, 242 == 0xF2; third byte is `X`.
-pub const POLLING_PREFIX: [u8; 2] = [153, 242];
-
-/// Numerator of the polling formula `effective_hz = BASE / X`.
-pub const POLLING_BASE_HZ: f64 = 3850.0;
-/// Demonstrated device ceiling; requests above this are clamped, never sent.
-/// Max demonstrated `X = 0x23 = 35` → ~111 Hz (benjaminwestern measurement).
-pub const EFFECTIVE_CAP_HZ: f64 = 110.0;
-/// Minimum `X` ever placed on the wire (`0x23 = 35`). Values below 35 are
-/// unverified and may be NAKed/ignored by the device.
-pub const MIN_X_FOR_CAP: u8 = 0x23;
-/// Lowest rate the `X` byte can express (`3850/255 ≈ 15.1 Hz`). Requests
-/// below this are rejected instead of silently rounding up ~15×.
-pub const MIN_EXPRESSIBLE_HZ: u32 = 16;
+/// Polling interval feature report.
+pub const POLLING_REPORT_ID: u8 = 0x99;
+/// Lowest rate whose interval in µs fits the report's `u16`.
+pub const MIN_POLLING_HZ: u32 = 16;
 
 /// Transport of a discovered device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,38 +62,19 @@ pub enum Transport {
     Bluetooth,
 }
 
-/// Resolved polling decision: what was asked vs. what was sent.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PollingPlan {
-    /// Requested Hz (config or `-p` override).
-    pub requested_hz: u32,
-    /// `X` byte actually sent (`>= 0x23` after cap clamp).
-    pub x: u8,
-    /// Formula output `3850/raw_x` for the raw request, before the device
-    /// ceiling (`X >= 0x23`, `~110 Hz`) is applied — i.e. what the request
-    /// *means*, even when the wire byte is clamped.
-    pub theoretical_hz: f64,
-    /// Output after honest cap (`min(3850/X, 110)`).
-    pub effective_hz: f64,
-}
-
 /// Shared USB polling usability gate: the single floor check used by USB
 /// startup validation ([`crate::daemon::validate_polling_rate`]) and doctor
 /// ([`crate::doctor::check_config`]).
 ///
 /// Errors on `0`, out-of-`u16` values, and anything below
-/// [`MIN_EXPRESSIBLE_HZ`] (the `X` byte saturates at 255 → ~15.1 Hz, so
-/// lower requests would silently round up ~15×). Above-cap requests are
-/// usable — [`resolve_polling`] clamps them to `X >= 0x23` — so they pass
-/// here; callers warn about the clamp themselves.
+/// [`MIN_POLLING_HZ`]. Requests above [`MAX_POLLING_HZ`] are usable:
+/// [`polling_report`] clamps them, and callers warn about it themselves.
 pub fn check_usb_polling_usable(polling_hz: u32) -> Result<()> {
     if polling_hz == 0 || polling_hz > u16::MAX as u32 {
         anyhow::bail!("invalid polling rate {polling_hz} (want 1..=65535)");
     }
-    if polling_hz < MIN_EXPRESSIBLE_HZ {
-        anyhow::bail!(
-            "polling rate {polling_hz} Hz below device floor (~{MIN_EXPRESSIBLE_HZ} Hz; X saturates at 255)"
-        );
+    if polling_hz < MIN_POLLING_HZ {
+        anyhow::bail!("polling rate {polling_hz} Hz below device floor ({MIN_POLLING_HZ} Hz)");
     }
     Ok(())
 }
@@ -157,30 +123,16 @@ pub fn validate_config_for_usb(cfg: &Config) -> Result<Vec<String>> {
     Ok(usb_applicability_warnings(cfg))
 }
 
-/// Map a requested rate to the `X` byte. The request is capped at
-/// [`EFFECTIVE_CAP_HZ`] (~110 Hz) *before* mapping, so `X >= 0x23` always;
-/// values that would imply `X < 35` are never sent (unverified, may NAK).
+/// Build the polling report for a requested rate, capped at
+/// [`MAX_POLLING_HZ`]. Errors like [`check_usb_polling_usable`].
 ///
-/// Errors on `0` or out-of-`u16` values (already validated at CLI/config
-/// layer, but checked here so the function is total on its own).
-pub fn resolve_polling(requested_hz: u32) -> Result<PollingPlan> {
+/// The interval is rounded down like the device does, so a trackpad reports
+/// at least as often as asked: 110 Hz is 9090 µs, which it runs as 9000 µs.
+pub fn polling_report(requested_hz: u32) -> Result<[u8; 3]> {
     check_usb_polling_usable(requested_hz)?;
-    let raw_x = (POLLING_BASE_HZ / f64::from(requested_hz)).round() as u32;
-    let raw_x = raw_x.clamp(1, 255) as u8;
-    let theoretical_hz = POLLING_BASE_HZ / f64::from(raw_x);
-    let x = raw_x.max(MIN_X_FOR_CAP);
-    let effective_hz = (POLLING_BASE_HZ / f64::from(x)).min(EFFECTIVE_CAP_HZ);
-    Ok(PollingPlan {
-        requested_hz,
-        x,
-        theoretical_hz,
-        effective_hz,
-    })
-}
-
-/// Build the 3-byte polling feature report for a resolved `X`.
-pub fn polling_report(x: u8) -> [u8; 3] {
-    [POLLING_PREFIX[0], POLLING_PREFIX[1], x]
+    let interval_us = 1_000_000 / requested_hz.min(MAX_POLLING_HZ);
+    let [low, high] = u16::try_from(interval_us)?.to_le_bytes();
+    Ok([POLLING_REPORT_ID, low, high])
 }
 
 /// Direction bits for both hidraw feature ioctls: the kernel defines them as
@@ -417,19 +369,16 @@ impl FeatureSender for Recorder {
 
 /// Full USB init sequence: multitouch → host-click → polling.
 /// Idempotent: safe to re-run on udev-add / resume.
-pub fn init_usb(sender: &dyn FeatureSender, requested_hz: u32) -> Result<PollingPlan> {
-    let plan = resolve_polling(requested_hz)?;
+pub fn init_usb(sender: &dyn FeatureSender, requested_hz: u32) -> Result<[u8; 3]> {
+    let polling = polling_report(requested_hz)?;
     sender.send(MULTITOUCH_USB)?;
     sender.send(HOST_CLICK_USB_ON)?;
-    sender.send(&polling_report(plan.x))?;
+    sender.send(&polling)?;
     log::info!(
-        "USB init: multitouch 02 01, host-click 21 01, polling [99 F2 {:02X}] \
-         (requested {} Hz → effective {:.0} Hz, device cap ~110 Hz)",
-        plan.x,
-        plan.requested_hz,
-        plan.effective_hz,
+        "USB init: multitouch 02 01, host-click 21 01, polling {polling:02X?} \
+         (requested {requested_hz} Hz, device cap ~{MAX_POLLING_HZ} Hz)"
     );
-    Ok(plan)
+    Ok(polling)
 }
 
 /// USB disengage path (`-d`, explicit manual disengage only):
@@ -446,11 +395,11 @@ pub const DEFAULT_INIT_ATTEMPTS: u32 = 3;
 /// [`init_usb`] with whole-sequence retry: if any report fails after its own
 /// per-report backoff, re-run the sequence from multitouch enable (required:
 /// resume regression means multitouch must be re-sent first anyway).
-pub fn init_usb_with_retry(sender: &dyn FeatureSender, requested_hz: u32) -> Result<PollingPlan> {
+pub fn init_usb_with_retry(sender: &dyn FeatureSender, requested_hz: u32) -> Result<[u8; 3]> {
     let mut last_err = None;
     for attempt in 1..=DEFAULT_INIT_ATTEMPTS {
         match init_usb(sender, requested_hz) {
-            Ok(plan) => return Ok(plan),
+            Ok(polling) => return Ok(polling),
             Err(e) => {
                 if !is_transient_send_error(&e) {
                     log::debug!("permanent USB init error, not retrying sequence: {e:#}");
@@ -546,7 +495,7 @@ pub fn send_bt_init_hidraw(devnode: &str) -> Result<()> {
     Ok(())
 }
 
-/// Outcome of one idempotent USB init run: the polling plan plus which
+/// Outcome of one idempotent USB init run: the polling report plus which
 /// interface node the sequence was written to (per-interface routing
 /// groundwork).
 ///
@@ -560,7 +509,7 @@ pub fn send_bt_init_hidraw(devnode: &str) -> Result<()> {
 ///   another node reported success.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct UsbInitOutcome {
-    pub plan: PollingPlan,
+    pub polling: [u8; 3],
     /// Caller-supplied hint: interface number of the node written to
     /// (`None` = unknown layout; full sequence still sent).
     pub iface: Option<u8>,
@@ -575,14 +524,14 @@ pub fn init_usb_recorded(
     requested_hz: u32,
     iface: Option<u8>,
 ) -> Result<UsbInitOutcome> {
-    let plan = init_usb(sender, requested_hz)?;
+    let polling = init_usb(sender, requested_hz)?;
     if let Some(n) = iface {
         log::debug!("USB init accepted on interface {n} (multitouch 02 01 sent)");
     } else {
         log::debug!("USB init accepted on unknown interface (multitouch 02 01 sent)");
     }
     Ok(UsbInitOutcome {
-        plan,
+        polling,
         iface,
         multitouch_accepted: true,
     })
@@ -651,8 +600,7 @@ pub fn resume_usb_verified(
     let mut last_mismatch = 0u32;
     for attempt in 1..=DEFAULT_INIT_ATTEMPTS {
         let outcome = resume_usb_with_retry(sender, requested_hz, iface)?;
-        let expected = polling_report(outcome.plan.x);
-        match verifier.verify(&expected) {
+        match verifier.verify(&outcome.polling) {
             Ok(true) => {
                 return Ok(outcome);
             }
@@ -730,14 +678,13 @@ pub fn init_usb_verified(
 ) -> Result<UsbInitOutcome> {
     let mut last_mismatch = 0u32;
     for attempt in 1..=DEFAULT_INIT_ATTEMPTS {
-        let plan = init_usb_with_retry(sender, requested_hz)?;
-        let expected = polling_report(plan.x);
-        match verifier.verify(&expected) {
+        let polling = init_usb_with_retry(sender, requested_hz)?;
+        match verifier.verify(&polling) {
             Ok(true) => {
                 return Ok(UsbInitOutcome {
                     iface,
                     multitouch_accepted: true,
-                    plan,
+                    polling,
                 });
             }
             Ok(false) => {
@@ -757,7 +704,7 @@ pub fn init_usb_verified(
                 return Ok(UsbInitOutcome {
                     iface,
                     multitouch_accepted: true,
-                    plan,
+                    polling,
                 });
             }
         }
@@ -869,53 +816,22 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn default_110_maps_to_0x23() {
-        let plan = resolve_polling(crate::config::DEFAULT_POLLING_HZ).unwrap();
-        assert_eq!(plan.requested_hz, 110);
-        assert_eq!(plan.x, MIN_X_FOR_CAP);
-        assert_eq!(plan.x, 0x23);
-        assert!((plan.effective_hz - 110.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn above_cap_is_clamped_never_sent() {
-        // Defense in depth: a 500 Hz override must still land on X >= 0x23.
-        let plan = resolve_polling(500).unwrap();
-        assert_eq!(plan.x, MIN_X_FOR_CAP);
-        assert!(plan.effective_hz <= EFFECTIVE_CAP_HZ + 1e-6);
-        // Theoretical reflects the request's meaning, not the clamped wire byte.
-        assert!((plan.theoretical_hz - 3850.0 / 8.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn low_rate_passes_through() {
-        let plan = resolve_polling(60).unwrap();
-        assert_eq!(plan.x, 64); // round(3850/60)
-        assert!((plan.effective_hz - 60.15625).abs() < 1e-6);
-    }
-
-    #[test]
-    fn ninety_hz_maps_honestly() {
-        let plan = resolve_polling(90).unwrap();
-        assert_eq!(plan.x, 43); // round(3850/90); raw 43 > 35 so unclamped
-        assert!((plan.theoretical_hz - 3850.0 / 43.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn rejects_zero_huge_and_below_floor() {
-        assert!(resolve_polling(0).is_err());
-        assert!(resolve_polling(100_000).is_err());
-        // 1 Hz would silently round to X=255 (~15.1 Hz): reject instead.
-        assert!(resolve_polling(1).is_err());
-        assert!(resolve_polling(15).is_err());
-        let plan = resolve_polling(16).unwrap();
-        assert_eq!(plan.x, 241); // round(3850/16)
-    }
-
-    #[test]
-    fn polling_report_bytes() {
-        assert_eq!(polling_report(35), [153, 242, 35]);
-        assert_eq!(polling_report(8), [0x99, 0xF2, 0x08]);
+    fn polling_report_is_the_interval_in_microseconds() {
+        for (hz, interval_us) in [
+            (16, 62_500),
+            (60, 16_666),
+            (100, 10_000),
+            // The trackpad runs this as 9000: 9125 would lose 1.5 Hz.
+            (crate::config::DEFAULT_POLLING_HZ, 9_090),
+            (500, 9_090),
+            (65_535, 9_090u16),
+        ] {
+            let [low, high] = interval_us.to_le_bytes();
+            assert_eq!(polling_report(hz).unwrap(), [0x99, low, high], "{hz} Hz");
+        }
+        for hz in [0, 1, 15, 100_000] {
+            assert!(polling_report(hz).is_err(), "{hz} Hz");
+        }
     }
 
     #[test]
@@ -959,11 +875,11 @@ mod tests {
     #[test]
     fn usb_sequence_order() {
         let rec = Recorder::default();
-        let plan = init_usb(&rec, 110).unwrap();
-        assert_eq!(plan.x, 0x23);
+        let polling = init_usb(&rec, 110).unwrap();
+        assert_eq!(polling, [0x99, 0x82, 0x23]);
         assert_eq!(
             *rec.sent.borrow(),
-            vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![153, 242, 35],]
+            vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![0x99, 0x82, 0x23],]
         );
     }
 
@@ -1136,8 +1052,8 @@ mod tests {
         };
         // init_usb_with_retry re-runs the whole sequence per attempt; 2 transient
         // flakes across attempts still converge to one full 3-report sequence.
-        let plan = init_usb_with_retry(&s, 110).unwrap();
-        assert_eq!(plan.x, 0x23);
+        let polling = init_usb_with_retry(&s, 110).unwrap();
+        assert_eq!(polling, [0x99, 0x82, 0x23]);
         assert_eq!(s.sent.borrow().len(), 3);
         assert_eq!(s.sent.borrow()[0], vec![0x02, 0x01]);
     }
@@ -1191,7 +1107,7 @@ mod tests {
         let rec = Recorder::default();
         let first = init_usb_recorded(&rec, 110, Some(1)).unwrap();
         let second = init_usb_recorded(&rec, 110, Some(1)).unwrap();
-        assert_eq!(first.plan, second.plan);
+        assert_eq!(first.polling, second.polling);
         assert!(first.multitouch_accepted && second.multitouch_accepted);
         assert_eq!(first.iface, Some(1));
         let sent = rec.sent.borrow();
@@ -1217,7 +1133,7 @@ mod tests {
             sent: RefCell::new(Vec::new()),
         };
         let out = resume_usb_with_retry(&s, 110, Some(2)).unwrap();
-        assert_eq!(out.plan.x, 0x23);
+        assert_eq!(out.polling, [0x99, 0x82, 0x23]);
         assert_eq!(out.iface, Some(2));
         assert!(out.multitouch_accepted);
         assert_eq!(s.sent.borrow().len(), 3);
@@ -1242,7 +1158,7 @@ mod tests {
         let rec = Recorder::default();
         let verifier = StubVerifier::with_results(vec![Ok(false), Ok(true)]);
         let out = resume_usb_verified(&rec, &verifier, 110, Some(1)).unwrap();
-        assert_eq!(out.plan.x, 0x23);
+        assert_eq!(out.polling, [0x99, 0x82, 0x23]);
         assert_eq!(out.iface, Some(1));
         // Two full sequences (multitouch first each time).
         assert_eq!(rec.sent.borrow().len(), 6);
@@ -1265,7 +1181,7 @@ mod tests {
         let rec = Recorder::default();
         let verifier = StubVerifier::with_results(vec![Ok(true)]);
         let out = init_usb_verified(&rec, &verifier, 110, Some(1)).unwrap();
-        assert_eq!(out.plan.x, 0x23);
+        assert_eq!(out.polling, [0x99, 0x82, 0x23]);
         assert_eq!(verifier.calls.borrow().len(), 1);
     }
 
@@ -1274,7 +1190,7 @@ mod tests {
         let rec = Recorder::default();
         let verifier = StubVerifier::with_results(vec![Ok(false), Ok(true)]);
         let out = init_usb_verified(&rec, &verifier, 110, None).unwrap();
-        assert_eq!(out.plan.x, 0x23);
+        assert_eq!(out.polling, [0x99, 0x82, 0x23]);
         // Two full sequences (multitouch first each time).
         assert_eq!(rec.sent.borrow().len(), 6);
         assert_eq!(rec.sent.borrow()[3], vec![0x02, 0x01]);
@@ -1305,14 +1221,14 @@ mod tests {
                 check_usb_polling_usable(hz).is_err(),
                 "{hz} must be unusable"
             );
-            assert!(resolve_polling(hz).is_err(), "{hz} must fail resolve");
+            assert!(polling_report(hz).is_err(), "{hz} must fail resolve");
         }
         for hz in [16, 60, 110, 500] {
             assert!(check_usb_polling_usable(hz).is_ok(), "{hz} must be usable");
-            assert!(resolve_polling(hz).is_ok(), "{hz} must resolve");
+            assert!(polling_report(hz).is_ok(), "{hz} must resolve");
         }
         assert!(check_usb_polling_usable(70_000).is_err());
-        assert!(resolve_polling(70_000).is_err());
+        assert!(polling_report(70_000).is_err());
     }
 
     #[test]
@@ -1327,14 +1243,14 @@ mod tests {
                 validate_config_for_usb(&cfg).is_err(),
                 "{hz} must be unusable"
             );
-            assert!(resolve_polling(hz).is_err());
+            assert!(polling_report(hz).is_err());
         }
         for hz in [16u32, 60, 110] {
             let mut cfg = crate::config::Config::default();
             cfg.device.polling_rate = hz;
             cfg.validate().unwrap();
             assert!(validate_config_for_usb(&cfg).is_ok(), "{hz} must be usable");
-            assert!(resolve_polling(hz).is_ok());
+            assert!(polling_report(hz).is_ok());
         }
     }
 

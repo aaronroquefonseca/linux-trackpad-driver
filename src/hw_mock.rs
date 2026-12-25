@@ -210,100 +210,14 @@ impl FakeEvdev {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::init::{disengage_usb, init_usb, EFFECTIVE_CAP_HZ, MIN_X_FOR_CAP, POLLING_BASE_HZ};
-
-    // ---- polling-cap posture (task item b) ----
-
-    #[test]
-    fn default_request_is_capped_0x23() {
-        let plan = crate::init::resolve_polling(crate::config::DEFAULT_POLLING_HZ).unwrap();
-        assert_eq!(plan.requested_hz, 110);
-        assert_eq!(plan.x, 0x23);
-        assert_eq!(plan.x, MIN_X_FOR_CAP);
-        assert_eq!(crate::init::polling_report(plan.x), [0x99, 0xF2, 0x23]);
-
-        // Same bytes reach the fake wire through the public init path.
-        let fake = FakeHidrawDevice::new();
-        let plan = init_usb(&fake, crate::config::DEFAULT_POLLING_HZ).unwrap();
-        assert_eq!(plan.x, 0x23);
-        assert_eq!(
-            fake.writes(),
-            vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![0x99, 0xF2, 0x23]]
-        );
-    }
+    use crate::init::{disengage_usb, init_usb};
 
     #[test]
     fn above_cap_never_reaches_wire() {
-        for requested in [111, 200, 500, 1000, 8000, u16::MAX as u32] {
-            let plan = crate::init::resolve_polling(requested).unwrap();
-            assert_eq!(plan.x, MIN_X_FOR_CAP, "requested {requested}");
-            assert!(plan.effective_hz <= EFFECTIVE_CAP_HZ + 1e-9);
-
-            let fake = FakeHidrawDevice::new();
-            let plan = init_usb(&fake, requested).unwrap();
-            assert_eq!(fake.last_write().unwrap(), vec![0x99, 0xF2, 0x23]);
-            assert_eq!(plan.x, 0x23);
-        }
-    }
-
-    #[test]
-    fn x_below_35_never_on_wire() {
-        // Below the device floor (~16 Hz, X saturates at 255) requests are
-        // rejected, not silently rounded up: pin the rejection.
-        for requested in 1..crate::init::MIN_EXPRESSIBLE_HZ {
-            assert!(
-                crate::init::resolve_polling(requested).is_err(),
-                "requested {requested} must be rejected (below floor)"
-            );
-        }
-        // Pure mapping sweep: every representable request stays >= 35.
-        for requested in crate::init::MIN_EXPRESSIBLE_HZ..=u16::MAX as u32 {
-            let plan = crate::init::resolve_polling(requested).unwrap();
-            assert!(
-                plan.x >= MIN_X_FOR_CAP,
-                "requested {requested} -> X={}",
-                plan.x
-            );
-            assert!(plan.x >= 35);
-        }
-        // Wire sweep over representative rates through the public init path.
-        for requested in [16, 30, 60, 90, 100, 110, 111, 200, 500, 65535] {
+        for requested in [111, 500, u32::from(u16::MAX)] {
             let fake = FakeHidrawDevice::new();
             init_usb(&fake, requested).unwrap();
-            let wire = fake.last_write().unwrap();
-            assert_eq!(&wire[..2], &[0x99, 0xF2]);
-            assert!(
-                wire[2] >= 35,
-                "requested {requested} put X={} on wire",
-                wire[2]
-            );
-        }
-    }
-
-    #[test]
-    fn mapping_table_3850_over_x() {
-        // (requested Hz, expected X); X = round(3850/capped), floor 35.
-        let table: &[(u32, u8)] = &[
-            (110, 35), // 3850/110 = 35.0 exactly → cap floor
-            (100, 39), // round(38.5) = 39
-            (90, 43),  // round(42.78) = 43
-            (60, 64),  // round(64.17) = 64
-            (45, 86),  // round(85.56) = 86
-            (30, 128), // round(128.33) = 128
-        ];
-        for &(requested, expected_x) in table {
-            let plan = crate::init::resolve_polling(requested).unwrap();
-            assert_eq!(plan.x, expected_x, "requested {requested}");
-            let theoretical = POLLING_BASE_HZ / f64::from(expected_x);
-            assert!(
-                (plan.theoretical_hz - theoretical).abs() < 1e-9,
-                "requested {requested}"
-            );
-            assert!(
-                (plan.effective_hz - theoretical.min(EFFECTIVE_CAP_HZ)).abs() < 1e-9,
-                "requested {requested}"
-            );
-            assert_eq!(crate::init::polling_report(plan.x)[2], expected_x);
+            assert_eq!(fake.last_write().unwrap(), vec![0x99, 0x82, 0x23]);
         }
     }
 
@@ -315,7 +229,7 @@ mod tests {
         init_usb(&fake, 110).unwrap();
         assert_eq!(
             fake.writes(),
-            vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![0x99, 0xF2, 0x23]]
+            vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![0x99, 0x82, 0x23]]
         );
     }
 
@@ -330,8 +244,8 @@ mod tests {
     fn scripted_get_verify_match_and_nak_mismatch() {
         let fake = FakeHidrawDevice::new();
         // Exact + prefix match → true (production `reports_match` semantics).
-        fake.script_get(0x99, vec![0x99, 0xF2, 0x23]);
-        assert!(fake.verify(&[0x99, 0xF2, 0x23]).unwrap());
+        fake.script_get(0x99, vec![0x99, 0x82, 0x23]);
+        assert!(fake.verify(&[0x99, 0x82, 0x23]).unwrap());
         fake.script_get(0x02, vec![0x02, 0x01, 0xFF]);
         assert!(fake.verify(&[0x02, 0x01]).unwrap());
         // NAK-style wrong payload → Ok(false), not Err.
@@ -346,7 +260,7 @@ mod tests {
     fn scripted_get_error_propagates() {
         let fake = FakeHidrawDevice::new();
         fake.script_get_error(0x99, libc::EIO);
-        assert!(fake.verify(&[0x99, 0xF2, 0x23]).is_err());
+        assert!(fake.verify(&[0x99, 0x82, 0x23]).is_err());
     }
 
     #[test]
@@ -390,8 +304,8 @@ mod tests {
         // second attempt runs clean.
         let fake = FakeHidrawDevice::new();
         fake.script_set_errors(&[Some(libc::ENOENT), None, None, None]);
-        let plan = crate::init::init_usb_with_retry(&fake, 110).unwrap();
-        assert_eq!(plan.x, 0x23);
+        let polling = crate::init::init_usb_with_retry(&fake, 110).unwrap();
+        assert_eq!(polling, [0x99, 0x82, 0x23]);
         assert_eq!(fake.writes().len(), 4); // 1 failed + 3 clean
     }
 
@@ -400,8 +314,8 @@ mod tests {
         for errno in [libc::EIO, libc::EPIPE] {
             let fake = FakeHidrawDevice::new();
             fake.script_set_errors(&[Some(errno)]);
-            let plan = init_usb(&fake, 110).unwrap();
-            assert_eq!(plan.x, 0x23);
+            let polling = init_usb(&fake, 110).unwrap();
+            assert_eq!(polling, [0x99, 0x82, 0x23]);
             assert_eq!(fake.writes().len(), 3);
             assert_eq!(fake.eio_swallowed(), 1);
         }

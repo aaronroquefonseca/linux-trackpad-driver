@@ -28,8 +28,8 @@ use serde::Deserialize;
 
 /// File schema version. Only `1` is accepted (breaking pre-v1 allowed).
 pub const SCHEMA_VERSION: u8 = 1;
-/// Requested polling default (Hz): the capped device-maximum intent, ~110 Hz
-/// (`X = 0x23 = 35`, `3850/35 ≈ 110`). See [`crate::init`].
+/// Requested polling default (Hz): the most the device can do. See
+/// [`crate::init::polling_report`].
 pub const DEFAULT_POLLING_HZ: u32 = 110;
 /// Device ceiling: config values above this are rejected (the init layer
 /// additionally clamps any runtime override as defense in depth).
@@ -950,7 +950,7 @@ impl Config {
     /// effectively unreachable. That hardware applicability is
     /// [`crate::init::check_usb_polling_usable`], shared by USB startup
     /// (via [`crate::daemon::validate_polling_rate`] /
-    /// [`crate::init::resolve_polling`]) and doctor (via the doctor-facing
+    /// [`crate::init::polling_report`]) and doctor (via the doctor-facing
     /// [`crate::init::validate_config_for_usb`] wrapper) so the two can
     /// never diverge again.
     pub fn validate(&self) -> Result<()> {
@@ -966,7 +966,7 @@ impl Config {
         }
         if self.device.polling_rate == 0 || self.device.polling_rate > MAX_POLLING_HZ {
             anyhow::bail!(
-                "invalid [device] polling_rate {} (want 1..={MAX_POLLING_HZ}; device max ~110 Hz, 99 F2 0x23)",
+                "invalid [device] polling_rate {} (want 1..={MAX_POLLING_HZ}; device max ~110 Hz)",
                 self.device.polling_rate
             );
         }
