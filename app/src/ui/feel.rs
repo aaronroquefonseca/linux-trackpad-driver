@@ -555,7 +555,7 @@ fn picture(ctx: &Ctx) -> gtk::Widget {
             stage::Stage {
                 pal: c.palette(),
                 pad: s.pad(),
-                finish: s.finish(s.pad()),
+                finish: s.finish(&s.pad().id),
                 feel: &feel,
                 press: &s.press,
                 highlight: s.highlight,

@@ -433,7 +433,7 @@ fn strip(ctx: &Ctx) -> gtk::Widget {
             .build();
         let (ctx2, shown) = (ctx.clone(), trackpad.clone());
         thumb.set_draw_func(move |_, cr, w, h| {
-            let finish = ctx2.read(|s| s.finish(&shown));
+            let finish = ctx2.read(|s| s.finish(&shown.id));
             let r = Rect {
                 x: 0.,
                 y: 0.,

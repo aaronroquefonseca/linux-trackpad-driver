@@ -422,7 +422,7 @@ fn gesture_row(ctx: &Ctx, gesture: &'static str) -> gtk::Widget {
 }
 
 fn draw_pad(cr: &Context, s: &State, ctx: &Ctx, w: f64, h: f64, t: f64) {
-    let finish = s.finish(s.pad());
+    let finish = s.finish(&s.pad().id);
     let glass = pad::flat(
         cr,
         s.pad(),

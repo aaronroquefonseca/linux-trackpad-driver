@@ -68,7 +68,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
             let view = motion::View {
                 pal: c.palette(),
                 pad: s.pad(),
-                finish: s.finish(s.pad()),
+                finish: s.finish(&s.pad().id),
                 report_hz: report_hz(s),
                 output_hz: output_hz(s, screen).unwrap_or(0.),
             };

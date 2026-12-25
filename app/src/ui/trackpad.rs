@@ -34,7 +34,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         .build();
     let (c, shown) = (ctx.clone(), trackpad.clone());
     area.set_draw_func(move |_, cr, w, h| {
-        let finish = c.read(|s| s.finish(&shown));
+        let finish = c.read(|s| s.finish(&shown.id));
         pad::flat(
             cr,
             &shown,
@@ -117,7 +117,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         why.add_css_class("caption");
         top.append(&why);
         ctx.on_sync(move |s| {
-            let now = s.finish(s.pad());
+            let now = s.finish(&s.pad().id);
             finishes
                 .iter()
                 .zip(&buttons)

@@ -117,13 +117,18 @@ impl State {
         }
     }
 
-    pub fn finish(&self, pad: &Trackpad) -> Finish {
-        if let Some(picked) = self.finishes.get(&pad.id) {
+    /// By id, because a page keeps an old copy of the trackpad, and it tells its
+    /// color a moment after it connects.
+    pub fn finish(&self, id: &str) -> Finish {
+        if let Some(picked) = self.finishes.get(id) {
             return *picked;
         }
-        match pad.color {
-            Told::Known(finish) => finish,
-            _ => *pad.model.finishes().first().unwrap_or(&Finish::White),
+        match self.pads.iter().find(|p| p.id == id) {
+            Some(pad) => match pad.color {
+                Told::Known(finish) => finish,
+                _ => *pad.model.finishes().first().unwrap_or(&Finish::White),
+            },
+            None => Finish::White,
         }
     }
 
@@ -237,18 +242,17 @@ mod tests {
     #[test]
     fn a_picked_color_wins_over_what_the_trackpad_says() {
         let mut s = State::demo();
-        let mut pad = s.pad().clone();
-        assert_eq!(
-            (pad.color, s.finish(&pad)),
-            (Told::Known(Finish::Black), Finish::Black)
-        );
-        for number in [None, Some(0)] {
-            pad.color = Told::from_number(number);
-            assert_eq!(s.finish(&pad), Finish::White);
+        let id = s.pad().id.clone();
+        for (number, shown) in [
+            (None, Finish::White),
+            (Some(0), Finish::White),
+            (Some(34), Finish::Black),
+        ] {
+            s.pads[s.current].color = Told::from_number(number);
+            assert_eq!(s.finish(&id), shown);
         }
-        pad.color = Told::from_number(Some(34));
-        s.set_finish(pad.id.clone(), Finish::White);
-        assert_eq!(s.finish(&pad), Finish::White);
+        s.set_finish(id.clone(), Finish::White);
+        assert_eq!(s.finish(&id), Finish::White);
     }
 
     #[test]
