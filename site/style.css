@@ -92,7 +92,7 @@ fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offs
 .dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
 .dot.click { background: var(--click); }
 .dot.force { background: var(--force); }
-kbd { display: inline-block; margin-left: 10px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .8125rem/1.6 "Schibsted Grotesk", system-ui, sans-serif; white-space: nowrap; }
+kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .8125rem/1.6 "Schibsted Grotesk", system-ui, sans-serif; white-space: nowrap; }
 .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }
 .facts p, .pads p, .install p { margin-top: 8px; color: var(--muted); }
 
@@ -116,6 +116,7 @@ footer p { font-size: .95rem; max-width: 46em; }
 footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start; }
 
 @media (max-width: 1000px) {
+  kbd { margin-left: 0; }
   .hero, .head, footer { grid-template-columns: minmax(0, 1fr); }
   .hero { padding: 40px 0 32px; }
   .try { grid-template-columns: minmax(0, 1fr); }
@@ -130,8 +131,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .picture { padding: 8px 14px; }
   .facts, .shots, .pads { grid-template-columns: minmax(0, 1fr); }
   .pads svg { width: 130px; margin-bottom: 16px; }
-  .map { font-size: 1rem; }
+  .map { font-size: .9375rem; }
+  .map thead th { font-size: .875rem; }
+  .map .dot { display: block; margin-bottom: 6px; }
   .map th, .map td { padding-right: 10px; }
   .map tbody th { width: 2.5em; }
-  .map kbd { display: block; width: fit-content; margin: 4px 0 0; }
+  .map kbd { display: block; width: fit-content; margin: 4px 0 0; white-space: normal; }
 }
