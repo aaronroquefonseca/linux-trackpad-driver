@@ -95,8 +95,9 @@ included in the identity.
    - `Cargo.toml` (`version = "X.Y.Z"`, keep `Cargo.lock` in sync via `cargo build`).
    - `app/Cargo.toml` and `app/Cargo.lock` (the same version, `cargo build` in `app`).
    - `debian/changelog` (new stanza, `dch -v X.Y.Z-1`).
-   - No AUR template edits: stable/bin digests render at publish time,
-     `-git` needs no bump (`pkgver()` is dynamic).
+   - `packaging/arch/PKGBUILD-git` (`pkgver=X.Y.Z.r0`). The AUR shows it until a
+     build computes the real one, and the app asks for a minimum version.
+   - No other AUR edits: stable/bin/app digests render at publish time.
 2. Prepare only the new release section:
    ```sh
    git-cliff --unreleased --strip all | head -100

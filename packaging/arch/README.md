@@ -94,7 +94,7 @@ Cargo semantic version. See [the metadata contract](../../docs/RELEASING.md#embe
 to `r<rev-list-count>.<short-hash>`. Pre-tag builds look like `r211.6ebc164`
 and sort below the first tag build `0.1.0.r0.g…` (Arch `r`-delimiter rule),
 so the version never goes backward at the first release. Static `pkgver` in
-`PKGBUILD-git` is refreshed to HEAD at release-prep time only.
+`PKGBUILD-git` is set to `X.Y.Z.r0` at release-prep time only.
 
 ## Validation (this PR)
 

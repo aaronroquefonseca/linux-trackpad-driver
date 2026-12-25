@@ -110,7 +110,9 @@ if [ -n "$EXPECT" ] && git rev-parse -q --verify HEAD >/dev/null; then
   fi
 fi
 
-cp -- "${MANAGED[@]/#/$DIR/}" ./
+for managed in "${MANAGED[@]}"; do
+  cp -- "$DIR/$managed" ./
+done
 git add -- "${MANAGED[@]}"
 if [ -z "$(git status --porcelain)" ]; then
   echo "publish-aur: $PKG already up to date (noop)"
