@@ -3,6 +3,7 @@ name: Release (tag)
 # Tag `vX.Y.Z` -> build matrix (x86_64 + aarch64) -> x86_64 .deb (debian/) +
 # x86_64 .rpm (packaging/fedora/) + per-arch binary tarballs (binary +
 # systemd units + udev rules + default config + licenses) + full-history
+# .deb and .rpm of Trackpad Studio (packaging/app/) +
 # git-cliff CHANGELOG excerpt + SHA256SUMS -> draft GitHub Release. A human publishes the draft; the stable AUR
 # pipeline (aur-stable.yml) only runs after that manual publish step.
 #
@@ -228,8 +229,55 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Trackpad Studio, the optional app. Apart from the driver's jobs, which must
+  # build without GTK. x86_64 only, like the driver's packages.
+  build-app-deb:
+    needs: preflight
+    # The oldest system the package supports, not ubuntu-latest: a build on a
+    # newer one asks for newer libraries.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Exact tagged commit resolved once in preflight.
+          ref: ${{ needs.preflight.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: install GTK
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libadwaita-1-dev
+      - run: packaging/app/build-deb.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-app-deb
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  build-app-rpm:
+    needs: preflight
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Exact tagged commit resolved once in preflight.
+          ref: ${{ needs.preflight.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: install rpm tooling and GTK
+        run: dnf install -y rpm-build cargo rustc gcc gtk4-devel libadwaita-devel
+      - run: packaging/app/build-rpm.sh dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-app-rpm
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   assemble:
-    needs: [preflight, build, build-rpm]
+    needs: [preflight, build, build-rpm, build-app-deb, build-app-rpm]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.preflight.outputs.tag }}

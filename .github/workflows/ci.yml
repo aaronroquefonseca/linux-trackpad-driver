@@ -57,7 +57,8 @@ jobs:
       - name: test
         run: cargo test
   app:
-    runs-on: ubuntu-latest
+    # The oldest system the app supports, as in release-tag.yml.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: app
@@ -74,6 +75,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: test
         run: cargo test --locked
+      - name: build .deb
+        run: ../packaging/app/build-deb.sh ../dist && dpkg-deb -c ../dist/*.deb && dpkg-deb -I ../dist/*.deb
   deb:
     runs-on: ubuntu-latest
     steps:
@@ -199,6 +202,11 @@ jobs:
           rpm -qp --scripts "$RPM"
           python3 packaging/fedora/check-activation.py --rpm "$RPM"
           rpm -qpl "$RPM"
+      - name: Build the app RPM
+        run: |
+          dnf install -y gtk4-devel libadwaita-devel
+          packaging/app/build-rpm.sh dist
+          rpm -qpl --requires dist/*.rpm
   release-scripts:
     runs-on: ubuntu-latest
     container: archlinux:base

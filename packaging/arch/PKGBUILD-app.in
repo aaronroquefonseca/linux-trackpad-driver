@@ -39,12 +39,6 @@ check() {
 
 package() {
   cd "linux-trackpad-driver-$pkgver"
-  local id=io.github.aaronroquefonseca.LinuxTrackpadDriver
-
-  install -Dm755 app/target/release/ltd-app "$pkgdir/usr/bin/ltd-app"
-  install -Dm644 "app/data/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
-  install -Dm644 "app/data/$id.metainfo.xml" "$pkgdir/usr/share/metainfo/$id.metainfo.xml"
-  install -Dm644 "app/data/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
-  install -Dm644 "app/data/$id-symbolic.svg" "$pkgdir/usr/share/icons/hicolor/symbolic/apps/$id-symbolic.svg"
+  app/install.sh "$pkgdir"
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-MIT LICENSE-APACHE
 }

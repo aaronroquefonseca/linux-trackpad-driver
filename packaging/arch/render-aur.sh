@@ -81,7 +81,7 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
         "systemd/linux-trackpad-driver-reconnect@.service" \
         "systemd/linux-trackpad-driver-resume.service" \
         "systemd/system-sleep/ltd-resume" "LICENSE-MIT" "LICENSE-APACHE" \
-        "app/Cargo.toml" "app/Cargo.lock" "app/src/main.rs" \
+        "app/Cargo.toml" "app/Cargo.lock" "app/src/main.rs" "app/install.sh" \
         "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop" \
         "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.metainfo.xml" \
         "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.svg" \

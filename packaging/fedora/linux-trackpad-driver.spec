@@ -25,6 +25,7 @@ BuildRequires:  rustc
 BuildRequires:  gcc
 BuildRequires:  systemd-rpm-macros
 Requires:       systemd
+Suggests:       linux-trackpad-driver-app
 
 %description
 Userspace Linux driver currently supporting Apple Magic Trackpad 2 (Lightning
