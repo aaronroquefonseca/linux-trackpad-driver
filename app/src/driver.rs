@@ -74,6 +74,8 @@ struct Pad {
     max_fingers: u8,
     pressure: Option<Range>,
     haptics: bool,
+    report_hz: Option<u32>,
+    output_hz: Option<u32>,
     settings: BTreeMap<String, Setting>,
 }
 
@@ -173,6 +175,8 @@ impl Pad {
             fingers: self.max_fingers.clamp(1, 5),
             pressure,
             buzz: self.haptics,
+            report_hz: self.report_hz,
+            output_hz: self.output_hz,
             used: self
                 .settings
                 .into_iter()
@@ -221,6 +225,7 @@ pub mod tests {
         touchpad["native"] = json!({ "reason": "not_selected", "detail": null });
         touchpad["pressure"] = json!({ "min": 0, "max": 500, "units_per_gram": 1,
             "default_press": 130, "default_release": 105 });
+        (touchpad["report_hz"], touchpad["output_hz"]) = (Json::Null, Json::Null);
         let all = vec![
             pad("hidraw4", "AA", "usb", "magic_trackpad_usb_c"),
             pad("hidraw5", "BB", "bluetooth", "magic_trackpad_lightning"),
@@ -243,6 +248,11 @@ pub mod tests {
             ("AA", Pressure::Magic)
         );
         assert!(pads[0].supports("pointer.speed") && !pads[0].supports("touchpad.device"));
+        assert_eq!(
+            (pads[0].report_hz, pads[0].output_hz),
+            (Some(90), Some(330))
+        );
+        assert_eq!((pads[2].report_hz, pads[2].output_hz), (None, None));
         assert_eq!(pads[2].id, "ELAN Touchpad");
         assert!(!pads[2].is_unsupported() && pads[2].native.is_some());
         let own = Pressure::Own {

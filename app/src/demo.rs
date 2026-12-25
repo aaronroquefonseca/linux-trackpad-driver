@@ -16,6 +16,8 @@ pub fn trackpads() -> Vec<Trackpad> {
         fingers: 5,
         pressure: Pressure::Magic,
         buzz: true,
+        report_hz: Some(90),
+        output_hz: None,
         used: Default::default(),
         native: None,
     };
@@ -38,6 +40,7 @@ pub fn trackpads() -> Vec<Trackpad> {
             name: "Magic Trackpad 2".into(),
             model: Model::MagicLightning,
             connection: "USB",
+            report_hz: Some(110),
             ..magic
         },
         laptop.clone(),

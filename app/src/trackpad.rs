@@ -75,6 +75,11 @@ pub struct Trackpad {
     pub fingers: u8,
     pub pressure: Pressure,
     pub buzz: bool,
+    /// Its reports a second, as measured. None until it was moved.
+    pub report_hz: Option<u32>,
+    /// Positions a second the driver sends on, 0 = as reported. None until it
+    /// is known.
+    pub output_hz: Option<u32>,
     /// The settings that do something on it.
     pub used: BTreeSet<String>,
     pub native: Option<Native>,

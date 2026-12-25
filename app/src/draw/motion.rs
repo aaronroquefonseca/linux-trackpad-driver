@@ -6,8 +6,6 @@ use super::*;
 use crate::trackpad::{Finish, Trackpad};
 use std::collections::VecDeque;
 
-/// Reports a second from the trackpad in the preview.
-pub const REPORT_HZ: f64 = 90.;
 const TRAIL_MS: f64 = 420.;
 
 struct Report {
@@ -36,7 +34,7 @@ impl Motion {
         }
     }
 
-    pub fn advance(&mut self, t: f64, speed: f64) {
+    pub fn advance(&mut self, t: f64, speed: f64, report_hz: f64) {
         if self.next < t - 200. {
             self.reports.clear();
             self.next = t;
@@ -59,7 +57,7 @@ impl Motion {
                 finger,
                 pointer,
             });
-            self.next += 1000. / REPORT_HZ;
+            self.next += 1000. / report_hz;
         }
         while self
             .reports
@@ -90,6 +88,7 @@ pub struct View<'a> {
     pub pal: Palette,
     pub pad: &'a Trackpad,
     pub finish: Finish,
+    pub report_hz: f64,
     /// Positions a second sent to the desktop; 0 = each report as it comes.
     pub output_hz: f64,
 }
@@ -158,7 +157,7 @@ pub fn draw(cr: &Context, m: &Motion, v: &View, t: f64, w: f64, h: f64) -> Rect 
 
     // Smoothing shows the pointer one report late, to know where it goes.
     let late = if v.output_hz > 0. {
-        1000. / REPORT_HZ
+        1000. / v.report_hz
     } else {
         0.
     };
@@ -227,7 +226,7 @@ mod tests {
     fn speed_scales_the_pointer_and_smoothing_fills_the_gaps() {
         let run = |speed| {
             let mut m = Motion::default();
-            (0..60).for_each(|i| m.advance(1000. + i as f64 * 10., speed));
+            (0..60).for_each(|i| m.advance(1000. + i as f64 * 10., speed, 90.));
             m
         };
         let (slow, fast) = (run(0.5), run(1.));

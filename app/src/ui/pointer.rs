@@ -2,7 +2,7 @@
 
 use super::widgets::*;
 use super::Ctx;
-use crate::draw::motion::{self, Motion, REPORT_HZ};
+use crate::draw::motion::{self, Motion};
 use crate::draw::Rect;
 use crate::settings::Value;
 use crate::state::State;
@@ -26,12 +26,20 @@ fn screen_hz(ctx: &Ctx) -> f64 {
     }
 }
 
-/// Positions a second sent to the desktop, 0 when smoothing is off.
-fn output_hz(s: &State, screen: f64) -> f64 {
+/// Reports a second from the trackpad. Before it is measured, what a Magic
+/// Trackpad sends by itself, for the picture.
+fn report_hz(s: &State) -> f64 {
+    s.pad().report_hz.filter(|hz| *hz > 0).unwrap_or(90).into()
+}
+
+/// Positions a second sent to the desktop, 0 when smoothing is off. None when
+/// the driver has not decided yet.
+fn output_hz(s: &State, screen: f64) -> Option<f64> {
     match s.settings.get(s.pad(), KEY) {
-        Value::Int(v) => *v as f64,
-        _ if screen > REPORT_HZ => (screen * 2.).min(500.),
-        _ => 0.,
+        Value::Int(v) => Some(*v as f64),
+        _ if !s.is_demo() => s.pad().output_hz.map(f64::from),
+        _ if screen > report_hz(s) => Some((screen * 2.).min(500.)),
+        _ => Some(0.),
     }
 }
 
@@ -57,12 +65,13 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         let screen = screen_hz(&c);
         c.read(|s| {
             let speed = s.settings.int(s.pad(), "pointer.speed") as f64 / 100.;
-            m.borrow_mut().advance(t, speed);
+            m.borrow_mut().advance(t, speed, report_hz(s));
             let view = motion::View {
                 pal: c.palette(),
                 pad: s.pad(),
                 finish: s.finish(s.pad()),
-                output_hz: output_hz(s, screen),
+                report_hz: report_hz(s),
+                output_hz: output_hz(s, screen).unwrap_or(0.),
             };
             g.set(motion::draw(cr, &m.borrow(), &view, t, w as f64, h as f64));
         })
@@ -137,12 +146,13 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         area.queue_draw();
         let value = s.settings.get(s.pad(), KEY);
         rate.set_visible(matches!(value, Value::Int(1..)));
-        let screen = screen_hz(&c);
-        text.set_label(&match value {
-            Value::Int(0) => "The pointer moves only when the trackpad reports. No added delay.".to_string(),
-            Value::Int(_) => "Always fills in movement at this rate.".into(),
-            _ if output_hz(s, screen) > 0. => format!("Fills in movement between trackpad reports, because your {screen:.0} Hz screen is faster than the trackpad. Adds a tiny delay."),
-            _ => format!("Your {screen:.0} Hz screen does not need it, so nothing is added."),
+        let reports = report_hz(s);
+        text.set_label(&match (value, output_hz(s, screen_hz(&c))) {
+            (Value::Int(0), _) => "The pointer moves only when the trackpad reports. No added delay.".to_string(),
+            (Value::Int(_), _) => "Always fills in movement at this rate.".into(),
+            (_, None) => "Turns on if your screen is faster than the trackpad. Move a finger on the trackpad for a moment to measure it.".into(),
+            (_, Some(0.)) => format!("Your trackpad reports {reports} times a second, enough for your screen, so nothing is added."),
+            _ => format!("Your screen is faster than the trackpad, which reports {reports} times a second. Fills in the movement in between. Adds a tiny delay."),
         });
     });
     super::widgets::page(
