@@ -1,3 +1,13 @@
+linux-trackpad-driver (0.1.7-1) unstable; urgency=medium
+
+  * Smooth motion on every display, with less delay on Magic Trackpads.
+  * Play the release pulse of a force click when its action ends.
+  * Ask USB trackpads for the exact report rate, now 110 Hz.
+  * Tell settings apps the color of a Magic Trackpad.
+  * Suggest Trackpad Studio, a separate settings app.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Fri, 25 Dec 2026 21:50:00 +0000
+
 linux-trackpad-driver (0.1.6-1) unstable; urgency=medium
 
   * Smooth motion on high-refresh monitors.
