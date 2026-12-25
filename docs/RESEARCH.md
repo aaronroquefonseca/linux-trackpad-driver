@@ -166,7 +166,8 @@ earlier `99 F2 XX`, `≈3850/XX` Hz model.
 
 Feature report `0x99` holds the time between reports in µs, as a little-endian
 `u16`. The trackpad rounds it down to steps of 125 µs; it starts with 11250.
-`F2` was only the low byte of the values tried first.
+`F2` was only the low byte of the values tried first. Reading `0x99` back gives
+the value as sent, not rounded: 9202 always came back as 9202.
 
 | interval | USB | Bluetooth |
 | --- | --- | --- |

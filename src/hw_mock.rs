@@ -311,9 +311,14 @@ mod tests {
 
     #[test]
     fn set_eio_after_switch_counts_as_success() {
-        for errno in [libc::EIO, libc::EPIPE] {
+        for errors in [
+            [Some(libc::EIO), None, None],
+            [Some(libc::EPIPE), None, None],
+            [None, None, Some(libc::EIO)],
+            [None, None, Some(libc::EPIPE)],
+        ] {
             let fake = FakeHidrawDevice::new();
-            fake.script_set_errors(&[Some(errno)]);
+            fake.script_set_errors(&errors);
             let polling = init_usb(&fake, 110).unwrap();
             assert_eq!(polling, [0x99, 0x82, 0x23]);
             assert_eq!(fake.writes().len(), 3);
