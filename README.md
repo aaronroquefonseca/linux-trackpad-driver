@@ -27,8 +27,8 @@ laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 - Fully userspace: no custom kernel modules, no DKMS.
 
 [Trackpad Studio](app/README.md) is an optional desktop app for the settings. The
-driver works without it. From version 0.1.7, Arch Linux users can install it as
-`linux-trackpad-driver-app`; on other systems you build it yourself.
+driver works without it. From version 0.1.7 it has its own package,
+`linux-trackpad-driver-app`, on the AUR and as `.deb` and `.rpm`.
 
 ## Install
 

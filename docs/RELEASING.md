@@ -259,16 +259,17 @@ downgrade, published assets are never rewritten.
 - `.github/workflows/release-tag.yml` — `v*` tags (and manual dispatch):
   strict tag validation, exact-commit checkout, version sync
   (Cargo/Cargo.lock/debian), build matrix (x86_64 + aarch64), `.deb` from
-  `debian/` (x86_64), binary tarballs **with both licenses**, `SHA256SUMS`,
+  `debian/` (x86_64), `.deb` and `.rpm` of Trackpad Studio from
+  `packaging/app/` (x86_64), binary tarballs **with both licenses**, `SHA256SUMS`,
   git-cliff excerpt → **draft** GitHub Release (rerun-safe, never public).
 - `.github/workflows/aur-stable.yml` — `release.published` (or manual
   retry): verifies the release is public + final, checksums both arch
   tarballs against SHA256SUMS, requires the checksummed BUILD_COMMIT to
   equal the release commit (moved tags fail), requires that commit on
   upstream main, binds the source archive to the tag commit and version,
-  renders all three AUR trees via `render-aur.sh` on real Arch tooling, then
-  pushes `linux-trackpad-driver` + `linux-trackpad-driver-bin` (master,
-  append-only).
+  renders all AUR trees via `render-aur.sh` on real Arch tooling, then
+  pushes `linux-trackpad-driver` + `linux-trackpad-driver-bin` +
+  `linux-trackpad-driver-app` (master, append-only).
 - `.github/workflows/aur-git.yml` — `main` pushes touching
   `packaging/arch/**`, `systemd/**`, `udev/**`, `config/default.toml`,
   `Cargo.toml`, `Cargo.lock` (or a manual retry targeting main — other refs

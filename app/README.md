@@ -7,8 +7,17 @@ setting, and saves to your own config file.
 
 ## Install it
 
-On Arch Linux, from version 0.1.7: `yay -S linux-trackpad-driver-app`. On other systems, build it
-as below. The driver works without the app.
+The driver works without the app, and the app needs the driver. From version
+0.1.7:
+
+| System | Package |
+| --- | --- |
+| Arch | `yay -S linux-trackpad-driver-app` |
+| Ubuntu 24.04, Debian 13 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
+| Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
+
+Install the `.deb` or `.rpm` like the driver's, with `sudo apt install ./FILE` or
+`sudo dnf install ./FILE`.
 
 ## Run it from source
 
@@ -25,6 +34,8 @@ cd app
 cargo run            # needs driver 0.1.6 or newer, running
 cargo run -- --demo  # example trackpads, changes nothing
 ```
+
+To add it to your menu, run `cargo build --release` and `sudo ./install.sh`.
 
 The app is its own Cargo workspace, so the driver and its packages build
 without GTK.
@@ -77,14 +88,14 @@ trackpad does not support.
 | `src/demo.rs`, `src/schema.json` | The example trackpads, and a copy of the driver's settings for them. |
 | `src/draw/` | The pictures. |
 | `src/ui/` | The window and its pages. `link.rs` connects it to the driver. |
-| `data/` | The icon and the menu entry. |
+| `data/` | The icon, the menu entry and the text for software centers. |
+| `install.sh` | Puts the built app in place, for the packages and by hand. The packages are in `../packaging/app/` and `../packaging/arch/`. |
 
 After changing the driver's settings, update the copy from the repository root:
 `LTD_UPDATE_SCHEMA=1 cargo test the_app_has_a_current_copy`
 
 ## Still open
 
-- Packages for Debian, Ubuntu and Fedora. Without a package there is no menu entry.
 - One trackpad used by USB and by Bluetooth can show up as two, each with its
   own settings.
 - Two built-in touchpads share one pressure setting although their units differ.
