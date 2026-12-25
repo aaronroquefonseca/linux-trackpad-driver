@@ -422,6 +422,10 @@ fn trackpad_event_candidates(input_root: &str, dev_prefix: &str) -> Vec<PathBuf>
 /// True while a finger or button is down on a kernel trackpad node. A grab
 /// taken then hides the release from everyone who saw the press.
 pub fn trackpad_in_use() -> bool {
+    // Unit tests must not depend on whether someone touches the real one.
+    if cfg!(test) {
+        return false;
+    }
     trackpad_event_candidates("/sys/class/input", "/dev/input")
         .iter()
         .filter_map(|node| std::fs::File::open(node).ok())
