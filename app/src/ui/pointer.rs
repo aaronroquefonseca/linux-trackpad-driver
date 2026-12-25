@@ -125,6 +125,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         },
     );
     let text = soft("");
+    text.add_css_class("caption");
     let mut rate = Slider::new(
         KEY,
         "Positions per second",

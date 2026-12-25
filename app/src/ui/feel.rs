@@ -22,6 +22,9 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     })
 }
 
+/// Between the settings of one panel.
+const GAP: i32 = 18;
+
 const TRY_IT: &str = "Press the pad to try your settings. Everything you change works right away.";
 
 /// The picture follows the real trackpad.
@@ -60,9 +63,9 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         ("Lightest", "Hardest"),
         |_, v| {
             match v {
-                ..18 => "So light that resting a finger may click by accident.",
-                86.. => "You need to push on purpose. Good if you click by accident.",
-                _ => "Lower it if clicking tires your finger. Raise it if you click by accident.",
+                ..18 => "So light that a resting finger may click by accident.",
+                86.. => "You need to push on purpose.",
+                _ => "Lower if clicks tire your finger, higher if they happen by accident.",
             }
             .into()
         },
@@ -75,15 +78,21 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         ("Off", "Strongest"),
         |_, v| match v {
             0 => "Off. Clicks still work, but you will not feel them.".into(),
-            v => format!("{}. The bump you feel when a click happens.", strength(v)),
+            v => format!("{}. The bump you feel in a click.", strength(v)),
         },
     );
     (buzz.class, buzz.part, buzz.play) = ("click", "click-buzz", Some(Event::Click));
     let click = panel(&[
         &part_title("click", "Click", "A normal press.", None),
-        &press.build(ctx),
-        &buzz.build(ctx),
-        &style(ctx, "haptics.quiet_click", "click-buzz", Event::Click),
+        column(
+            GAP,
+            &[
+                &press.build(ctx),
+                &buzz.build(ctx),
+                &style(ctx, "haptics.quiet_click", "click-buzz", Event::Click),
+            ],
+        )
+        .upcast_ref(),
     ]);
 
     let force_on = gtk::Switch::new();
@@ -111,9 +120,11 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         |s, v| {
             let needs = s.settings.int(s.pad(), "click.sensitivity") + v;
             match v {
-                _ if needs > 253 => format!("Too deep to reach. The pad can feel up to 253 and this needs {needs}."),
-                ..25 => "Very close to a click. You may force click without meaning to.".into(),
-                _ => "Lower it if force clicks are hard to reach. Raise it if they happen by accident.".into(),
+                _ if needs > 253 => {
+                    format!("Too deep to reach. The pad can feel up to 253 and this needs {needs}.")
+                }
+                ..25 => "Very close to a click, so it may happen by accident.".into(),
+                _ => "Lower if they are hard to reach, higher if they happen by accident.".into(),
             }
         },
     );
@@ -124,15 +135,9 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         "Buzz strength",
         (0, 255),
         ("Off", "Strongest"),
-        |s, v| match v {
-            _ if follows_click(s) => {
-                "Follows the click buzz. Move the slider to set its own.".into()
-            }
-            0 => "Off. Force clicks still work, but you will not feel them.".into(),
-            v => format!(
-                "{}. A second bump, so you can tell it apart from a click.",
-                strength(v)
-            ),
+        |_, v| match v {
+            0 => "Off. Force clicks still work.".into(),
+            v => format!("{}. A second bump.", strength(v)),
         },
     );
     (buzz.class, buzz.part, buzz.play) = ("force", "force-buzz", Some(Event::Force));
@@ -144,7 +149,8 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         };
         s.settings.int(s.pad(), key)
     });
-    let same = gtk::CheckButton::with_label("Same strength as click");
+    let same = gtk::CheckButton::with_label("Same as click");
+    same.add_css_class("aside");
     let c = ctx.clone();
     same.connect_toggled(move |same| {
         if c.syncing.get() {
@@ -158,16 +164,16 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         };
         c.set("haptics.force_haptic", value);
     });
+    buzz.aside = Some(same.clone().upcast());
     let more = column(
-        14,
+        GAP,
         &[
             &deeper.build(ctx),
             &buzz.build(ctx),
-            same.upcast_ref(),
             &style(ctx, "haptics.force_quiet_click", "force-buzz", Event::Force),
         ],
     );
-    let title = "Keep pushing past a click for a second action.";
+    let title = "Push deeper for a second action.";
     let force = panel(&[
         &part_title("force", "Force click", title, Some(force_on.upcast_ref())),
         more.upcast_ref(),
@@ -181,7 +187,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         |s, _| {
             let feel = s.feel();
             format!(
-                "A click starts at {} and ends when you drop to {}. Raise it if clicks repeat, or if you drop things while dragging.",
+                "A click starts at {} and ends at {}. Raise it if clicks repeat, or if you drop things while dragging.",
                 feel.click, feel.release
             )
         },
@@ -198,16 +204,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
             same.set_active(follows_click(s));
         }
     });
-    let letting_go = panel(&[
-        &part_title(
-            "",
-            "Letting go",
-            "What happens as you lift your finger.",
-            None,
-        ),
-        &margin.build(ctx),
-        &after,
-    ]);
+    let letting_go = letting_go(ctx, &margin.build(ctx), Some(&after));
     self::page_with(
         ctx,
         TRY_IT,
@@ -215,7 +212,8 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         &[
             presets.upcast_ref(),
             &picture(ctx),
-            &panels(vec![click, force, letting_go]),
+            &panels(vec![click, force]),
+            &letting_go,
         ],
     )
 }
@@ -307,7 +305,7 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
         vec![("touchpad.force_pressure", Value::Int(v))]
     });
     let deep = deep.build(ctx);
-    let text = "Keep pushing past a click for a second action.";
+    let text = "Push deeper for a second action.";
     let force = panel(&[
         &part_title("force", "Force click", text, Some(force_on.upcast_ref())),
         &deep,
@@ -319,7 +317,7 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
         (1, max),
         ("Almost lifted", "Right away"),
         |s, v| {
-            format!("A click starts at {} and ends when you drop to {v}. Lower it if clicks repeat, or if you drop things while dragging.", s.feel().click)
+            format!("A click starts at {} and ends at {v}. Lower it if clicks repeat, or if you drop things while dragging.", s.feel().click)
         },
     );
     (release.part, release.unit) = ("release", unit);
@@ -333,28 +331,11 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
     } else {
         suggested(max)
     });
-    let letting_go = panel(&[
-        &part_title(
-            "",
-            "Letting go",
-            "What happens as you lift your finger.",
-            None,
-        ),
-        &release.build(ctx),
-    ]);
-    let mut all = vec![click, force, letting_go];
-    if ctx.read(|s| s.pad().buzz) {
-        let after = panel(&[&release_buzz(ctx)]);
-        all.push(after.clone());
-        ctx.on_sync(move |s| {
-            after
-                .parent()
-                .iter()
-                .for_each(|p| p.set_visible(s.feel().force.is_some()))
-        });
-    }
+    let after = ctx.read(|s| s.pad().buzz).then(|| release_buzz(ctx));
+    let letting_go = letting_go(ctx, &release.build(ctx), after.as_ref());
     ctx.on_sync(move |s| {
         let on = s.feel().force.is_some();
+        after.iter().for_each(|after| after.set_visible(on));
         force_on.set_active(on);
         deep.set_visible(on);
     });
@@ -362,7 +343,7 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
         ctx,
         TRY_IT,
         "touchpad.press_pressure",
-        &[&picture(ctx), &panels(all)],
+        &[&picture(ctx), &panels(vec![click, force]), &letting_go],
     )
 }
 
@@ -471,36 +452,49 @@ fn page_with(ctx: &Ctx, text: &str, key: &'static str, children: &[&gtk::Widget]
 }
 
 fn wave(cr: &Context, w: f64, h: f64, c: Color, soft: bool) {
-    let points: Vec<_> = (0..=96)
+    let steps = if soft { 48 } else { 14 };
+    let points: Vec<_> = (0..=steps)
         .map(|i| {
-            let i = i as f64;
+            let f = i as f64 / steps as f64;
             let y = if soft {
-                (-i / 34.).exp() * (i / 7.).sin()
+                (-f * 2.8).exp() * (f * 13.7).sin()
             } else {
-                (-i / 13.).exp() * [0., 1., 0., -1.][i as usize % 4]
+                (-f * 4.).exp() * [0., 1., 0., -1.][i % 4]
             };
-            (2. + i / 96. * (w - 4.), h / 2. - y * h * 0.42)
+            (2. + f * (w - 4.), h / 2. - y * h * 0.48)
         })
         .collect();
-    line(cr, &points, 1.7, c);
+    line(cr, &points, 1.5, c);
 }
 
 fn style(ctx: &Ctx, key: &'static str, part: &'static str, event: Event) -> gtk::Widget {
-    let option = |value, title, text, picture: Picture| Choice {
+    let option = |value, title, picture: Picture| Choice {
         value: Value::Bool(value),
         title,
-        text,
+        text: "",
         picture: Some(picture),
     };
     let options = vec![
-        option(true, "Soft", "A low, rounded bump", |cr, w, h, c| {
-            wave(cr, w, h, c, true)
-        }),
-        option(false, "Crisp", "A short, sharp tick", |cr, w, h, c| {
-            wave(cr, w, h, c, false)
-        }),
+        option(true, "Soft", |cr, w, h, c| wave(cr, w, h, c, true)),
+        option(false, "Crisp", |cr, w, h, c| wave(cr, w, h, c, false)),
     ];
     choices(ctx, key, "Buzz style", part, Some(event), options)
+}
+
+/// Below the other two and as wide as both, so its halves line up with them.
+fn letting_go(ctx: &Ctx, margin: &gtk::Widget, after: Option<&gtk::Widget>) -> gtk::Widget {
+    let halves = gtk::Box::builder().spacing(44).homogeneous(true).build();
+    halves.append(margin);
+    after.iter().for_each(|after| halves.append(*after));
+    let h = halves.clone();
+    ctx.on_sync(move |s| {
+        h.set_orientation(super::across(s.narrow));
+        h.set_homogeneous(!s.narrow);
+        h.set_spacing(if s.narrow { GAP } else { 44 });
+    });
+    let text = "What happens as you lift your finger.";
+    let title = part_title("", "Letting go", text, None);
+    panel(&[&title, halves.upcast_ref()])
 }
 
 fn release_buzz(ctx: &Ctx) -> gtk::Widget {

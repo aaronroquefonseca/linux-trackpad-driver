@@ -300,6 +300,8 @@ pub struct Slider {
     pub part: &'static str,
     pub play: Option<Event>,
     pub help: Help,
+    /// Beside the help.
+    pub aside: Option<gtk::Widget>,
     /// Where the value comes from and goes, when it is not just `key`.
     pub get: Get,
     pub put: Put,
@@ -325,6 +327,7 @@ impl Slider {
             part: "",
             play: None,
             help: Box::new(help),
+            aside: None,
             get: Box::new(move |s| s.settings.int(s.pad(), key)),
             put: Box::new(move |_, v| vec![(key, Value::Int(v))]),
             reset: None,
@@ -369,25 +372,27 @@ impl Slider {
         if !self.class.is_empty() {
             scale.add_css_class(self.class);
         }
-        let ends = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        for (text, align) in [(self.ends.0, 0.), (self.ends.1, 1.)] {
-            let end = gtk::Label::builder()
-                .label(text)
-                .hexpand(true)
-                .xalign(align)
-                .css_classes(["caption", "dim-label"])
-                .build();
-            ends.append(&end);
+        let end = |text| {
+            let end = soft(text);
+            end.add_css_class("caption");
+            end
+        };
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        let ends = [self.ends.0, self.ends.1].map(end);
+        ends.iter().for_each(|end| end.set_wrap(false));
+        line.append(&ends[0]);
+        line.append(&scale);
+        line.append(&ends[1]);
+        let help = end("");
+        help.set_hexpand(true);
+        let below = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        below.append(&help);
+        if let Some(aside) = &self.aside {
+            below.append(aside);
         }
-        let help = soft("");
         let out = column(
             2,
-            &[
-                top.upcast_ref(),
-                scale.upcast_ref(),
-                ends.upcast_ref(),
-                help.upcast_ref(),
-            ],
+            &[top.upcast_ref(), line.upcast_ref(), below.upcast_ref()],
         );
         points_at(ctx, &out, self.part);
 
@@ -430,6 +435,7 @@ pub type Picture = fn(&Context, f64, f64, Color);
 pub struct Choice {
     pub value: Value,
     pub title: &'static str,
+    /// Empty for all of them = shown in one line.
     pub text: &'static str,
     pub picture: Option<Picture>,
 }
@@ -451,10 +457,19 @@ pub fn choices(
     top.append(&origin(ctx, vec![key], vec![(key, default)]));
     let row = gtk::Box::builder().spacing(8).homogeneous(true).build();
     let mut buttons: Vec<(gtk::ToggleButton, Value)> = vec![];
+    // Short ones fit beside the title.
+    let short = options.iter().all(|o| o.text.is_empty());
     for option in options {
-        let content = column(2, &[]);
+        let content = if short {
+            gtk::Box::new(gtk::Orientation::Horizontal, 8)
+        } else {
+            column(2, &[])
+        };
         if let Some(picture) = option.picture {
-            let area = gtk::DrawingArea::builder().content_height(26).build();
+            let area = gtk::DrawingArea::builder()
+                .content_height(if short { 18 } else { 26 })
+                .content_width(34)
+                .build();
             area.set_draw_func(move |area, cr, w, h| {
                 let c = area.color();
                 let c = Color(c.red() as f64, c.green() as f64, c.blue() as f64, 1.);
@@ -463,10 +478,12 @@ pub fn choices(
             content.append(&area);
         }
         content.append(&heading(option.title));
-        let text = soft(option.text);
-        text.add_css_class("caption");
-        text.set_max_width_chars(16);
-        content.append(&text);
+        if !short {
+            let text = soft(option.text);
+            text.add_css_class("caption");
+            text.set_max_width_chars(16);
+            content.append(&text);
+        }
         let button = gtk::ToggleButton::builder()
             .child(&content)
             .css_classes(["choice"])
@@ -488,7 +505,12 @@ pub fn choices(
         let now = s.settings.get(s.pad(), key);
         buttons.iter().for_each(|(b, v)| b.set_active(v == now));
     });
-    let out = column(6, &[top.upcast_ref(), row.upcast_ref()]);
+    let out = column(6, &[top.upcast_ref()]);
+    if short {
+        top.append(&row);
+    } else {
+        out.append(&row);
+    }
     points_at(ctx, &out, part);
     out.upcast()
 }

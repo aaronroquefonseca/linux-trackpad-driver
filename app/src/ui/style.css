@@ -31,3 +31,5 @@ box.key { background: alpha(currentColor, 0.04); }
 .cap { padding: 4px 10px; border-radius: 7px; font-weight: 600; box-shadow: 0 0 0 1px alpha(currentColor, 0.2), 0 2px 0 1px alpha(currentColor, 0.15); }
 .recording { background: @accent_bg_color; color: @accent_fg_color; }
 .command { padding: 10px 14px; }
+.aside { margin: -5px 0; padding: 0; min-height: 0; font-size: 0.82em; }
+.aside check { min-width: 12px; min-height: 12px; }

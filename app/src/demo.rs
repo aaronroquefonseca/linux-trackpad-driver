@@ -41,6 +41,7 @@ pub fn trackpads() -> Vec<Trackpad> {
             id: "magic-lightning".into(),
             name: "Magic Trackpad 2".into(),
             model: Model::MagicLightning,
+            color: Told::Nothing,
             connection: "USB",
             report_hz: Some(110),
             ..magic
