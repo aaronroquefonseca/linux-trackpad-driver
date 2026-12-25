@@ -138,9 +138,13 @@ pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
         .build();
     let c = ctx.clone();
     button.connect_clicked(move |_| turn_on(&c, true));
-    status.set_description(Some(
-        "Turn it on to use your clicks, actions and pointer settings on it.",
-    ));
+    // One switch for all of them. If it is on, only this touchpad is off.
+    let is_shared = !ctx.read(|s| s.settings.bool(s.pad(), "enhanced_clicks"));
+    status.set_description(Some(if is_shared {
+        "Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads."
+    } else {
+        "Turn it on to use your clicks, actions and pointer settings on it."
+    }));
     status.set_child(Some(&button));
     status.upcast()
 }
