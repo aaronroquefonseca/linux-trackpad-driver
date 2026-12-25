@@ -252,20 +252,22 @@ haptic feedback. All fingers must lift before the next gesture.
 
 ## Pointer output cadence
 
-A monitor that refreshes faster than the trackpad reports shows some frames
-without new motion. `[pointer].output_rate_hz` fills in positions between
-reports, for the pointer, scrolling and gestures:
+The trackpad does not report in step with the monitor. With 100 reports per
+second on a 60 Hz monitor, some frames show one new report and some show two,
+and a faster monitor shows some frames without any. `[pointer].output_rate_hz`
+evens this out with positions between reports, for the pointer, scrolling and
+gestures:
 
-- `"auto"` (default): when the fastest active monitor refreshes faster than the
-  trackpad reports, output runs at twice that refresh rate, up to 500 Hz.
-  Otherwise positions pass through with no added delay. The driver cannot lock
-  output to the monitor's frames; doubling the rate keeps each frame's position
-  recent. The trackpad's rate is measured while a finger moves, so the first
-  touch after connecting starts without interpolation. The monitor's rate is
+- `"auto"` (default): output runs at twice the refresh rate of the fastest
+  active monitor, up to 500 Hz: 120 Hz on a 60 Hz monitor. The driver cannot
+  lock output to the monitor's frames; doubling the rate keeps each frame's
+  position recent. The trackpad's own rate makes no difference, so motion stays
+  even when slow movement brings fewer reports. The monitor's rate is
   read again when a touch starts, at most every 5 seconds, and applies from a
   following touch, so monitor changes need no restart. If it cannot be read,
   interpolation stays off.
-- `0`: always off.
+- `0`: always off. Positions pass through without the added delay, which is
+  about one report: 10 ms at 100 Hz.
 - `60..=500`: always this rate.
 
 `[device].polling_rate` is separate and continues to request the physical USB
@@ -276,8 +278,8 @@ between those positions. The delay is the longest of the last eight usable
 host-arrival intervals, so the proxy can interpolate between known samples. It
 shrinks gradually after a late report. It skips missed ticks and stops
 scheduling once the last motion has been emitted. The curve reaches every
-measured segment endpoint and uses linear interpolation on starts, stops, or
-reversals along an axis. A sample gap over 75 ms starts a fresh trajectory.
+measured segment endpoint and uses linear interpolation on starts, sudden stops,
+and turns of more than a right angle. A sample gap over 75 ms starts a fresh trajectory.
 Bluetooth reports arriving in a burst can have closer host timestamps than
 their hardware sample times.
 
