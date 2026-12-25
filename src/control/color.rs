@@ -27,34 +27,46 @@ pub struct Colors(Arc<Mutex<BTreeMap<String, Option<u8>>>>);
 impl Colors {
     /// `None` = not known, or not yet.
     pub fn of(&self, device: &DiscoveredDevice) -> Option<u8> {
-        self.of_with(device, read)
+        self.of_with(discovery::connection_of(&device.devnode)?, device, read)
     }
 
     fn of_with(
         &self,
+        connection: String,
         device: &DiscoveredDevice,
         read: fn(&DiscoveredDevice) -> Result<Option<u8>>,
     ) -> Option<u8> {
-        if let Some(known) = lock(&self.0).get(&device.devnode) {
+        if let Some(known) = lock(&self.0).get(&connection) {
             return *known;
         }
-        lock(&self.0).insert(device.devnode.clone(), None);
+        lock(&self.0).insert(connection.clone(), None);
         let (all, device) = (Arc::clone(&self.0), device.clone());
-        std::thread::spawn(move || match read(&device) {
+        let ask = move || match read(&device) {
             Ok(color) => {
                 // Gone if it was disconnected meanwhile.
-                if let Some(known) = lock(&all).get_mut(&device.devnode) {
+                if let Some(known) = lock(&all).get_mut(&connection) {
                     *known = color;
                 }
             }
             Err(e) => log::debug!("{} did not tell its color: {e:#}", device.devnode),
-        });
+        };
+        if let Err(e) = std::thread::Builder::new().spawn(ask) {
+            log::warn!("cannot ask for the color of a trackpad: {e}");
+        }
         None
     }
 
-    /// Forget the disconnected ones: another trackpad can get their node.
+    /// Forget the disconnected ones.
     pub fn keep(&self, connected: &[DiscoveredDevice]) {
-        lock(&self.0).retain(|node, _| connected.iter().any(|d| d.devnode == *node));
+        let connected: Vec<_> = connected
+            .iter()
+            .filter_map(|device| discovery::connection_of(&device.devnode))
+            .collect();
+        self.keep_only(&connected);
+    }
+
+    fn keep_only(&self, connected: &[String]) {
+        lock(&self.0).retain(|connection, _| connected.contains(connection));
     }
 }
 
@@ -116,20 +128,41 @@ mod tests {
         assert_eq!(question(&pad(Transport::Bluetooth, 0x0265)), None);
     }
 
-    #[test]
-    fn asks_once_per_connection_without_waiting() {
-        let (colors, device) = (Colors::default(), pad(Transport::Usb, PID_USB_C));
-        assert_eq!(colors.of_with(&device, |_| Ok(Some(34))), None);
+    /// Waits for the thread that asks.
+    fn told(colors: &Colors, connection: &str, device: &DiscoveredDevice) -> Option<u8> {
         let start = Instant::now();
-        let never = |_: &DiscoveredDevice| -> Result<Option<u8>> { panic!("asked again") };
-        while colors.of_with(&device, never) != Some(34) {
+        while Arc::strong_count(&colors.0) > 1 {
             assert!(start.elapsed() < Duration::from_secs(5));
             std::thread::yield_now();
         }
-        colors.keep(std::slice::from_ref(&device));
-        assert_eq!(colors.of_with(&device, never), Some(34));
-        colors.keep(&[]);
-        assert_eq!(colors.of_with(&device, |_| anyhow::bail!("refused")), None);
-        assert_eq!(colors.of_with(&device, never), None);
+        colors.of_with(connection.into(), device, |_| panic!("asked again"))
+    }
+
+    #[test]
+    fn asks_once_per_connection_without_waiting() {
+        let (colors, device) = (Colors::default(), pad(Transport::Usb, PID_USB_C));
+        let black = |_: &DiscoveredDevice| Ok(Some(34));
+        assert_eq!(colors.of_with("a.1".into(), &device, black), None);
+        assert_eq!(told(&colors, "a.1", &device), Some(34));
+        // Another trackpad on the same node.
+        let refuses = |_: &DiscoveredDevice| anyhow::bail!("refused");
+        assert_eq!(colors.of_with("a.2".into(), &device, refuses), None);
+        assert_eq!(told(&colors, "a.2", &device), None);
+        colors.keep_only(&["a.2".into()]);
+        assert_eq!(lock(&colors.0).keys().collect::<Vec<_>>(), ["a.2"]);
+    }
+
+    #[test]
+    fn a_late_answer_is_dropped_after_a_disconnect() {
+        let (colors, device) = (Colors::default(), pad(Transport::Usb, PID_USB_C));
+        let slow = |_: &DiscoveredDevice| {
+            std::thread::sleep(Duration::from_millis(50));
+            Ok(Some(34))
+        };
+        colors.of_with("a.1".into(), &device, slow);
+        colors.keep_only(&[]);
+        colors.of_with("a.2".into(), &device, |_| Ok(None));
+        assert_eq!(told(&colors, "a.2", &device), None);
+        assert_eq!(lock(&colors.0).len(), 1);
     }
 }
