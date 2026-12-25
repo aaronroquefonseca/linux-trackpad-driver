@@ -97,13 +97,13 @@ impl Ctx {
         if self.syncing.get() {
             return;
         }
-        let before = self.read(State::without_left_click);
+        let (before, was) = self.read(|s| (s.without_left_click(), s.settings.now().clone()));
         f(&mut self.state.borrow_mut());
         self.sync();
         let mut lost = self.read(State::without_left_click);
         lost.retain(|p| before.iter().all(|b| b.id != p.id));
         if let Some(pad) = lost.first().filter(|_| !self.asking.get()) {
-            self.ask_to_keep(&pad.name);
+            self.ask_to_keep(&pad.name, was);
         }
         self.push();
     }
@@ -317,7 +317,7 @@ impl Ctx {
     }
 
     /// A change that may leave no way to click undoes itself.
-    fn ask_to_keep(&self, name: &str) {
+    fn ask_to_keep(&self, name: &str, was: Layers) {
         self.asking.set(true);
         let dialog = adw::AlertDialog::new(Some("Can you still click?"), None);
         dialog.add_responses(&[("back", "_Go Back"), ("keep", "_Keep It")]);
@@ -346,6 +346,7 @@ impl Ctx {
             })
         };
         let (ctx, timer) = (self.clone(), Cell::new(Some(timer)));
+        let declined = self.read(|s| s.settings.now().clone());
         dialog.connect_response(None, move |_, response| {
             // Already gone when it was the timer that closed the dialog.
             if let Some(source) = timer.take() {
@@ -355,7 +356,7 @@ impl Ctx {
             }
             ctx.asking.set(false);
             if response == "back" {
-                ctx.change(|s| s.settings.undo());
+                ctx.change(|s| s.settings.go_back(&declined, was.clone()));
             } else {
                 ctx.push();
             }

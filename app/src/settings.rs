@@ -526,6 +526,23 @@ impl Settings {
         self.last = None;
     }
 
+    /// Leaves `declined` for the settings right before it. That is not always
+    /// `undo`: it can come from an undo, or be part of a longer step.
+    pub fn go_back(&mut self, declined: &Layers, was: Layers) {
+        self.showing_before = false;
+        // Something else, such as another program, may have replaced it.
+        if self.now != *declined || was == *declined {
+            return;
+        }
+        if self.redo.last() == Some(&was) {
+            self.redo();
+        } else if self.undo.last() == Some(&was) {
+            self.undo();
+        } else {
+            (self.now, self.last) = (was, None);
+        }
+    }
+
     pub fn show_before(&mut self, on: bool) {
         self.showing_before = on;
     }
@@ -689,6 +706,31 @@ mod tests {
         assert_eq!((s.int(a, KEY), s.changes(&pads).len()), (30, 0));
         s.undo();
         assert_eq!(s.int(a, KEY), 70);
+    }
+
+    #[test]
+    fn going_back_returns_to_the_settings_right_before() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let a = &pads[0];
+        let decline = |s: &mut Settings, step: &dyn Fn(&mut Settings)| {
+            let was = s.now().clone();
+            step(s);
+            let declined = s.now().clone();
+            assert_ne!(declined, was);
+            s.go_back(&declined, was.clone());
+            assert_eq!(*s.now(), was);
+        };
+        decline(&mut s, &|s| set(s, a, Scope::All, 60));
+        set(&mut s, a, Scope::All, 40);
+        // Two quick changes to one setting are a single step.
+        decline(&mut s, &|s| set(s, a, Scope::All, 50));
+        // An undo that leaves nothing more to undo.
+        decline(&mut s, &|s| s.undo());
+        decline(&mut s, &|s| s.undo());
+        // Something else replaced the settings meanwhile.
+        let now = s.now().clone();
+        s.go_back(&Layers::default(), Layers::default());
+        assert_eq!(*s.now(), now);
     }
 
     #[test]
