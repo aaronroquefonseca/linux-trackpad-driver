@@ -529,18 +529,25 @@ impl Settings {
     /// Leaves `declined` for the settings right before it. That is not always
     /// `undo`: it can come from an undo, or be part of a longer step.
     pub fn go_back(&mut self, declined: &Layers, was: Layers) {
-        self.showing_before = false;
         // Something else, such as another program, may have replaced it.
-        if self.now != *declined || was == *declined {
-            return;
+        if self.now == *declined {
+            self.revert(was);
         }
-        if self.redo.last() == Some(&was) {
-            self.redo();
-        } else if self.undo.last() == Some(&was) {
-            self.undo();
-        } else {
-            (self.now, self.last) = (was, None);
+    }
+
+    /// Returns to `to`, by undoing or redoing if it is one of those steps.
+    pub fn revert(&mut self, to: Layers) {
+        if self.redo.contains(&to) {
+            while self.now != to {
+                self.redo();
+            }
+        } else if self.undo.contains(&to) {
+            while self.now != to {
+                self.undo();
+            }
         }
+        self.now = to;
+        (self.showing_before, self.last) = (false, None);
     }
 
     pub fn show_before(&mut self, on: bool) {
@@ -727,6 +734,18 @@ mod tests {
         // An undo that leaves nothing more to undo.
         decline(&mut s, &|s| s.undo());
         decline(&mut s, &|s| s.undo());
+        // Several steps back to what was saved, or forward.
+        let saved = s.now().clone();
+        for speed in [60, 70] {
+            set(&mut s, a, Scope::All, speed);
+            set(&mut s, a, Scope::ThisOne, speed);
+        }
+        s.revert(saved.clone());
+        assert_eq!(*s.now(), saved);
+        s.undo();
+        s.undo();
+        s.revert(saved.clone());
+        assert_eq!(*s.now(), saved);
         // Something else replaced the settings meanwhile.
         let now = s.now().clone();
         s.go_back(&Layers::default(), Layers::default());

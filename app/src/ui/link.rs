@@ -166,7 +166,7 @@ impl Ctx {
             Some(News::Refused(why)) => {
                 self.say(&format!("The driver did not take this change. {why}"));
                 if self.read(|s| !s.settings.showing_before()) {
-                    self.change(|s| s.settings.undo());
+                    self.revert();
                 }
             }
             _ => {}
@@ -298,9 +298,17 @@ impl Ctx {
             Ok(want) => drop(self.with_session(|s| s.want(want))),
             Err(why) => {
                 self.say(&why);
-                self.state.borrow_mut().settings.undo();
-                self.sync();
+                self.revert();
             }
+        }
+    }
+
+    /// Back to what is saved, after a change that cannot be.
+    fn revert(&self) {
+        let text = self.with_session(|s| s.text.clone());
+        let saved = text.map(|text| self.read(|s| file::parse(&text, &s.settings.catalog)));
+        if let Some(Ok(saved)) = saved {
+            self.change(|s| s.settings.revert(saved));
         }
     }
 
@@ -315,7 +323,7 @@ impl Ctx {
             Some(Err(why)) => {
                 self.say(&why);
                 // The driver goes back to the file soon, too.
-                self.change(|s| s.settings.undo());
+                self.revert();
             }
             _ => {}
         }
