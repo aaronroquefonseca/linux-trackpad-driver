@@ -1,6 +1,6 @@
 //! What the driver says. `docs/CONTROL.md` has the format.
 
-use crate::trackpad::{Model, Native, Pressure, Trackpad};
+use crate::trackpad::{Model, Native, Pressure, Told, Trackpad};
 use serde::Deserialize;
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
@@ -69,6 +69,9 @@ struct Pad {
     ids: Vec<String>,
     connection: String,
     model: String,
+    /// Drivers up to 0.1.6 do not have it.
+    #[serde(default)]
+    color: Option<u8>,
     native: Option<Unserved>,
     size_mm: Option<(f64, f64)>,
     max_fingers: u8,
@@ -166,6 +169,7 @@ impl Pad {
             name,
             kernel_name: self.name,
             model,
+            color: Told::from_number(self.color),
             connection: match self.connection.as_str() {
                 "usb" => "USB",
                 "bluetooth" => "Bluetooth",
@@ -194,6 +198,7 @@ impl Pad {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::trackpad::Finish;
     use serde_json::json;
 
     pub fn pad(node: &str, id: &str, connection: &str, model: &str) -> Json {
@@ -226,11 +231,13 @@ pub mod tests {
         touchpad["pressure"] = json!({ "min": 0, "max": 500, "units_per_gram": 1,
             "default_press": 130, "default_release": 105 });
         (touchpad["report_hz"], touchpad["output_hz"]) = (Json::Null, Json::Null);
-        let all = vec![
+        let mut all = vec![
             pad("hidraw4", "AA", "usb", "magic_trackpad_usb_c"),
             pad("hidraw5", "BB", "bluetooth", "magic_trackpad_lightning"),
             touchpad,
         ];
+        all[1]["color"] = json!(34);
+        all[2]["color"] = Json::Null;
         let state: State = serde_json::from_value(state(Json::Null, all)).unwrap();
         assert!(state.files.user.is_none());
         let pads = state.trackpads();
@@ -254,6 +261,10 @@ pub mod tests {
         );
         assert_eq!((pads[2].report_hz, pads[2].output_hz), (None, None));
         assert_eq!(pads[2].id, "ELAN Touchpad");
+        // The first is from a driver that does not know colors.
+        let told: Vec<_> = pads.iter().map(|p| p.color).collect();
+        let black = Told::Known(Finish::Black);
+        assert_eq!(told, [Told::Nothing, black, Told::Nothing]);
         assert!(!pads[2].is_unsupported() && pads[2].native.is_some());
         let own = Pressure::Own {
             max: 500,

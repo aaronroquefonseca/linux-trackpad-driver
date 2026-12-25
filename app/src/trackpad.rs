@@ -27,9 +27,27 @@ impl Finish {
     }
 }
 
+/// What a trackpad says about its colour.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Told {
+    Nothing,
+    /// A number that was not seen on a trackpad of a known colour yet.
+    Unknown(u8),
+    Known(Finish),
+}
+
+impl Told {
+    pub fn from_number(number: Option<u8>) -> Self {
+        match number {
+            None => Told::Nothing,
+            Some(34) => Told::Known(Finish::Black),
+            Some(other) => Told::Unknown(other),
+        }
+    }
+}
+
 impl Model {
-    /// Colours the model was sold in, most common first. Nothing the trackpad
-    /// is known to report tells them apart, so the user picks.
+    /// Colours the model was sold in, most common first.
     pub fn finishes(self) -> &'static [Finish] {
         match self {
             Model::MagicUsbC => &[Finish::White, Finish::Black],
@@ -70,6 +88,7 @@ pub struct Trackpad {
     /// The name it reports itself.
     pub kernel_name: String,
     pub model: Model,
+    pub color: Told,
     pub connection: &'static str,
     pub size_mm: (f64, f64),
     pub fingers: u8,

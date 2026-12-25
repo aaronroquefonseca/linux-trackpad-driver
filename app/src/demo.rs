@@ -1,7 +1,7 @@
 //! Example trackpads, to see the app without a driver.
 
 use crate::settings::{Catalog, Layers, Settings, Value};
-use crate::trackpad::{Model, Pressure, Trackpad};
+use crate::trackpad::{Model, Pressure, Told, Trackpad};
 
 pub fn trackpads() -> Vec<Trackpad> {
     let magic = Trackpad {
@@ -11,6 +11,7 @@ pub fn trackpads() -> Vec<Trackpad> {
         name: "Magic Trackpad".into(),
         kernel_name: String::new(),
         model: Model::MagicUsbC,
+        color: Told::from_number(Some(34)),
         connection: "Bluetooth",
         size_mm: (160., 114.9),
         fingers: 5,
@@ -26,6 +27,7 @@ pub fn trackpads() -> Vec<Trackpad> {
         name: "Laptop touchpad".into(),
         kernel_name: "ELAN0A00:00 04F3:3183 Touchpad".into(),
         model: Model::Laptop,
+        color: Told::Nothing,
         connection: "Built in",
         size_mm: (105., 68.),
         fingers: 5,

@@ -38,8 +38,11 @@ If something else changes the file, the app loads it again instead of writing
 over it. If the file has a mistake, the app says where, and can start a new one
 and keep the old one beside it.
 
-The colors you pick are in `app.toml`, next to the config file. The app talks to
-the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
+The app shows a Magic Trackpad in the color it reports, if the driver and the app
+know it. So far that is only black. A color you pick yourself wins, and is kept in
+`app.toml`, next to the config file.
+
+The app talks to the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
 hard you press, not where your fingers are.
 
 ## Several trackpads

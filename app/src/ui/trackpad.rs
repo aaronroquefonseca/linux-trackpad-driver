@@ -5,7 +5,7 @@ use super::Ctx;
 use crate::actions::{setting_name, value_name};
 use crate::draw::{pad, Rect};
 use crate::press::Event;
-use crate::trackpad::{Model, Pressure, Trackpad};
+use crate::trackpad::{Finish, Model, Pressure, Told, Trackpad};
 use adw::prelude::*;
 use gtk::glib;
 
@@ -112,7 +112,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             buttons.push(button);
         }
         top.append(&row);
-        let why = soft("Linux cannot tell which color you have, so pick it here.");
+        let why = soft("");
         why.set_xalign(0.5);
         why.add_css_class("caption");
         top.append(&why);
@@ -122,6 +122,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
                 .iter()
                 .zip(&buttons)
                 .for_each(|(f, b)| b.set_active(*f == now));
+            why.set_label(&color_text(s.pad().color, now));
             area.queue_draw();
         });
     }
@@ -323,5 +324,21 @@ fn area_shaker(widget: &gtk::Box) -> impl Fn() + 'static {
     move || {
         animation.reset();
         animation.play();
+    }
+}
+
+fn color_text(told: Told, shown: Finish) -> String {
+    match told {
+        Told::Known(finish) if finish == shown => {
+            "Your trackpad reports this color. You can pick another.".into()
+        }
+        Told::Known(finish) => format!(
+            "You picked this color. Your trackpad reports {}.",
+            finish.name().to_lowercase()
+        ),
+        Told::Unknown(number) => format!(
+            "Your trackpad reports color number {number}, which this app does not know yet, so pick it here."
+        ),
+        Told::Nothing => "Your trackpad did not say which color it has, so pick it here.".into(),
     }
 }

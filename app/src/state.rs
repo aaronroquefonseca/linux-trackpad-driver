@@ -3,7 +3,7 @@
 use crate::demo;
 use crate::press::{Feel, Press};
 use crate::settings::{Scope, Settings, Value};
-use crate::trackpad::{Finish, Trackpad};
+use crate::trackpad::{Finish, Told, Trackpad};
 use std::collections::{HashMap, HashSet};
 
 pub struct State {
@@ -43,7 +43,6 @@ impl State {
     pub fn demo() -> Self {
         let mut state = State::new(demo::trackpads(), demo::settings());
         state.connected = Some(demo::CONNECTED.map(String::from).into());
-        state.finishes = [("magic-usb-c".into(), Finish::Black)].into();
         state.press.show_example(&state.feel());
         state
     }
@@ -119,11 +118,13 @@ impl State {
     }
 
     pub fn finish(&self, pad: &Trackpad) -> Finish {
-        let first = pad.model.finishes().first().copied();
-        *self
-            .finishes
-            .get(&pad.id)
-            .unwrap_or(&first.unwrap_or(Finish::White))
+        if let Some(picked) = self.finishes.get(&pad.id) {
+            return *picked;
+        }
+        match pad.color {
+            Told::Known(finish) => finish,
+            _ => *pad.model.finishes().first().unwrap_or(&Finish::White),
+        }
     }
 
     pub fn finishes(&self) -> &HashMap<String, Finish> {
@@ -232,6 +233,23 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picked_color_wins_over_what_the_trackpad_says() {
+        let mut s = State::demo();
+        let mut pad = s.pad().clone();
+        assert_eq!(
+            (pad.color, s.finish(&pad)),
+            (Told::Known(Finish::Black), Finish::Black)
+        );
+        for number in [None, Some(0)] {
+            pad.color = Told::from_number(number);
+            assert_eq!(s.finish(&pad), Finish::White);
+        }
+        pad.color = Told::from_number(Some(34));
+        s.set_finish(pad.id.clone(), Finish::White);
+        assert_eq!(s.finish(&pad), Finish::White);
+    }
 
     #[test]
     fn reach_names_only_trackpads_that_change() {
