@@ -2166,10 +2166,12 @@ where
             if live_before == 0 && cfg.pointer.output_rate_hz.is_none() {
                 self.display.request();
             }
+            let step = self.geometry().steady_step.unsigned_abs();
             let moved = fingers.iter().any(|f| {
-                self.last_pos
-                    .get(&f.id)
-                    .is_some_and(|anchor| anchor.raw != (f.x, f.y))
+                self.last_pos.get(&f.id).is_some_and(|anchor| {
+                    let (x, y) = anchor.raw;
+                    x.abs_diff(f.x).max(y.abs_diff(f.y)) >= step
+                })
             });
             self.report_rate.observe(now, moved);
         }
@@ -2359,7 +2361,7 @@ where
         let Some((display, report)) = self.display.hz().zip(self.report_rate.hz()) else {
             return 0;
         };
-        let hz = auto_rate_hz(display, report);
+        let hz = auto_rate_hz(display, report, self.auto_rate);
         if self.auto_rate.replace(hz) != Some(hz) {
             let state = match hz {
                 0 => "off".to_string(),
@@ -2444,7 +2446,7 @@ where
     /// an edge. Only on a touch-count change, where consumers reset motion
     /// history, so the step to the new pattern is not read as motion.
     fn regroup(&mut self, fingers: &[FingerContact]) {
-        let PadGeometry { x, y } = self.geometry();
+        let PadGeometry { x, y, .. } = self.geometry();
         let touching: Vec<&FingerContact> = fingers
             .iter()
             .filter(|f| clicks::touch_present(f))

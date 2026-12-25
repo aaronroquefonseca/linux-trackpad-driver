@@ -310,6 +310,39 @@ fn motion_is_smoothed_between_reports() {
 }
 
 #[test]
+fn slow_motion_is_not_a_slow_pad() {
+    // 100 reports per second, but the kernel passes on only those that change
+    // something: less than half of them when the finger moves slowly.
+    let mut rig = Rig::new(&l0_device(), "");
+    let display = Arc::new(DisplayRate::default());
+    display.set(Some(60));
+    rig.proxy.lock().unwrap().set_display(display);
+    rig.pace = Duration::from_millis(1);
+    let mut touch = |tracking, units_per_s: i32| {
+        let mut down = land(0, tracking, 500, 600);
+        down.push(key(BTN_TOUCH, 1));
+        rig.frame(&down);
+        let mut last = 500;
+        for ms in 1..=1000 {
+            let x = 500 + units_per_s * ms / 1000;
+            if ms % 10 == 0 && x != last {
+                rig.frame(&[abs(ABS_MT_POSITION_X, x)]);
+                last = x;
+            } else {
+                rig.step();
+            }
+        }
+        rig.frame(&[abs(ABS_MT_TRACKING_ID, -1), key(BTN_TOUCH, 0)]);
+        let rates = rig.proxy.lock().unwrap().rates_hz();
+        (rates.0.map(f64::round), rates.1)
+    };
+    assert_eq!(touch(1, 40), (None, None), "too slow to tell");
+    let measured = (Some(100.0), Some(0));
+    assert_eq!(touch(2, 1000), measured);
+    assert_eq!(touch(3, 40), measured);
+}
+
+#[test]
 fn a_five_finger_drag_works_without_pressure() {
     const KEY_LEFTMETA: u16 = 125;
     const DRAG: &str = "[slide]\nslide_5 = \"super+left\"\n[spoof.slide]\n5 = 1\n";

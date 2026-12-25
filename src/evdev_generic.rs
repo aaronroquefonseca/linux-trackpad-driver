@@ -632,6 +632,9 @@ impl<I: PadIo> EvdevPad<I> {
         let geometry = PadGeometry {
             x: range(&x, 69),
             y: range(&y, 50),
+            // Smaller steps can come after a report without a change. With
+            // `fuzz`, the kernel also holds back or shortens small ones.
+            steady_step: x.fuzz.max(y.fuzz).max(2),
         };
         let mut lifted = Slot {
             axes: [0; MT_AXIS_COUNT],

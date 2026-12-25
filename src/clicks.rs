@@ -168,6 +168,9 @@ pub struct AxisRange {
 pub struct PadGeometry {
     pub x: AxisRange,
     pub y: AxisRange,
+    /// Moving at least this far per report shows in every report. The kernel
+    /// leaves out those of a non-Apple pad that change nothing.
+    pub steady_step: i32,
 }
 
 impl PadGeometry {
@@ -182,6 +185,7 @@ impl PadGeometry {
             max: crate::proxy::POSITION_MAX_Y,
             resolution: crate::proxy::POSITION_RES_Y,
         },
+        steady_step: 1,
     };
 
     /// Convert a spoof pattern distance from Apple units, keeping its physical

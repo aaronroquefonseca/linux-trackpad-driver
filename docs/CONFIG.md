@@ -260,8 +260,10 @@ reports, for the pointer, scrolling and gestures:
   trackpad reports, output runs at twice that refresh rate, up to 500 Hz.
   Otherwise positions pass through with no added delay. The driver cannot lock
   output to the monitor's frames; doubling the rate keeps each frame's position
-  recent. The trackpad's rate is measured while a finger moves, so the first
-  touch after connecting starts without interpolation. The monitor's rate is
+  recent. The trackpad's rate is measured while a finger moves at a normal
+  speed, never assumed, so a pad with a low rate gets interpolation on a 60 Hz
+  monitor too. The first touch after connecting starts without interpolation.
+  Rates within 5% of each other count as equal. The monitor's rate is
   read again when a touch starts, at most every 5 seconds, and applies from a
   following touch, so monitor changes need no restart. If it cannot be read,
   interpolation stays off.
