@@ -286,7 +286,6 @@ fn motion_is_smoothed_between_reports() {
     display.set(Some(165));
     rig.proxy.lock().unwrap().set_display(display);
     rig.pace = Duration::from_millis(1);
-    // The pad's rate is measured during the first touch.
     let mut updates = Vec::new();
     for tracking in [1, 2] {
         let mut touch = land(0, tracking, 500, 600);
@@ -306,13 +305,16 @@ fn motion_is_smoothed_between_reports() {
         assert_eq!(values(&lift, ABS_MT_TRACKING_ID), [-1]);
     }
     // 330 Hz for 0.3 s, less the first report's delay.
-    assert!((90..=100).contains(&updates[1]), "{updates:?}");
+    assert!(
+        updates.iter().all(|n| (90..=100).contains(n)),
+        "{updates:?}"
+    );
 }
 
 #[test]
-fn slow_motion_is_not_a_slow_pad() {
+fn slow_motion_is_smoothed_and_is_not_a_slow_pad() {
     // 100 reports per second, but the kernel passes on only those that change
-    // something: less than half of them when the finger moves slowly.
+    // something, here by at least 4 units: 40 when the finger moves slowly.
     let mut rig = Rig::new(&l0_device(), "");
     let display = Arc::new(DisplayRate::default());
     display.set(Some(60));
@@ -323,23 +325,26 @@ fn slow_motion_is_not_a_slow_pad() {
         down.push(key(BTN_TOUCH, 1));
         rig.frame(&down);
         let mut last = 500;
+        let mut shown = 0;
         for ms in 1..=1000 {
-            let x = 500 + units_per_s * ms / 1000;
-            if ms % 10 == 0 && x != last {
-                rig.frame(&[abs(ABS_MT_POSITION_X, x)]);
+            let x = 500 + units_per_s * ms / 1000 / 4 * 4;
+            let wire = if ms % 10 == 0 && x != last {
                 last = x;
+                rig.frame(&[abs(ABS_MT_POSITION_X, x)])
             } else {
-                rig.step();
-            }
+                rig.step()
+            };
+            shown += values(&wire, ABS_MT_POSITION_X).len();
         }
         rig.frame(&[abs(ABS_MT_TRACKING_ID, -1), key(BTN_TOUCH, 0)]);
-        let rates = rig.proxy.lock().unwrap().rates_hz();
-        (rates.0.map(f64::round), rates.1)
+        (shown, rig.proxy.lock().unwrap().rates_hz())
     };
-    assert_eq!(touch(1, 40), (None, None), "too slow to tell");
-    let measured = (Some(100.0), Some(0));
-    assert_eq!(touch(2, 1000), measured);
-    assert_eq!(touch(3, 40), measured);
+    let (shown, _) = touch(1, 160);
+    assert!((90..=120).contains(&shown), "{shown} of 40 reports");
+    let (_, rates) = touch(2, 1000);
+    assert_eq!((rates.0.map(f64::round), rates.1), (Some(100.0), Some(120)));
+    let (_, rates) = touch(3, 40);
+    assert_eq!((rates.0.map(f64::round), rates.1), (Some(100.0), Some(120)));
 }
 
 #[test]

@@ -334,9 +334,9 @@ pub struct ClickProxy<G, U, H, S> {
     held_slide: Vec<(u16, u16)>,
     last_pos: HashMap<u8, PointerAnchor>,
     motion: Option<MotionResampler>,
-    /// Measured trackpad rate and the display rate, for the automatic
-    /// output rate; `auto_rate` is the last one chosen.
+    /// Measured trackpad rate, for a settings app.
     report_rate: ReportRate,
+    /// For the automatic output rate; `auto_rate` is the last one chosen.
     display: std::sync::Arc<crate::display::DisplayRate>,
     /// For a settings app.
     feed: Arc<Feed>,
@@ -2359,18 +2359,12 @@ where
         if let Some(hz) = cfg.pointer.output_rate_hz {
             return hz;
         }
-        let Some((display, report)) = self.display.hz().zip(self.report_rate.hz()) else {
+        let Some(display) = self.display.hz() else {
             return 0;
         };
-        let hz = auto_rate_hz(display, report, self.auto_rate);
+        let hz = auto_rate_hz(display);
         if self.auto_rate.replace(hz) != Some(hz) {
-            let state = match hz {
-                0 => "off".to_string(),
-                hz => format!("{hz} Hz"),
-            };
-            log::info!(
-                "pointer: automatic output rate {state} (display {display} Hz, trackpad {report:.0} Hz)"
-            );
+            log::info!("pointer: automatic output rate {hz} Hz (display {display} Hz)");
         }
         hz
     }

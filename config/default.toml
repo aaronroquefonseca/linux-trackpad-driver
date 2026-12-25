@@ -23,8 +23,8 @@ polling_rate = 110
 # Pointer speed percent, 1..1000, default 100 = 1:1.
 speed = 100
 # Smooth pointer, scroll and gesture motion between trackpad reports.
-# "auto" = twice the fastest monitor's refresh rate, only when that monitor is
-# faster than the trackpad. 0 = off. 60..500 = always this rate in Hz.
+# "auto" = twice the fastest monitor's refresh rate. 0 = off, about one report
+# (10 ms) less delay. 60..500 = always this rate in Hz.
 output_rate_hz = "auto"
 
 [click]

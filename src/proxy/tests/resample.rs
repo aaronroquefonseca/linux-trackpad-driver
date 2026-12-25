@@ -176,10 +176,10 @@ fn resampling_moves_all_fingers_together() {
 }
 
 #[test]
-fn automatic_rate_follows_a_display_faster_than_the_trackpad() {
+fn automatic_rate_follows_the_display() {
     for (display_hz, tick_us) in [
         (Some(144), Some(1_000_000 / 288)),
-        (Some(60), None),
+        (Some(60), Some(1_000_000 / 120)),
         (None, None),
     ] {
         let sinks = TestSinks::new();
@@ -194,14 +194,12 @@ fn automatic_rate_follows_a_display_faster_than_the_trackpad() {
         let cfg = Config::default();
         let t0 = std::time::Instant::now();
         for n in 0..17 {
-            // Off until the trackpad's own rate has been measured.
-            assert!(px.motion.is_none(), "report {n}");
             px.handle_frame_at(&cfg, ms_after(t0, n * 10)).unwrap();
         }
         assert!(display.take_request(), "a new touch asks for the rate");
         px.handle_frame_at(&cfg, ms_after(t0, 170)).unwrap();
         assert!(!display.take_request(), "once per touch");
-        let next = px.next_deadline().map(|at| at - ms_after(t0, 160));
+        let next = px.next_deadline().map(|at| at - t0);
         // Late ticks keep the phase, so compare modulo the tick length.
         assert_eq!(next.is_some(), tick_us.is_some(), "{display_hz:?}");
         if let (Some(next), Some(tick)) = (next, tick_us) {

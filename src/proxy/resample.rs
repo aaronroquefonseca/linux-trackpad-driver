@@ -48,18 +48,12 @@ impl ReportRate {
     }
 }
 
-/// `"auto"`: twice the display rate when the display outpaces the trackpad,
-/// since output cannot be locked to the display's frames. Otherwise off.
-/// Turning on takes a clearly faster display: the measured rate varies a
-/// little, and may be about the same as the display's.
-pub(super) fn auto_rate_hz(display_hz: u32, report_hz: f64, current: Option<u32>) -> u32 {
-    let is_on = current.is_some_and(|hz| hz != 0);
-    let margin = if is_on { 1.0 } else { 1.05 };
-    if f64::from(display_hz) > report_hz * margin {
-        (display_hz * 2).min(crate::config::MAX_OUTPUT_RATE_HZ)
-    } else {
-        0
-    }
+/// `"auto"`: twice the display rate, since output cannot be locked to the
+/// display's frames. The trackpad's own rate does not matter: unless it is a
+/// multiple of the display's, frames get uneven shares of its reports, and
+/// slow motion can bring fewer reports than the pad's usual rate.
+pub(super) fn auto_rate_hz(display_hz: u32) -> u32 {
+    (display_hz * 2).min(crate::config::MAX_OUTPUT_RATE_HZ)
 }
 
 #[derive(Clone, Copy)]
@@ -347,29 +341,24 @@ mod tests {
     }
 
     #[test]
-    fn auto_doubles_a_display_faster_than_the_trackpad() {
-        assert_eq!(auto_rate_hz(60, 90.0, None), 0);
-        assert_eq!(auto_rate_hz(110, 110.0, None), 0);
-        assert_eq!(auto_rate_hz(120, 110.0, None), 240);
-        assert_eq!(auto_rate_hz(144, 90.0, None), 288);
-        assert_eq!(auto_rate_hz(360, 90.0, None), 500);
-        // A trackpad slower than a 60 Hz display.
-        assert_eq!(auto_rate_hz(60, 40.0, None), 120);
-    }
-
-    #[test]
-    fn auto_does_not_flip_when_the_measured_rate_varies() {
-        // Both at 90 Hz, then a 100 Hz display.
-        let mut now = None;
-        for report in [89.7, 87.0, 93.0, 86.0, 90.4] {
-            now = Some(auto_rate_hz(90, report, now));
-            assert_eq!(now, Some(0), "{report}");
+    fn auto_moves_evenly_when_the_trackpad_is_faster_than_the_display() {
+        assert_eq!(auto_rate_hz(360), 500);
+        // 100 reports per second on a 60 Hz display: frames would show one
+        // report or two.
+        let start = Instant::now();
+        let mut motion = MotionResampler::new(0, auto_rate_hz(60), start, slot0(0, 0), false);
+        let mut ticks = Vec::new();
+        for report in 1..=50 {
+            let at = start + Duration::from_millis(report * 10);
+            while let Some(due) = motion.deadline().filter(|&due| due < at) {
+                ticks.extend(motion.advance(due).iter().map(|(_, (x, _))| *x));
+            }
+            assert!(motion.observe(at, slot0(report as i32 * 60, 0)));
         }
-        for report in [90.0, 97.0, 87.0, 96.0] {
-            now = Some(auto_rate_hz(100, report, now));
-            assert_eq!(now, Some(200), "{report}");
+        // 6000 units per second is 100 per frame of two ticks.
+        for frame in ticks[4..].windows(3).step_by(2) {
+            assert!((99..=101).contains(&(frame[2] - frame[0])), "{ticks:?}");
         }
-        assert_eq!(auto_rate_hz(100, 100.0, now), 0, "no longer faster");
     }
 
     #[test]
