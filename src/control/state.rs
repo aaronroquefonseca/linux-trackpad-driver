@@ -24,6 +24,8 @@ pub struct Trackpad {
     pub ids: Vec<String>,
     pub connection: &'static str,
     pub model: &'static str,
+    /// The number the trackpad has for its color, if it tells.
+    pub color: Option<u8>,
     /// Why the desktop uses it without this driver. `None` = served.
     pub native: Option<Native>,
     /// Saved settings are not in use yet, because it is being touched.
@@ -175,6 +177,7 @@ impl Trackpad {
             ids: ids.filter(|id| !id.is_empty()).cloned().collect(),
             connection: "",
             model: "",
+            color: None,
             native: live.native,
             waiting: live.waiting,
             size_mm: None,
@@ -228,7 +231,7 @@ mod tests {
             json,
             serde_json::json!({
                 "node": "hidraw4", "name": "Magic", "ids": ["SERIAL", "Magic"],
-                "connection": "usb", "model": "magic_trackpad_usb_c",
+                "connection": "usb", "model": "magic_trackpad_usb_c", "color": null,
                 "native": null, "waiting": false,
                 "size_mm": [158.6, 115.1], "max_fingers": 5,
                 "pressure": {

@@ -943,6 +943,7 @@ struct Trackpads {
     pinned: bool,
     display: std::sync::Arc<crate::display::DisplayRate>,
     feed: std::sync::Arc<control::live::Feed>,
+    colors: control::color::Colors,
     managers: std::sync::Mutex<Vec<std::sync::Arc<DaemonManager>>>,
 }
 
@@ -956,6 +957,7 @@ impl Trackpads {
             pinned: std::env::var_os(crate::evdev::EVDEV_ENV).is_some_and(|pin| !pin.is_empty()),
             display,
             feed,
+            colors: Default::default(),
             managers: std::sync::Mutex::new(vec![first]),
         }
     }
@@ -1100,6 +1102,7 @@ impl DaemonSession {
     pub fn state(&self, wanted: &Config, files: &[(&str, toml::Table)]) -> Option<Vec<Trackpad>> {
         let devices = discovery::scan_trackpads().unwrap_or_default();
         let managers = self.trackpads.all();
+        self.trackpads.colors.keep(&devices);
         let mut all = Vec::new();
         for device in &devices {
             // The other USB interfaces belong to the same trackpad.
@@ -1129,7 +1132,12 @@ impl DaemonSession {
                     ..Live::default()
                 },
             };
-            all.push(Trackpad::apple(device, &id, live, files));
+            let mut pad = Trackpad::apple(device, &id, live, files);
+            // While it starts, it is being set up.
+            if pad.native.as_ref().is_none_or(|n| n.reason == "off") {
+                pad.color = self.trackpads.colors.of(device);
+            }
+            all.push(pad);
         }
         Some(all)
     }
@@ -4577,6 +4585,7 @@ mod tests {
                 cfg: Mutex::new(cfg),
                 display: Default::default(),
                 feed: Default::default(),
+                colors: Default::default(),
                 managers: Mutex::new(vec![Arc::new(manager)]),
             }),
         };
