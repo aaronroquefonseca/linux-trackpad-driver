@@ -47,8 +47,9 @@ quiet_click = true
 # Strength of the force level 0..255, or "click" (default) = same as haptic.
 force_haptic = "click"
 force_quiet_click = false
-# One release pulse on full liftoff after a force press; false = two pulses
-# (force step-down, then liftoff).
+# Lifting off a force press in one go gives one release pulse, when the force
+# action ends; a second one follows only if you stay at the click level before
+# lifting. false = always two pulses.
 single_release_haptic = true
 
 [force]
