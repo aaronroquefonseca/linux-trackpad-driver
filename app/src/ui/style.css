@@ -24,6 +24,10 @@ scale.force highlight { background: #a8486a; }
 .action-row.on { background: @accent_bg_color; color: @accent_fg_color; }
 .action-row.on .dim-label { opacity: 0.85; }
 .keys { padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; box-shadow: 0 0 0 1px alpha(currentColor, 0.2), 0 1px 0 1px alpha(currentColor, 0.15); }
-.chip { padding: 3px 11px; min-height: 26px; border-radius: 8px; font-weight: normal; }
+.chip { padding: 4px 6px; min-height: 28px; border-radius: 8px; font-weight: normal; }
+.chip:checked, .key:checked { background: @accent_bg_color; color: @accent_fg_color; }
+.key { margin: 2px; padding: 0 2px; min-height: 32px; min-width: 0; border-radius: 6px; font-size: 12px; font-weight: normal; }
+box.key { background: alpha(currentColor, 0.04); }
+.cap { padding: 4px 10px; border-radius: 7px; font-weight: 600; box-shadow: 0 0 0 1px alpha(currentColor, 0.2), 0 2px 0 1px alpha(currentColor, 0.15); }
 .recording { background: @accent_bg_color; color: @accent_fg_color; }
 .command { padding: 10px 14px; }

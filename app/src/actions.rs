@@ -4,6 +4,7 @@ use crate::settings::{Catalog, Value};
 
 pub const BUTTONS: [&str; 5] = ["left", "right", "middle", "back", "forward"];
 pub const MODIFIERS: [&str; 4] = ["ctrl", "super", "alt", "shift"];
+const RIGHT_MODIFIERS: [&str; 4] = ["rctrl", "rmeta", "ralt", "rshift"];
 pub const LEVELS: [&str; 3] = ["slide", "click", "force"];
 
 pub const COMMON: [(&str, &[&str]); 5] = [
@@ -12,9 +13,114 @@ pub const COMMON: [(&str, &[&str]); 5] = [
         "Windows",
         &["super+left", "alt+f4", "super+d", "super", "lock"],
     ),
-    ("Editing", &["ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z"]),
-    ("Browser", &["ctrl+t", "ctrl+w", "ctrl+shift+t", "refresh"]),
-    ("Sound", &["playpause", "mute", "volumeup", "volumedown"]),
+    (
+        "Editing",
+        &["ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+shift+z"],
+    ),
+    (
+        "Browser",
+        &["ctrl+t", "ctrl+w", "ctrl+shift+t", "ctrl+tab", "refresh"],
+    ),
+    (
+        "Sound",
+        &["playpause", "next", "mute", "volumedown", "volumeup"],
+    ),
+];
+
+/// A keyboard to click on, row by row: each key's name, what it says, and its
+/// width in quarters of a letter key. The driver cannot send those without a
+/// name.
+pub const KEYBOARD: [&[(&str, &str, i32)]; 6] = [
+    &[
+        ("esc", "Esc", 4),
+        ("f1", "F1", 4),
+        ("f2", "F2", 4),
+        ("f3", "F3", 4),
+        ("f4", "F4", 4),
+        ("f5", "F5", 4),
+        ("f6", "F6", 4),
+        ("f7", "F7", 4),
+        ("f8", "F8", 4),
+        ("f9", "F9", 4),
+        ("f10", "F10", 4),
+        ("f11", "F11", 4),
+        ("f12", "F12", 4),
+        ("insert", "Ins", 4),
+        ("delete", "Del", 4),
+    ],
+    &[
+        ("", "", 4),
+        ("1", "1", 4),
+        ("2", "2", 4),
+        ("3", "3", 4),
+        ("4", "4", 4),
+        ("5", "5", 4),
+        ("6", "6", 4),
+        ("7", "7", 4),
+        ("8", "8", 4),
+        ("9", "9", 4),
+        ("0", "0", 4),
+        ("", "", 4),
+        ("", "", 4),
+        ("backspace", "Backspace", 8),
+    ],
+    &[
+        ("tab", "Tab", 6),
+        ("q", "Q", 4),
+        ("w", "W", 4),
+        ("e", "E", 4),
+        ("r", "R", 4),
+        ("t", "T", 4),
+        ("y", "Y", 4),
+        ("u", "U", 4),
+        ("i", "I", 4),
+        ("o", "O", 4),
+        ("p", "P", 4),
+        ("", "", 4),
+        ("", "", 4),
+        ("", "", 6),
+    ],
+    &[
+        ("", "", 7),
+        ("a", "A", 4),
+        ("s", "S", 4),
+        ("d", "D", 4),
+        ("f", "F", 4),
+        ("g", "G", 4),
+        ("h", "H", 4),
+        ("j", "J", 4),
+        ("k", "K", 4),
+        ("l", "L", 4),
+        ("", "", 4),
+        ("", "", 4),
+        ("enter", "Enter", 9),
+    ],
+    &[
+        ("shift", "Shift", 9),
+        ("z", "Z", 4),
+        ("x", "X", 4),
+        ("c", "C", 4),
+        ("v", "V", 4),
+        ("b", "B", 4),
+        ("n", "N", 4),
+        ("m", "M", 4),
+        ("", "", 4),
+        ("", "", 4),
+        ("", "", 4),
+        ("rshift", "Shift", 11),
+    ],
+    &[
+        ("ctrl", "Ctrl", 5),
+        ("super", "Super", 5),
+        ("alt", "Alt", 5),
+        ("space", "Space", 19),
+        ("ralt", "Alt Gr", 5),
+        ("rctrl", "Ctrl", 5),
+        ("left_arrow", "←", 4),
+        ("up", "↑", 4),
+        ("down", "↓", 4),
+        ("right_arrow", "→", 4),
+    ],
 ];
 
 fn phrase(keys: &str) -> Option<&'static str> {
@@ -33,6 +139,8 @@ fn phrase(keys: &str) -> Option<&'static str> {
         "ctrl+t" => "New tab",
         "ctrl+w" => "Close tab",
         "ctrl+shift+t" => "Reopen tab",
+        "ctrl+tab" => "Next tab",
+        "ctrl+shift+z" => "Redo",
         _ => return None,
     })
 }
@@ -44,6 +152,10 @@ pub fn key_name(key: &str) -> String {
         "middle" => "Middle click",
         "back" => "Back",
         "forward" => "Forward",
+        "rctrl" => "Right Ctrl",
+        "rmeta" => "Right Super",
+        "ralt" => "Alt Gr",
+        "rshift" => "Right Shift",
         "esc" => "Esc",
         "pageup" => "Page up",
         "pagedown" => "Page down",
@@ -83,6 +195,24 @@ pub fn action_name(keys: &str) -> String {
     }
 }
 
+fn is_modifier(key: &str) -> bool {
+    MODIFIERS.contains(&key) || RIGHT_MODIFIERS.contains(&key)
+}
+
+/// Adds a key or mouse button to an action, or takes it out. There can be any
+/// number of modifiers, one other key and one button.
+pub fn toggle(action: &str, key: &str) -> String {
+    let kind = |k: &str| (is_modifier(k), BUTTONS.contains(&k));
+    let mut keys = split(action);
+    if keys.iter().any(|k| k == key) {
+        keys.retain(|k| k != key);
+    } else {
+        keys.retain(|k| is_modifier(k) || kind(k) != kind(key));
+        keys.push(key.into());
+    }
+    join(keys)
+}
+
 /// The keys behind a name like "Close window"; none when the name says it all.
 pub fn shortcut_hint(keys: &str) -> Option<String> {
     phrase(keys)?;
@@ -98,8 +228,9 @@ pub fn shortcut_hint(keys: &str) -> Option<String> {
 pub fn join(mut keys: Vec<String>) -> String {
     let rank = |k: &String| match MODIFIERS.iter().position(|m| m == k) {
         Some(i) => i,
-        None if BUTTONS.contains(&k.as_str()) => 5,
-        None => 4,
+        None if is_modifier(k) => 4,
+        None if BUTTONS.contains(&k.as_str()) => 6,
+        None => 5,
     };
     let mut seen = vec![];
     keys.retain(|k| !seen.contains(k) && (seen.push(k.clone()), true).1);
@@ -267,6 +398,31 @@ mod tests {
         assert_eq!(join("left super left"), "super+left");
         assert_eq!(join("t shift ctrl"), "ctrl+shift+t");
         assert_eq!(split("none"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn toggling_keeps_modifiers_and_swaps_the_rest() {
+        let press = |keys: &[&str]| {
+            keys.iter()
+                .fold("none".into(), |a: String, k| toggle(&a, k))
+        };
+        assert_eq!(press(&["t", "ctrl", "ralt"]), "ctrl+ralt+t");
+        assert_eq!(press(&["ctrl", "t", "w"]), "ctrl+w");
+        assert_eq!(press(&["super", "left", "right"]), "super+right");
+        assert_eq!(press(&["ctrl", "t", "left", "t"]), "ctrl+left");
+        assert_eq!(press(&["ctrl", "ctrl"]), "none");
+        assert_eq!(toggle("empty", "a"), "a");
+    }
+
+    #[test]
+    fn the_keyboard_is_even_and_known_to_the_driver() {
+        let catalog = demo::catalog();
+        for row in KEYBOARD {
+            assert_eq!(row.iter().map(|k| k.2).sum::<i32>(), 60, "{row:?}");
+            for (name, _, _) in row.iter().filter(|k| !k.0.is_empty()) {
+                assert!(catalog.key_names.iter().any(|k| k == name), "{name}");
+            }
+        }
     }
 
     #[test]

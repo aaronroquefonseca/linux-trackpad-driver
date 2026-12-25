@@ -1,16 +1,16 @@
-//! Choosing an action: common ones, a typed shortcut, or any key.
+//! Choosing an action: a common one, or any keys on a picture of a keyboard.
 
 use super::actions::fingers_icon;
 use super::widgets::*;
 use super::Ctx;
 use crate::actions::{
-    action_name, finger_name, join, key_for_code, key_name, level_name, shortcut_hint, split,
-    BUTTONS, COMMON, MODIFIERS,
+    action_name, finger_name, join, key_for_code, key_name, level_name, split, toggle, BUTTONS,
+    COMMON, KEYBOARD, MODIFIERS,
 };
 use crate::settings::Value;
 use crate::state::State;
 use adw::prelude::*;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 /// The setting that holds the action. Another one when the finger count Linux
@@ -26,11 +26,23 @@ pub fn open(ctx: &Ctx, level: &'static str, fingers: Option<u8>) {
     let name = level_name(level).to_lowercase();
     let title = format!("{}, {name}", finger_name(fingers.unwrap_or(5)));
     ctx.dialog(&title, |ctx, dialog| {
-        let page = column(20, &[]);
+        dialog.set_content_width(700);
+        let ways = gtk::Stack::builder().vhomogeneous(false).build();
+        let shown = common(ctx, level, &key);
+        ways.add_titled(&shown, Some("common"), "Common Actions");
+        let shown = own_keys(ctx, dialog, &key);
+        ways.add_titled(&shown, Some("own"), "Your Own Shortcut");
+        let keys = ctx.read(|s| action(s, &key).0);
+        let is_common = COMMON.iter().any(|(_, all)| all.contains(&keys.as_str()));
+        if !is_common && !split(&keys).is_empty() {
+            ways.set_visible_child_name("own");
+        }
+        let switcher = gtk::StackSwitcher::builder().stack(&ways).build();
+        let page = column(12, &[]);
         page.add_css_class("page");
-        page.append(&current(ctx, dialog, &key));
-        page.append(&common(ctx, level, &key));
-        page.append(&own_keys(ctx, &key));
+        page.append(&current(ctx, &key));
+        page.append(&switcher);
+        page.append(&ways);
         page.append(&pause(ctx, &key));
         if let Some(n) = fingers {
             page.append(&seen_fingers(ctx, level, n));
@@ -56,48 +68,144 @@ fn set_action(ctx: &Ctx, key: &Key, keys: String, pause: Option<i64>) {
     ctx.set(&key, Value::Action(keys, pause));
 }
 
-/// The action now, and a button to type a new one.
-fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> gtk::Widget {
+/// The action now, and the keys it presses.
+fn current(ctx: &Ctx, key: &Key) -> gtk::Widget {
     let name = gtk::Label::builder()
         .css_classes(["title-3"])
         .wrap(true)
         .xalign(0.)
-        .build();
-    let hint = gtk::Label::builder()
-        .css_classes(["keys"])
-        .valign(gtk::Align::Center)
-        .build();
-    let record = gtk::ToggleButton::builder()
-        .label("Type a Shortcut")
-        .halign(gtk::Align::End)
-        .valign(gtk::Align::Center)
         .hexpand(true)
+        .build();
+    let caps = gtk::Box::builder()
+        .spacing(6)
+        .valign(gtk::Align::Center)
         .build();
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     row.append(&name);
-    row.append(&hint);
-    row.append(&record);
-    let help = soft("If your desktop catches the keys first, build the shortcut below.");
-    help.add_css_class("caption");
-    help.set_visible(false);
-    let k = key.clone();
+    row.append(&caps);
+    // Keeps its height without keys.
+    row.set_size_request(-1, 34);
+    let (k, shown) = (key.clone(), RefCell::new(String::new()));
     ctx.on_sync(move |s| {
         let (keys, _) = action(s, &k);
+        if shown.replace(keys.clone()) == keys {
+            return;
+        }
         name.set_label(&action_name(&keys));
-        let keys = shortcut_hint(&keys);
-        hint.set_visible(keys.is_some());
-        hint.set_label(&keys.unwrap_or_default());
+        while let Some(old) = caps.first_child() {
+            caps.remove(&old);
+        }
+        for (i, part) in split(&keys).iter().enumerate() {
+            if i > 0 {
+                caps.append(&soft("+"));
+            }
+            let cap = gtk::Box::builder().spacing(6).css_classes(["cap"]).build();
+            if BUTTONS.contains(&part.as_str()) {
+                cap.append(&gtk::Image::from_icon_name("input-mouse-symbolic"));
+            }
+            cap.append(&gtk::Label::new(Some(&key_name(part))));
+            caps.append(&cap);
+        }
     });
+    panel(&[row.upcast_ref()])
+}
 
+/// A button that is on while `is` holds.
+fn chip(
+    ctx: &Ctx,
+    text: &str,
+    class: &str,
+    is: impl Fn(&State) -> bool + 'static,
+    set: impl Fn(&Ctx) + 'static,
+) -> gtk::ToggleButton {
+    let chip = gtk::ToggleButton::builder()
+        .label(text)
+        .css_classes([class])
+        .build();
+    let c = ctx.clone();
+    chip.connect_toggled(move |_| {
+        if !c.syncing.get() {
+            set(&c);
+            // Pressing the chosen one again changes nothing, so show it as on.
+            c.sync();
+        }
+    });
+    let b = chip.clone();
+    ctx.on_sync(move |s| b.set_active(is(s)));
+    chip
+}
+
+fn columns(ctx: &Ctx) -> usize {
+    if ctx.read(|s| s.narrow) {
+        2
+    } else {
+        5
+    }
+}
+
+fn chips(columns: usize, places: impl IntoIterator<Item = gtk::Widget>) -> gtk::Grid {
+    let grid = gtk::Grid::builder()
+        .column_homogeneous(true)
+        .column_spacing(6)
+        .row_spacing(6)
+        .build();
+    for (i, place) in places.into_iter().enumerate() {
+        place.set_hexpand(true);
+        grid.attach(&place, (i % columns) as i32, (i / columns) as i32, 1, 1);
+    }
+    grid
+}
+
+fn common(ctx: &Ctx, level: &str, key: &Key) -> gtk::Widget {
+    let columns = columns(ctx);
+    let mut always = vec!["none"];
+    if level == "click" || level == "force" {
+        always.push("empty");
+    }
+    let all = std::iter::once(("No action", always.as_slice())).chain(COMMON);
+    let out = column(14, &[]);
+    for (name, actions) in all {
+        let mut places: Vec<gtk::Widget> = vec![];
+        for i in 0..actions.len().max(columns) {
+            // An empty place keeps the columns of all groups in line.
+            let place: gtk::Widget = match actions.get(i).map(|a| a.to_string()) {
+                Some(keys) => {
+                    let (k, k2, now) = (key.clone(), key.clone(), keys.clone());
+                    let is = move |s: &State| action(s, &k).0 == now;
+                    let text = action_name(&keys);
+                    let set = move |c: &Ctx| set_keys(c, &k2, keys.clone());
+                    chip(ctx, &text, "chip", is, set).upcast()
+                }
+                None => gtk::Box::default().upcast(),
+            };
+            places.push(place);
+        }
+        let grid = chips(columns, places);
+        let name = soft(name);
+        name.add_css_class("caption-heading");
+        out.append(&column(6, &[name.upcast_ref(), grid.upcast_ref()]));
+    }
+    panel(&[out.upcast_ref()])
+}
+
+/// A button to type the shortcut instead, and what to know meanwhile.
+fn record(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> (gtk::ToggleButton, gtk::Label) {
+    const HELP: &str = "Click the keys to press together. Click one again to take it out.";
+    let record = gtk::ToggleButton::builder()
+        .label("Type It Instead")
+        .valign(gtk::Align::Center)
+        .build();
+    let help = soft(HELP);
+    help.set_hexpand(true);
     let (c, h) = (ctx.clone(), help.clone());
     record.connect_toggled(move |record| {
         let on = record.is_active();
-        record.set_label(if on {
-            "Press the Keys Now"
+        record.set_label(if on { "Cancel" } else { "Type It Instead" });
+        h.set_label(if on {
+            "Press the shortcut on your keyboard now. If your desktop reacts to it, cancel and click the keys."
         } else {
-            "Type a Shortcut"
+            HELP
         });
-        h.set_visible(on);
         // Asks the desktop to let its own shortcuts through meanwhile.
         let top = c.window.surface().and_downcast::<gtk::gdk::Toplevel>();
         match top {
@@ -108,14 +216,16 @@ fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> gtk::Widget {
     });
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-    let (c, k, r) = (ctx.clone(), key.clone(), record.clone());
-    keys.connect_key_pressed(move |_, _, code, held| {
+    let (c, k, r, h) = (ctx.clone(), key.clone(), record.clone(), help.clone());
+    keys.connect_key_pressed(move |keys, _, code, held| {
         if !r.is_active() {
             return gtk::glib::Propagation::Proceed;
         }
         use gtk::gdk::ModifierType as M;
         // GTK counts keys from 8, the driver from 0.
         let pressed = c.read(|s| key_for_code(code.saturating_sub(8), &s.settings.catalog));
+        let event = keys.current_event();
+        let event = event.and_then(|e| e.downcast::<gtk::gdk::KeyEvent>().ok());
         if let Some(pressed) = pressed {
             let masks = [M::CONTROL_MASK, M::SUPER_MASK, M::ALT_MASK, M::SHIFT_MASK];
             let mut all: Vec<_> = MODIFIERS
@@ -127,117 +237,86 @@ fn current(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> gtk::Widget {
             all.push(pressed);
             set_keys(&c, &k, join(all));
             r.set_active(false);
+        } else if event.is_some_and(|e| !e.is_modifier()) {
+            h.set_label("The driver cannot send that key. Try another one.");
         }
         gtk::glib::Propagation::Stop
     });
     dialog.add_controller(keys);
-    dialog.connect_closed(move |_| record.set_active(false));
-    column(4, &[row.upcast_ref(), help.upcast_ref()]).upcast()
+    let r = record.clone();
+    dialog.connect_closed(move |_| r.set_active(false));
+    (record, help)
 }
 
-fn chips() -> gtk::FlowBox {
-    gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .max_children_per_line(12)
-        .column_spacing(6)
-        .row_spacing(6)
-        .hexpand(true)
-        .build()
-}
+fn own_keys(ctx: &Ctx, dialog: &adw::Dialog, key: &Key) -> gtk::Widget {
+    let part = |name: &'static str, text: &str, class: &str| {
+        let (k, k2) = (key.clone(), key.clone());
+        let is = move |s: &State| split(&action(s, &k).0).iter().any(|t| t == name);
+        let button = chip(ctx, text, class, is, move |c| {
+            let keys = c.read(|s| action(s, &k2).0);
+            set_keys(c, &k2, toggle(&keys, name));
+        });
+        button.update_property(&[gtk::accessible::Property::Label(&key_name(name))]);
+        button
+    };
+    let (record, help) = record(ctx, dialog, key);
+    let top = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    top.append(&help);
+    top.append(&record);
+    // Someone who typed it wants to see it, not to type into the next button.
+    record.set_focus_on_click(false);
 
-/// A button that is on while `is` holds.
-fn chip(
-    ctx: &Ctx,
-    text: &str,
-    is: impl Fn(&State) -> bool + 'static,
-    set: impl Fn(&Ctx, bool) + 'static,
-) -> gtk::Widget {
-    let chip = gtk::ToggleButton::builder()
-        .label(text)
-        .css_classes(["chip"])
-        .halign(gtk::Align::Start)
-        .build();
-    let c = ctx.clone();
-    chip.connect_toggled(move |chip| {
-        if !c.syncing.get() {
-            set(&c, chip.is_active());
-            // Pressing the chosen one again changes nothing, so show it as on.
-            c.sync();
+    let keyboard = gtk::Grid::builder().column_homogeneous(true).build();
+    for (y, row) in KEYBOARD.iter().enumerate() {
+        let mut x = 0;
+        for (name, text, width) in *row {
+            let place: gtk::Widget = if name.is_empty() {
+                gtk::Box::builder()
+                    .css_classes(["key"])
+                    .tooltip_text("The driver cannot send this key")
+                    .build()
+                    .upcast()
+            } else {
+                part(name, text, "key").upcast()
+            };
+            place.set_hexpand(true);
+            keyboard.attach(&place, x, y as i32, *width, 1);
+            x += width;
         }
-    });
-    let b = chip.clone();
-    ctx.on_sync(move |s| b.set_active(is(s)));
-    let slot = gtk::FlowBoxChild::builder()
-        .child(&chip)
-        .focusable(false)
+    }
+    // Too wide for a narrow window.
+    let keyboard = gtk::ScrolledWindow::builder()
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(&keyboard)
         .build();
-    slot.upcast()
+
+    let click = chips(
+        columns(ctx),
+        BUTTONS.map(|button| part(button, &key_name(button), "chip").upcast()),
+    );
+    let titled = |name: &str, widget: &gtk::Widget| {
+        let name = soft(name);
+        name.add_css_class("caption-heading");
+        column(6, &[name.upcast_ref(), widget])
+    };
+    panel(&[
+        top.upcast_ref(),
+        keyboard.upcast_ref(),
+        titled("Mouse button", click.upcast_ref()).upcast_ref(),
+        titled("More keys, like media keys", &other_keys(ctx, key)).upcast_ref(),
+    ])
 }
 
-fn common(ctx: &Ctx, level: &str, key: &Key) -> gtk::Widget {
-    let choice = |text: &str, keys: &'static str| {
-        let (k, k2) = (key.clone(), key.clone());
-        chip(
-            ctx,
-            text,
-            move |s| action(s, &k).0 == keys,
-            move |c, _| set_keys(c, &k2, keys.into()),
-        )
+fn other_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
+    let is_shown = |k: &str| {
+        let mut keys = KEYBOARD.iter().flat_map(|row| row.iter());
+        BUTTONS.contains(&k) || keys.any(|(name, _, _)| *name == k)
     };
-    let out = column(10, &[]);
-    let mut groups = vec![("", vec![choice("Nothing", "none")])];
-    if level == "click" || level == "force" {
-        groups[0].1.push(choice("Only a buzz", "empty"));
-    }
-    for (name, actions) in COMMON {
-        groups.push((
-            name,
-            actions.iter().map(|a| choice(&action_name(a), a)).collect(),
-        ));
-    }
-    for (name, items) in groups {
-        let label = soft(name);
-        label.set_width_chars(9);
-        label.set_valign(gtk::Align::Start);
-        label.set_margin_top(6);
-        let flow = chips();
-        items.iter().for_each(|i| flow.append(i));
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        row.append(&label);
-        row.append(&flow);
-        out.append(&row);
-    }
-    out.upcast()
-}
-
-fn own_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
-    let part = |name: &'static str| {
-        let (k, k2) = (key.clone(), key.clone());
-        chip(
-            ctx,
-            &key_name(name),
-            move |s| split(&action(s, &k).0).iter().any(|t| t == name),
-            move |c, on| {
-                let mut keys = c.read(|s| split(&action(s, &k2).0));
-                keys.retain(|t| t != name);
-                if on {
-                    keys.push(name.into());
-                }
-                set_keys(c, &k2, join(keys));
-            },
-        )
-    };
-    let hold = chips();
-    MODIFIERS.iter().for_each(|m| hold.append(&part(m)));
-    let click = chips();
-    BUTTONS.iter().for_each(|b| click.append(&part(b)));
-
-    let is_main = |k: &str| !MODIFIERS.contains(&k) && !BUTTONS.contains(&k);
     let names: Rc<Vec<String>> = Rc::new(ctx.read(|s| {
         let all = s.settings.catalog.key_names.iter();
-        all.filter(|k| is_main(k)).cloned().collect()
+        all.filter(|k| !is_shown(k)).cloned().collect()
     }));
-    let shown: Vec<String> = std::iter::once("No other key".to_string())
+    let shown: Vec<String> = std::iter::once("None".to_string())
         .chain(names.iter().map(|k| key_name(k)))
         .collect();
     let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
@@ -255,12 +334,15 @@ fn own_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
         if c.syncing.get() {
             return;
         }
-        let mut keys = c.read(|s| split(&action(s, &k).0));
-        keys.retain(|t| !is_main(t));
-        if let Some(name) = n.get((list.selected() as usize).wrapping_sub(1)) {
-            keys.push(name.clone());
-        }
-        set_keys(&c, &k, join(keys));
+        let keys = c.read(|s| action(s, &k).0);
+        let chosen = n.get((list.selected() as usize).wrapping_sub(1));
+        let old = split(&keys).into_iter().find(|t| n.contains(t));
+        let keys = old.map_or(keys.clone(), |old| toggle(&keys, &old));
+        set_keys(
+            &c,
+            &k,
+            chosen.map_or(keys.clone(), |new| toggle(&keys, new)),
+        );
     });
     let (l, k) = (list.clone(), key.clone());
     ctx.on_sync(move |s| {
@@ -268,28 +350,7 @@ fn own_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
         let at = names.iter().position(|n| keys.contains(n));
         l.set_selected(at.map_or(0, |i| i as u32 + 1));
     });
-
-    let grid = gtk::Grid::builder()
-        .row_spacing(10)
-        .column_spacing(8)
-        .margin_top(10)
-        .build();
-    let rows: [(&str, &gtk::Widget); 3] = [
-        ("Hold", hold.upcast_ref()),
-        ("Key", list.upcast_ref()),
-        ("Mouse", click.upcast_ref()),
-    ];
-    for (i, (name, widget)) in rows.into_iter().enumerate() {
-        let label = soft(name);
-        label.set_width_chars(9);
-        grid.attach(&label, 0, i as i32, 1, 1);
-        grid.attach(widget, 1, i as i32, 1, 1);
-    }
-    gtk::Expander::builder()
-        .label("Build your own from any key")
-        .child(&grid)
-        .build()
-        .upcast()
+    list.upcast()
 }
 
 /// Shown for actions with both a key and a mouse button.
@@ -322,7 +383,7 @@ fn pause(ctx: &Ctx, key: &Key) -> gtk::Widget {
         top.append(w);
     }
     let text = soft("");
-    let out = column(4, &[top.upcast_ref(), text.upcast_ref()]);
+    let out = panel(&[column(4, &[top.upcast_ref(), text.upcast_ref()]).upcast_ref()]);
     let (c, k) = (ctx.clone(), key.clone());
     exact.connect_value_changed(move |exact| {
         if !c.syncing.get() {
@@ -393,13 +454,30 @@ fn seen_fingers(ctx: &Ctx, level: &'static str, n: u8) -> gtk::Widget {
             c.set("spoof.actions_follow_spoof", Value::Bool(f.is_active()));
         }
     });
-    let out = column(8, &[
-        heading("How many fingers should Linux see?").upcast_ref(),
+    let content = column(8, &[
         soft("Your desktop has its own gestures. Pretend to use a different number of fingers to trigger them, or to avoid them.").upcast_ref(),
         row.upcast_ref(),
         follow.upcast_ref(),
         note.upcast_ref(),
     ]);
+    content.add_css_class("panel");
+    // Few need it, so it only opens by itself when it is in use.
+    let out = adw::ExpanderRow::builder()
+        .title("How many fingers should Linux see?")
+        .expanded(ctx.read(|s| s.settings.int(s.pad(), &key) != 0))
+        .build();
+    out.add_row(
+        &gtk::ListBoxRow::builder()
+            .child(&content)
+            .activatable(false)
+            .focusable(false)
+            .build(),
+    );
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    list.append(&out);
     let before = Cell::new(false);
     ctx.on_sync(move |s| {
         let seen = match s.settings.int(s.pad(), &key) {
@@ -410,6 +488,11 @@ fn seen_fingers(ctx: &Ctx, level: &'static str, n: u8) -> gtk::Widget {
             .iter()
             .enumerate()
             .for_each(|(i, b)| b.set_active(i as i64 + 1 == seen));
+        out.set_subtitle(&if seen == n as i64 {
+            format!("{seen}, as it is")
+        } else {
+            format!("{seen} instead of {n}")
+        });
         let on = s.settings.bool(s.pad(), "spoof.actions_follow_spoof");
         follow.set_active(on);
         // Stays once shown, so that it can be turned off again.
@@ -417,5 +500,5 @@ fn seen_fingers(ctx: &Ctx, level: &'static str, n: u8) -> gtk::Widget {
         follow.set_visible(before.get());
         note.set_visible(before.get());
     });
-    out.upcast()
+    list.upcast()
 }
