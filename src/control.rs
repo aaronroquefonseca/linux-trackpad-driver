@@ -25,6 +25,7 @@ use toml::Table;
 use crate::lock::DRIVER_SOCK;
 use crate::schema;
 
+pub mod color;
 pub mod live;
 pub mod state;
 

@@ -283,6 +283,7 @@ pub fn get_feature_report_hidraw(devnode: &str, report_id: u8, len: usize) -> Re
         let err = std::io::Error::last_os_error();
         return Err(err).with_context(|| format!("HIDIOCGFEATURE on '{devnode}'"));
     }
+    buf.truncate(ret as usize);
     Ok(buf)
 }
 
