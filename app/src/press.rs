@@ -135,7 +135,7 @@ impl Level {
     /// buzz.
     pub fn step(&mut self, (now, p): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
         let mut out = vec![];
-        let was_forced = self.force;
+        let (was_down, was_forced) = (self.click, self.force);
         if !self.click && p >= feel.click {
             *self = Level {
                 click: true,
@@ -158,7 +158,7 @@ impl Level {
             self.eased_at = feel.force_buzz.map(|_| now);
             out.push((Event::Ease, feel.force_buzz));
         }
-        if self.click && p <= feel.release {
+        if was_down && self.click && p <= feel.release {
             self.click = false;
             let played = self
                 .eased_at
@@ -450,6 +450,7 @@ mod tests {
         s.set(&pads[0], Scope::All, &[("click.margin", Value::Int(0))])
             .unwrap();
         assert_eq!(events(&Feel::of(&pads[0], &s), &[160.]).len(), 2);
+        assert_eq!(events(&Feel::of(&pads[0], &s), &[30.]), [(Click, true)]);
         s.undo();
         // Never as low as where the click ends. Without a force buzz, the
         // click's one plays.
