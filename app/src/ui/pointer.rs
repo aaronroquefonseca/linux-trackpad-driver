@@ -33,13 +33,12 @@ fn report_hz(s: &State) -> f64 {
 }
 
 /// Positions a second sent to the desktop, 0 when smoothing is off. None when
-/// the driver has not decided yet.
+/// the driver has not started it yet.
 fn output_hz(s: &State, screen: f64) -> Option<f64> {
     match s.settings.get(s.pad(), KEY) {
         Value::Int(v) => Some(*v as f64),
         _ if !s.is_demo() => s.pad().output_hz.map(f64::from),
-        _ if screen > report_hz(s) => Some((screen * 2.).min(500.)),
-        _ => Some(0.),
+        _ => Some((screen * 2.).min(500.)),
     }
 }
 
@@ -150,9 +149,8 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         text.set_label(&match (value, output_hz(s, screen_hz(&c))) {
             (Value::Int(0), _) => "The pointer moves only when the trackpad reports. No added delay.".to_string(),
             (Value::Int(_), _) => "Always fills in movement at this rate.".into(),
-            (_, None) => "Turns on if your screen is faster than the trackpad. Move a finger on the trackpad for a moment to measure it.".into(),
-            (_, Some(0.)) => format!("Your trackpad reports {reports} times a second, enough for your screen, so nothing is added."),
-            _ => format!("Your screen is faster than the trackpad, which reports {reports} times a second. Fills in the movement in between. Adds a tiny delay."),
+            (_, None) => "Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it.".into(),
+            (_, Some(hz)) => format!("Your trackpad reports about {reports} times a second. Fills in the movement in between, {hz} positions a second to match your screen. Adds a tiny delay."),
         });
     });
     super::widgets::page(
