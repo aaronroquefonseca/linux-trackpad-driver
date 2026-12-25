@@ -283,7 +283,7 @@ const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5)
 
 /// With `single_release_haptic`, a full liftoff this soon after the force
 /// level ended is one release and its pulse has already played.
-const RELEASE_MERGE: std::time::Duration = std::time::Duration::from_millis(100);
+const RELEASE_MERGE: std::time::Duration = std::time::Duration::from_millis(150);
 
 /// How long a gesture's keys stay down. Same as the shortest click, which the
 /// release debounce holds this long.
@@ -11317,11 +11317,11 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         let none = Vec::new();
 
         // A lift that passes through the first level: one pulse, at once.
-        let lift = [(50, 0), (200, 60), (100, 120), (10, 219)];
+        let lift = [(50, 0), (200, 60), (100, 120), (10, 269)];
         let pulses = release_pulses(true, &lift);
         assert_eq!(pulses[2..], [force.clone(), none.clone()]);
         // Staying at the first level: its own end is felt too.
-        let pause = [(50, 0), (200, 60), (100, 120), (10, 220)];
+        let pause = [(50, 0), (200, 60), (100, 120), (10, 270)];
         let pulses = release_pulses(true, &pause);
         assert_eq!(pulses[2..], [force.clone(), click.clone()]);
         // Straight from the force level to nothing: one pulse.
