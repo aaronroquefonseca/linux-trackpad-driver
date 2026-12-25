@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.6
+Version:        0.1.7
 Release:        1%{?dist}
 Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
 License:        MIT OR Apache-2.0
@@ -86,6 +86,13 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Fri Dec 25 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.7-1
+- Smooth motion on every display, with less delay on Magic Trackpads.
+- Play the release pulse of a force click when its action ends.
+- Ask USB trackpads for the exact report rate, now 110 Hz.
+- Tell settings apps the color of a Magic Trackpad.
+- Suggest Trackpad Studio, a separate settings app.
+
 * Thu Dec 24 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.6-1
 - Smooth motion on high-refresh monitors.
 - Serve several Apple trackpads at the same time.

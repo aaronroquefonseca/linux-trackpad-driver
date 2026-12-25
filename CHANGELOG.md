@@ -1,3 +1,40 @@
+## [0.1.7] - 2026-12-25
+
+### Highlights
+
+- Add Trackpad Studio, an optional desktop app for the settings. It is a package of its own, `linux-trackpad-driver-app`, and the driver works the same without it ([#127](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/127), [#141](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/141), [#142](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/142)).
+- Smooth pointer, scroll and gesture motion on every display, not only when the monitor is faster than the trackpad. Where smoothing was off before, it adds about one report of delay; `output_rate_hz = 0` in `[pointer]` turns it off ([#135](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/135)).
+- Follow Apple trackpads sooner and more evenly while smoothing. On recorded motion, the delay went from 13.8 to 12.6 ms over Bluetooth and from 10.1 to 9.6 ms over USB ([#139](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/139)).
+- Run a Magic Trackpad at its full 110 reports per second over USB, instead of 109. Bluetooth does not change ([#137](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/137)).
+- Play the release pulse of a force click when its action ends, not when the finger lifts later ([#134](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/134)).
+- Tell settings apps the color of a Magic Trackpad through the control socket ([#136](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/136)).
+
+### Details
+
+#### Features
+
+- Build a .deb and .rpm of Trackpad Studio ([#142](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/142)) (packaging) ([b6cb93d](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/b6cb93db2467da62d46354b12a26d7a600405a5c))
+- Add an AUR package for Trackpad Studio ([#141](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/141)) (packaging) ([f55c734](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/f55c734f25225d0dfdad5911cba810c994affbaa))
+- Add Trackpad Studio, a settings app ([#127](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/127)) (app) ([04835bf](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/04835bfb7a1905eb35c1893a4a0cc770dbda8aa3))
+- Tell settings apps the color of a Magic Trackpad ([#136](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/136)) (control) ([eff1471](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/eff1471cba70eabc11a6c53aa34c434da0d1810d))
+
+#### Bug Fixes
+
+- Ask USB trackpads for the exact report interval ([#137](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/137)) (init) ([decf590](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/decf5908cbb4ac198a61dfdd2d6ccfd8ea2e9a06))
+- Smooth motion on every display with automatic output rate ([#135](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/135)) (pointer) ([01659e3](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/01659e30a6f345b38cd4d3731bb2763c275fe0db))
+- Play the force release pulse when the force action ends ([#134](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/134)) (haptics) ([090a8dd](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/090a8dd1f6fb26d084e608f74b9e2ef9cf4a8ff2))
+
+#### Tests
+
+- Do not look at the real trackpad ([#140](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/140)) (daemon) ([8d7d2c9](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/8d7d2c919a951b70a3061f8e5794b56009171153))
+- Measure delay and evenness on recorded motion ([#138](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/138)) (proxy) ([ce65ff6](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/ce65ff6aa663b9860b0d0c29a3f4e1fb9d6644b6))
+
+#### Performance
+
+- Follow Apple trackpads sooner and more evenly ([#139](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/139)) (proxy) ([cbcd3ba](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/cbcd3ba45e59c568fc3330913a0a9a1fa1f340b0))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.6...v0.1.7
+
 ## [0.1.6] - 2026-12-24
 
 ### Highlights
