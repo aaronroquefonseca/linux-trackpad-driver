@@ -14,8 +14,7 @@ schema_version = 1
 log_level = "info"
 enhanced_clicks = true
 
-# Apple USB only. Requested Hz 16..110, default 110 (capped device maximum,
-# ~110 Hz, 99 F2 X with X = 0x23 = 35, 3850/35 ~= 110; higher unverified).
+# Apple USB only. Reports per second, 16..110. 110 is the most it can do.
 [device]
 polling_rate = 110
 

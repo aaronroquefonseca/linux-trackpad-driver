@@ -196,7 +196,7 @@ a genuine report — send it per above.
 ## No security through obscurity (HID note)
 
 This driver talks to USB/Bluetooth HID devices via raw feature reports
-(`02 01`, `21 01`, `99 F2 XX`) and `/dev/hidrawN`. The protocol bytes are
+(`02 01`, `21 01`, `99 XX XX`) and `/dev/hidrawN`. The protocol bytes are
 documented in `docs/RESEARCH.md` and the source on purpose:
 
 - Hiding report IDs or init sequences provides **no** real protection —

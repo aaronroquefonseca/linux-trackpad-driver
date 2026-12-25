@@ -4,7 +4,7 @@ Source truth: `src/config.rs` (`Config`, `DeviceConfig`, `PointerConfig`,
 `ClickConfig`, `HapticsConfig`, `ForceConfig`, `SlideConfig`, `GestureConfig`, `SpoofConfig`,
 `TouchpadConfig`, `TrackpadSection`,
 `Config::validate`, `parse_click_action`), `src/clicks.rs` (thresholds, force
-level), `src/init.rs` (`resolve_polling`), `src/reload.rs` (user file, live
+level), `src/init.rs` (`polling_report`), `src/reload.rs` (user file, live
 changes), `src/proxy.rs` (`ProxySettings`, per-frame `&Config`).
 Shipped defaults: `config/default.toml` (= `Config::default()`).
 
@@ -152,7 +152,7 @@ needs a restart.**
 | `log_level` | string enum | `debug\|info\|warn\|error` | `"info"` | always | Logging filter. |
 | `enhanced_clicks` | bool | `true\|false` | `true` | always | Opt-in gate for the entire clicks pipeline (see Gate semantics). |
 | `device` | table | — | — | always | USB device tuning (independent of `enhanced_clicks`). |
-| `device.polling_rate` | integer (Hz) | `1..=110` syntax, `16..=110` usable for USB | `110` | always | Requested Apple USB polling rate. Syntax accepts `1..=110`; values `> 110` rejected. `< 16` passes syntax but fails USB init and doctor via one shared gate (`init::check_usb_polling_usable` — doctor via `init::validate_config_for_usb`, startup via `daemon::validate_polling_rate` / `init::resolve_polling`); runtime `-p` overrides above 110 are clamped. No BT rate equivalent (BT ignores the rate). |
+| `device.polling_rate` | integer (Hz) | `1..=110` syntax, `16..=110` usable for USB | `110` | always | Requested Apple USB polling rate. Syntax accepts `1..=110`; values `> 110` rejected. `< 16` passes syntax but fails USB init and doctor via one shared gate (`init::check_usb_polling_usable` — doctor via `init::validate_config_for_usb`, startup via `daemon::validate_polling_rate` / `init::polling_report`); runtime `-p` overrides above 110 are clamped. The trackpad rounds the time between reports down to a step of 0.125 ms, so 110 gives about 110.4 reports per second. Ignored on Bluetooth, where a faster rate makes motion [less even](RESEARCH.md#report-rate-measured-2026-12-25). |
 | `pointer` | table | — | — | `enhanced_clicks` | Pointer tuning. |
 | `pointer.speed` | integer (percent) | `1..=1000` | `100` | `enhanced_clicks` | Pointer speed percent (`100` = 1:1). Software delta scaling in the proxy path only, applied exactly once. |
 | `pointer.output_rate_hz` | `"auto"` or integer (Hz) | `"auto"`, `0` or `60..=500` | `"auto"` | `enhanced_clicks` | Target cadence for interpolated touch positions on USB or Bluetooth. `"auto"` follows the fastest monitor (see [Pointer output cadence](#pointer-output-cadence)). `0` emits positions directly from physical reports. |

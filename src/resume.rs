@@ -98,17 +98,11 @@ pub fn unreadable_disposition(prior_streak: u32) -> UnreadableDisposition {
     }
 }
 
-/// Expected polling report bytes for a requested rate (pure, unit-tested).
-pub fn expected_polling(polling_hz: u32) -> Result<[u8; 3]> {
-    let plan = init::resolve_polling(polling_hz)?;
-    Ok(init::polling_report(plan.x))
-}
-
 /// Best-effort `GET_FEATURE` read-back of the polling report on a live node.
 /// `Ok(true)` = armed as requested, `Ok(false)` = mismatch, `Err` =
 /// unreadable (some firmware NAKs reads).
 pub fn verify_node_polling(devnode: &str, polling_hz: u32) -> Result<bool> {
-    let expected = expected_polling(polling_hz)?;
+    let expected = init::polling_report(polling_hz)?;
     init::verify_report(devnode, &expected)
 }
 
@@ -160,9 +154,9 @@ pub fn resume_usb_node(
     let iface = discovery::interface_number_for_node(devnode);
     let outcome = init::resume_usb_verified(&sender, &verifier, polling_hz, iface)?;
     log::info!(
-        "resume: {devnode} re-init accepted (iface {:?}, polling [99 F2 {:02X}])",
+        "resume: {devnode} re-init accepted (iface {:?}, polling {:02X?})",
         outcome.iface,
-        outcome.plan.x,
+        outcome.polling,
     );
     if let Some(hub) = ready_hub {
         hub.emit(&init::usb_ready(devnode));
@@ -367,13 +361,6 @@ mod tests {
         // INSTALL.md promises a 30 s daemon tick; pin the constant so the
         // doc cannot drift silently.
         assert_eq!(RESUME_REVERIFY_INTERVAL_SECS, 30);
-    }
-
-    #[test]
-    fn expected_polling_pins_wire_bytes() {
-        assert_eq!(expected_polling(110).unwrap(), [153, 242, 0x23]);
-        assert!(expected_polling(0).is_err());
-        assert!(expected_polling(1).is_err());
     }
 
     #[test]

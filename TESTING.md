@@ -165,8 +165,8 @@ sudo ltd run -c /etc/linux-trackpad-driver/config.toml 2>&1 | tee /tmp/ltd-usb-r
 lock acquired at /run/linux-trackpad-driver/driver.sock
 config: polling 110 Hz, enhanced_clicks=false
 found 1 trackpad node(s)
-USB init: multitouch 02 01, host-click 21 01, polling [99 F2 23] (requested 110 Hz → effective 110 Hz, device cap ~110 Hz)
-USB init on /dev/hidrawN accepted (iface ..., polling [99 F2 23])
+USB init: multitouch 02 01, host-click 21 01, polling [99, 82, 23] (requested 110 Hz, device cap ~110 Hz)
+USB init on /dev/hidrawN accepted (iface ..., polling [99, 82, 23])
 ```
 
 - [ ] Pointer + multitouch work immediately (2-finger scroll, 3-finger gestures
@@ -216,13 +216,13 @@ awk '/Event: time/{print $3}' /tmp/evtest-110hz.log | head -3
 ```
 
 - [ ] Event count ≈ baseline or higher, consistent with ~110 Hz
-      (`99 F2 23`, `3850/35 ≈ 110`). Requests above 110 are clamped,
+      (`99 82 23`: 9090 µs between reports). Requests above 110 are clamped,
       never sent — verify cheaply:
 
 ```sh
 sudo ltd reconnect /dev/hidrawN -f -p 500 2>&1 | grep -iE 'clamp|polling|accepted'
-# expect: "requested 500 Hz above device cap; clamped to ~110 Hz (X=0x23)"
-# wire byte stays 0x23, never below 0x23
+# expect: "requested 500 Hz above device cap; clamped to 110 Hz"
+# wire bytes stay 99 82 23
 ```
 
 - [ ] Read-back verify path exercised: with `log_level = "debug"` in the
@@ -259,7 +259,7 @@ BT init: multitouch F1 02 01, host-click F2 21 01 (ON)
 BT /dev/hidrawN: single-node path — device ready
 ```
 
-(no USB `02 01` / `21 01` / `99 F2` reports on BT, ever; a failed BT init
+(no USB `02 01` / `21 01` / `99` reports on BT, ever; a failed BT init
 report warns and still reaches Ready).
 
 - [ ] With `enhanced_clicks=false`: pointer works via kernel
@@ -390,7 +390,7 @@ sudo ltd resume 2>&1 | tee /tmp/ltd-resume.log
 ```
 
 - [ ] Expect `resume re-init: re-sending multitouch enable first ...`
-      then `resume: /dev/hidrawN re-init accepted (iface ..., polling [99 F2 23])`
+      then `resume: /dev/hidrawN re-init accepted (iface ..., polling [99, 82, 23])`
       and `resume: pass done (1 re-init, 0 up-to-date, 0 errors)`
       (or `up-to-date` when nothing drifted — both pass).
 - [ ] Real sleep: `systemctl suspend`, wait 15 s, wake. Within ~35 s:
@@ -445,8 +445,8 @@ Healthy USB `run` (debug):
 lock acquired at /run/linux-trackpad-driver/driver.sock
 config: polling 110 Hz, enhanced_clicks=false
 found 1 trackpad node(s)
-USB init: multitouch 02 01, host-click 21 01, polling [99 F2 23] (requested 110 Hz → effective 110 Hz, device cap ~110 Hz)
-USB init on /dev/hidraw2 accepted (iface Some(1), polling [99 F2 23])
+USB init: multitouch 02 01, host-click 21 01, polling [99, 82, 23] (requested 110 Hz, device cap ~110 Hz)
+USB init on /dev/hidraw2 accepted (iface Some(1), polling [99, 82, 23])
 ```
 
 Healthy BT `run`:
@@ -460,7 +460,7 @@ Healthy resume one-shot:
 
 ```text
 resume re-init: re-sending multitouch enable first (21→8 byte dropout fix)
-resume: /dev/hidraw2 re-init accepted (iface Some(1), polling [99 F2 23])
+resume: /dev/hidraw2 re-init accepted (iface Some(1), polling [99, 82, 23])
 resume: pass done (1 re-init, 0 up-to-date, 0 errors)
 ```
 
@@ -531,11 +531,11 @@ Copy into the PR/issue reply, one row per check.
 | 0c | IDs recorded | VID:PID + hidrawN + eventX | | `<paste>` |
 | 1a | baseline moves/clicks/scroll | works w/o driver | | |
 | 1b | baseline rate | count = ___ | | |
-| 2a | USB run init | `02 01 / 21 01 / 99 F2 23` accepted | | |
+| 2a | USB run init | `02 01 / 21 01 / 99 82 23` accepted | | |
 | 2b | reconnect live | init accepted, input kept | | |
 | 2c | replug ≤35 s | input returns, no storm | | |
 | 2d | 110 Hz rate | count = ___ (≈/≥ baseline) | | |
-| 2d2 | -p 500 clamp | warn, wire stays 0x23 | | |
+| 2d2 | -p 500 clamp | warn, wire stays 99 82 23 | | |
 | 2e | disengage | `21 00`, passthrough kept | | |
 | 3a | BT bring-up | BT init reports, Ready | | |
 | 3b | BT passthrough | pointer works, no unbind | | |

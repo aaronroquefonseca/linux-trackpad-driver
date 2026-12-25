@@ -22,7 +22,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 - Bluetooth bring-up is single-node: no init reports, no rate tuning
   (`init_bluetooth` in `src/init.rs`).
 - Polling is an Apple-USB-only setting (default 110 Hz, usable 16..110):
-  requests above ~110 Hz still place `X = 0x23` on the wire and warn;
+  config values above 110 are rejected, `-p` above 110 is sent as 110 and warns;
   requests below ~16 Hz are rejected instead of rounding up.
 
 ## Touch input contract

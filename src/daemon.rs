@@ -40,13 +40,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 
 use crate::apple_parse::TouchSource;
-use crate::config::Config;
+use crate::config::{Config, MAX_POLLING_HZ};
 use crate::control::state::{Live, Native, Trackpad};
 use crate::control::{self, Control};
 use crate::discovery::{self, DiscoveredDevice};
-use crate::init::{
-    self, DeviceReadyEvent, DeviceReadyHub, HidrawSender, Transport, EFFECTIVE_CAP_HZ,
-};
+use crate::init::{self, DeviceReadyEvent, DeviceReadyHub, HidrawSender, Transport};
 use crate::lock::{self, SocketLock};
 use crate::proxy::{
     AsyncHaptic, ClickProxy, DualSink, GrabDevice, HapticSender, ProxySettings, RealGrab,
@@ -1470,10 +1468,10 @@ pub fn init_node(
             let iface = discovery::interface_number_for_node(&dev.devnode);
             let outcome = init::init_usb_verified(&sender, &verifier, polling_hz, iface)?;
             log::debug!(
-                "USB init on {} accepted (iface {:?}, polling [99 F2 {:02X}])",
+                "USB init on {} accepted (iface {:?}, polling {:02X?})",
                 dev.devnode,
                 outcome.iface,
-                outcome.plan.x,
+                outcome.polling,
             );
             let ev = init::usb_ready(&dev.devnode);
             ready_hub.emit(&ev);
@@ -1502,9 +1500,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         cfg.device.polling_rate,
         cfg.enhanced_clicks
     );
-    if cfg.device.polling_rate > EFFECTIVE_CAP_HZ as u32 {
+    if cfg.device.polling_rate > MAX_POLLING_HZ {
         log::warn!(
-            "requested {} Hz above device cap; clamped to ~110 Hz (X=0x23)",
+            "requested {} Hz above device cap; clamped to {MAX_POLLING_HZ} Hz",
             cfg.device.polling_rate
         );
     }
@@ -1798,8 +1796,8 @@ pub fn resolve_resume_mode(daemon_live: bool, force: bool) -> ResumeMode {
 /// unit-tested without hardware.
 pub fn validate_polling_rate(polling_hz: u32) -> Result<()> {
     crate::init::check_usb_polling_usable(polling_hz)?;
-    if polling_hz > EFFECTIVE_CAP_HZ as u32 {
-        log::warn!("requested {polling_hz} Hz above device cap; clamped to ~110 Hz (X=0x23)");
+    if polling_hz > MAX_POLLING_HZ {
+        log::warn!("requested {polling_hz} Hz above device cap; clamped to {MAX_POLLING_HZ} Hz");
     }
     Ok(())
 }
@@ -1918,9 +1916,9 @@ fn reconnect_classified_node(
             let iface = discovery::interface_number_for_node(devnode);
             let outcome = init::init_usb_verified(&sender, &verifier, polling_hz, iface)?;
             log::info!(
-                "USB init on {devnode} accepted (iface {:?}, polling [99 F2 {:02X}])",
+                "USB init on {devnode} accepted (iface {:?}, polling {:02X?})",
                 outcome.iface,
-                outcome.plan.x,
+                outcome.polling,
             );
             Ok(())
         }
@@ -3454,7 +3452,7 @@ mod tests {
         for hz in [0u32, 1, 15] {
             assert!(validate_polling_rate(hz).is_err());
             assert!(crate::init::check_usb_polling_usable(hz).is_err());
-            assert!(crate::init::resolve_polling(hz).is_err());
+            assert!(crate::init::polling_report(hz).is_err());
         }
         for hz in [16u32, 60, 110, 500] {
             assert!(validate_polling_rate(hz).is_ok());
@@ -3519,8 +3517,8 @@ mod tests {
     #[test]
     fn retrying_usb_sequence_hits_recorder() {
         let rec = Recorder::default();
-        let plan = init::init_usb_with_retry(&rec, 110).unwrap();
-        assert_eq!(plan.x, 0x23);
+        let polling = init::init_usb_with_retry(&rec, 110).unwrap();
+        assert_eq!(polling, [0x99, 0x82, 0x23]);
         assert_eq!(rec.sent.borrow().len(), 3);
     }
 

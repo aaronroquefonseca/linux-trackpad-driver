@@ -160,14 +160,46 @@ Rules derived:
 Full reports live in the owning threads' final messages. Load-bearing deltas
 merged here; tier verdict + plan verdicts below supersede §4–§5 where they differ.
 
-### Polling posture CORRECTED (was §5 "request 500 + clamp")
-Independent USB-C measurement: `0x99` = `99 f2 XX`, `≈3850/XX` Hz, max tested
-`XX=0x23` → ~111 Hz; no higher device mode demonstrated; table beyond `XX=35`
-unverified (may NAK/ignore). Posture: request CAPPED value (~110), clamp to
-device max, verify by measurement — never 500 Hz. BT equivalent unknown.
-https://github.com/benjaminwestern/linux-apple-trackpad ,
-https://github.com/mr-cal/Linux-Magic-Trackpad-2-USB-C-Driver/issues/26
-ARCHITECTURE amended; the init owner was notified in-flight.
+### Report rate, measured 2026-12-25
+On one USB-C trackpad, by reading hidraw with the driver stopped. Replaces the
+earlier `99 F2 XX`, `≈3850/XX` Hz model.
+
+Feature report `0x99` holds the time between reports in µs, as a little-endian
+`u16`. The trackpad rounds it down to steps of 125 µs; it starts with 11250.
+`F2` was only the low byte of the values tried first. Reading `0x99` back gives
+the value as sent, not rounded: 9202 always came back as 9202.
+
+| interval | USB | Bluetooth |
+| --- | --- | --- |
+| 11250 µs | 88.6 Hz | 89.5 Hz |
+| 9125 µs | 108.9 Hz | 110.3 Hz |
+| 9090, 9000 µs | 110.4 Hz | 110.3, 110.7 Hz |
+| 8875 µs | 110.5 Hz | 110.6 Hz |
+| 8500 µs | 110.3 Hz | 110.5 Hz |
+| 15000 µs | 66.1 Hz | 88.9 Hz |
+| 20000 µs | 49.6 Hz | 88.9 Hz |
+
+- The touch chip needs 9 ms per report, so ~111 Hz is the most on both. Below
+  9000 µs its clock in the reports skips.
+- Over Bluetooth, plain `99` is refused (`EIO`), but `F1 99 LO HI` works.
+- The radio still delivers only every 11.25 ms. Reports measured every 9 ms then
+  arrive one per delivery and two in every fourth. That adds delay and makes
+  motion uneven, so the driver leaves Bluetooth at its own rate. Recorded
+  circles, shown at 60 Hz (delay without what both rates have in common;
+  uneven = standard deviation of the delay):
+
+  | Bluetooth | delay | uneven |
+  | --- | --- | --- |
+  | 11250 µs, output as reported | 7.0 ms | 3.4 ms |
+  | 9000 µs, output as reported | 10.2 ms | 4.1 ms |
+  | 11250 µs, interpolated | 14.0 ms | 1.0 ms |
+  | 9000 µs, interpolated | 18.0 ms | 2.8 ms |
+
+- Giving those reports even times instead of their arrival times brings 0.2 ms,
+  but 21.9 ms of delay. The clock in the reports cannot be used for it: at this
+  rate it runs too fast.
+
+Background: https://github.com/mr-cal/Linux-Magic-Trackpad-2-USB-C-Driver/issues/26
 
 ### hidraw ordering: defer-retry-verify (new detail)
 Kernel probe sends its own init; userspace `HIDIOCSFEATURE` at `add` races it.
