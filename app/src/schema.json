@@ -1,0 +1,1193 @@
+{
+  "keys": [
+    {
+      "group": "mouse",
+      "name": "left",
+      "same_as": "left"
+    },
+    {
+      "group": "mouse",
+      "name": "right",
+      "same_as": "right"
+    },
+    {
+      "group": "mouse",
+      "name": "middle",
+      "same_as": "middle"
+    },
+    {
+      "group": "mouse",
+      "name": "back",
+      "same_as": "back"
+    },
+    {
+      "group": "mouse",
+      "name": "forward",
+      "same_as": "forward"
+    },
+    {
+      "group": "modifier",
+      "name": "ctrl",
+      "same_as": "ctrl"
+    },
+    {
+      "group": "modifier",
+      "name": "control",
+      "same_as": "ctrl"
+    },
+    {
+      "group": "modifier",
+      "name": "lctrl",
+      "same_as": "ctrl"
+    },
+    {
+      "group": "modifier",
+      "name": "rctrl",
+      "same_as": "rctrl"
+    },
+    {
+      "group": "modifier",
+      "name": "shift",
+      "same_as": "shift"
+    },
+    {
+      "group": "modifier",
+      "name": "lshift",
+      "same_as": "shift"
+    },
+    {
+      "group": "modifier",
+      "name": "rshift",
+      "same_as": "rshift"
+    },
+    {
+      "group": "modifier",
+      "name": "alt",
+      "same_as": "alt"
+    },
+    {
+      "group": "modifier",
+      "name": "lalt",
+      "same_as": "alt"
+    },
+    {
+      "group": "modifier",
+      "name": "ralt",
+      "same_as": "ralt"
+    },
+    {
+      "group": "modifier",
+      "name": "meta",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "super",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "cmd",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "command",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "win",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "lmeta",
+      "same_as": "meta"
+    },
+    {
+      "group": "modifier",
+      "name": "rmeta",
+      "same_as": "rmeta"
+    },
+    {
+      "group": "navigation",
+      "name": "esc",
+      "same_as": "esc"
+    },
+    {
+      "group": "navigation",
+      "name": "escape",
+      "same_as": "esc"
+    },
+    {
+      "group": "navigation",
+      "name": "enter",
+      "same_as": "enter"
+    },
+    {
+      "group": "navigation",
+      "name": "return",
+      "same_as": "enter"
+    },
+    {
+      "group": "navigation",
+      "name": "space",
+      "same_as": "space"
+    },
+    {
+      "group": "navigation",
+      "name": "tab",
+      "same_as": "tab"
+    },
+    {
+      "group": "navigation",
+      "name": "backspace",
+      "same_as": "backspace"
+    },
+    {
+      "group": "navigation",
+      "name": "delete",
+      "same_as": "delete"
+    },
+    {
+      "group": "navigation",
+      "name": "insert",
+      "same_as": "insert"
+    },
+    {
+      "group": "navigation",
+      "name": "print",
+      "same_as": "print"
+    },
+    {
+      "group": "navigation",
+      "name": "home",
+      "same_as": "home"
+    },
+    {
+      "group": "navigation",
+      "name": "end",
+      "same_as": "end"
+    },
+    {
+      "group": "navigation",
+      "name": "pageup",
+      "same_as": "pageup"
+    },
+    {
+      "group": "navigation",
+      "name": "pgup",
+      "same_as": "pageup"
+    },
+    {
+      "group": "navigation",
+      "name": "pagedown",
+      "same_as": "pagedown"
+    },
+    {
+      "group": "navigation",
+      "name": "pgdn",
+      "same_as": "pagedown"
+    },
+    {
+      "group": "navigation",
+      "name": "up",
+      "same_as": "up"
+    },
+    {
+      "group": "navigation",
+      "name": "arrow_up",
+      "same_as": "up"
+    },
+    {
+      "group": "navigation",
+      "name": "down",
+      "same_as": "down"
+    },
+    {
+      "group": "navigation",
+      "name": "arrow_down",
+      "same_as": "down"
+    },
+    {
+      "group": "navigation",
+      "name": "left_arrow",
+      "same_as": "left_arrow"
+    },
+    {
+      "group": "navigation",
+      "name": "right_arrow",
+      "same_as": "right_arrow"
+    },
+    {
+      "group": "media",
+      "name": "volup",
+      "same_as": "volup"
+    },
+    {
+      "group": "media",
+      "name": "volumeup",
+      "same_as": "volup"
+    },
+    {
+      "group": "media",
+      "name": "voldown",
+      "same_as": "voldown"
+    },
+    {
+      "group": "media",
+      "name": "volumedown",
+      "same_as": "voldown"
+    },
+    {
+      "group": "media",
+      "name": "mute",
+      "same_as": "mute"
+    },
+    {
+      "group": "media",
+      "name": "micmute",
+      "same_as": "micmute"
+    },
+    {
+      "group": "media",
+      "name": "play",
+      "same_as": "play"
+    },
+    {
+      "group": "media",
+      "name": "playpause",
+      "same_as": "play"
+    },
+    {
+      "group": "media",
+      "name": "playcd",
+      "same_as": "playcd"
+    },
+    {
+      "group": "media",
+      "name": "pausecd",
+      "same_as": "pausecd"
+    },
+    {
+      "group": "media",
+      "name": "pause",
+      "same_as": "pause"
+    },
+    {
+      "group": "media",
+      "name": "stop",
+      "same_as": "stop"
+    },
+    {
+      "group": "media",
+      "name": "stopcd",
+      "same_as": "stop"
+    },
+    {
+      "group": "media",
+      "name": "next",
+      "same_as": "next"
+    },
+    {
+      "group": "media",
+      "name": "nextsong",
+      "same_as": "next"
+    },
+    {
+      "group": "media",
+      "name": "prev",
+      "same_as": "prev"
+    },
+    {
+      "group": "media",
+      "name": "previous",
+      "same_as": "prev"
+    },
+    {
+      "group": "media",
+      "name": "previoussong",
+      "same_as": "prev"
+    },
+    {
+      "group": "browser",
+      "name": "browserback",
+      "same_as": "browserback"
+    },
+    {
+      "group": "browser",
+      "name": "browser_back",
+      "same_as": "browserback"
+    },
+    {
+      "group": "browser",
+      "name": "browserforward",
+      "same_as": "browserforward"
+    },
+    {
+      "group": "browser",
+      "name": "browser_forward",
+      "same_as": "browserforward"
+    },
+    {
+      "group": "browser",
+      "name": "refresh",
+      "same_as": "refresh"
+    },
+    {
+      "group": "browser",
+      "name": "homepage",
+      "same_as": "homepage"
+    },
+    {
+      "group": "browser",
+      "name": "search",
+      "same_as": "search"
+    },
+    {
+      "group": "browser",
+      "name": "favorites",
+      "same_as": "favorites"
+    },
+    {
+      "group": "browser",
+      "name": "bookmarks",
+      "same_as": "bookmarks"
+    },
+    {
+      "group": "browser",
+      "name": "www",
+      "same_as": "www"
+    },
+    {
+      "group": "system",
+      "name": "calc",
+      "same_as": "calc"
+    },
+    {
+      "group": "system",
+      "name": "mail",
+      "same_as": "mail"
+    },
+    {
+      "group": "system",
+      "name": "computer",
+      "same_as": "computer"
+    },
+    {
+      "group": "system",
+      "name": "player",
+      "same_as": "player"
+    },
+    {
+      "group": "system",
+      "name": "screenlock",
+      "same_as": "screenlock"
+    },
+    {
+      "group": "system",
+      "name": "lock",
+      "same_as": "screenlock"
+    },
+    {
+      "group": "letter",
+      "name": "a",
+      "same_as": "a"
+    },
+    {
+      "group": "letter",
+      "name": "b",
+      "same_as": "b"
+    },
+    {
+      "group": "letter",
+      "name": "c",
+      "same_as": "c"
+    },
+    {
+      "group": "letter",
+      "name": "d",
+      "same_as": "d"
+    },
+    {
+      "group": "letter",
+      "name": "e",
+      "same_as": "e"
+    },
+    {
+      "group": "letter",
+      "name": "f",
+      "same_as": "f"
+    },
+    {
+      "group": "letter",
+      "name": "g",
+      "same_as": "g"
+    },
+    {
+      "group": "letter",
+      "name": "h",
+      "same_as": "h"
+    },
+    {
+      "group": "letter",
+      "name": "i",
+      "same_as": "i"
+    },
+    {
+      "group": "letter",
+      "name": "j",
+      "same_as": "j"
+    },
+    {
+      "group": "letter",
+      "name": "k",
+      "same_as": "k"
+    },
+    {
+      "group": "letter",
+      "name": "l",
+      "same_as": "l"
+    },
+    {
+      "group": "letter",
+      "name": "m",
+      "same_as": "m"
+    },
+    {
+      "group": "letter",
+      "name": "n",
+      "same_as": "n"
+    },
+    {
+      "group": "letter",
+      "name": "o",
+      "same_as": "o"
+    },
+    {
+      "group": "letter",
+      "name": "p",
+      "same_as": "p"
+    },
+    {
+      "group": "letter",
+      "name": "q",
+      "same_as": "q"
+    },
+    {
+      "group": "letter",
+      "name": "r",
+      "same_as": "r"
+    },
+    {
+      "group": "letter",
+      "name": "s",
+      "same_as": "s"
+    },
+    {
+      "group": "letter",
+      "name": "t",
+      "same_as": "t"
+    },
+    {
+      "group": "letter",
+      "name": "u",
+      "same_as": "u"
+    },
+    {
+      "group": "letter",
+      "name": "v",
+      "same_as": "v"
+    },
+    {
+      "group": "letter",
+      "name": "w",
+      "same_as": "w"
+    },
+    {
+      "group": "letter",
+      "name": "x",
+      "same_as": "x"
+    },
+    {
+      "group": "letter",
+      "name": "y",
+      "same_as": "y"
+    },
+    {
+      "group": "letter",
+      "name": "z",
+      "same_as": "z"
+    },
+    {
+      "group": "digit",
+      "name": "0",
+      "same_as": "0"
+    },
+    {
+      "group": "digit",
+      "name": "1",
+      "same_as": "1"
+    },
+    {
+      "group": "digit",
+      "name": "2",
+      "same_as": "2"
+    },
+    {
+      "group": "digit",
+      "name": "3",
+      "same_as": "3"
+    },
+    {
+      "group": "digit",
+      "name": "4",
+      "same_as": "4"
+    },
+    {
+      "group": "digit",
+      "name": "5",
+      "same_as": "5"
+    },
+    {
+      "group": "digit",
+      "name": "6",
+      "same_as": "6"
+    },
+    {
+      "group": "digit",
+      "name": "7",
+      "same_as": "7"
+    },
+    {
+      "group": "digit",
+      "name": "8",
+      "same_as": "8"
+    },
+    {
+      "group": "digit",
+      "name": "9",
+      "same_as": "9"
+    },
+    {
+      "group": "function",
+      "name": "f1",
+      "same_as": "f1"
+    },
+    {
+      "group": "function",
+      "name": "f2",
+      "same_as": "f2"
+    },
+    {
+      "group": "function",
+      "name": "f3",
+      "same_as": "f3"
+    },
+    {
+      "group": "function",
+      "name": "f4",
+      "same_as": "f4"
+    },
+    {
+      "group": "function",
+      "name": "f5",
+      "same_as": "f5"
+    },
+    {
+      "group": "function",
+      "name": "f6",
+      "same_as": "f6"
+    },
+    {
+      "group": "function",
+      "name": "f7",
+      "same_as": "f7"
+    },
+    {
+      "group": "function",
+      "name": "f8",
+      "same_as": "f8"
+    },
+    {
+      "group": "function",
+      "name": "f9",
+      "same_as": "f9"
+    },
+    {
+      "group": "function",
+      "name": "f10",
+      "same_as": "f10"
+    },
+    {
+      "group": "function",
+      "name": "f11",
+      "same_as": "f11"
+    },
+    {
+      "group": "function",
+      "name": "f12",
+      "same_as": "f12"
+    },
+    {
+      "group": "function",
+      "name": "f13",
+      "same_as": "f13"
+    },
+    {
+      "group": "function",
+      "name": "f14",
+      "same_as": "f14"
+    },
+    {
+      "group": "function",
+      "name": "f15",
+      "same_as": "f15"
+    },
+    {
+      "group": "function",
+      "name": "f16",
+      "same_as": "f16"
+    },
+    {
+      "group": "function",
+      "name": "f17",
+      "same_as": "f17"
+    },
+    {
+      "group": "function",
+      "name": "f18",
+      "same_as": "f18"
+    },
+    {
+      "group": "function",
+      "name": "f19",
+      "same_as": "f19"
+    },
+    {
+      "group": "function",
+      "name": "f20",
+      "same_as": "f20"
+    },
+    {
+      "group": "function",
+      "name": "f21",
+      "same_as": "f21"
+    },
+    {
+      "group": "function",
+      "name": "f22",
+      "same_as": "f22"
+    },
+    {
+      "group": "function",
+      "name": "f23",
+      "same_as": "f23"
+    },
+    {
+      "group": "function",
+      "name": "f24",
+      "same_as": "f24"
+    }
+  ],
+  "settings": [
+    {
+      "choices": [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ],
+      "default": "info",
+      "key": "log_level",
+      "scope": "driver",
+      "type": "choice",
+      "unit": null
+    },
+    {
+      "default": true,
+      "key": "enhanced_clicks",
+      "scope": "driver",
+      "type": "switch",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 110,
+      "key": "device.polling_rate",
+      "max": 110,
+      "min": 1,
+      "scope": "system",
+      "type": "number",
+      "unit": "Hz"
+    },
+    {
+      "also": [],
+      "default": 100,
+      "key": "pointer.speed",
+      "max": 1000,
+      "min": 1,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "%"
+    },
+    {
+      "also": [
+        "auto",
+        0
+      ],
+      "default": "auto",
+      "key": "pointer.output_rate_hz",
+      "max": 500,
+      "min": 60,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "Hz"
+    },
+    {
+      "also": [],
+      "default": 30,
+      "key": "click.sensitivity",
+      "max": 255,
+      "min": 1,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 5,
+      "key": "click.margin",
+      "max": 255,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 2,
+      "key": "haptics.haptic",
+      "max": 255,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": true,
+      "key": "haptics.quiet_click",
+      "scope": "trackpad",
+      "type": "switch",
+      "unit": null
+    },
+    {
+      "also": [
+        "click"
+      ],
+      "default": "click",
+      "key": "haptics.force_haptic",
+      "max": 255,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": false,
+      "key": "haptics.force_quiet_click",
+      "scope": "trackpad",
+      "type": "switch",
+      "unit": null
+    },
+    {
+      "default": true,
+      "key": "haptics.single_release_haptic",
+      "scope": "trackpad",
+      "type": "switch",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "force.force_offset",
+      "max": 255,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "choices": [
+        "cut",
+        "continuous"
+      ],
+      "default": "cut",
+      "key": "force.transition_mode",
+      "scope": "trackpad",
+      "type": "choice",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 50,
+      "key": "force.combo_stagger_ms",
+      "max": 500,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "ms"
+    },
+    {
+      "default": "left",
+      "key": "click.click_1",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.click.1",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "force.force_1",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.force.1",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "slide.slide_1",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.slide.1",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "right",
+      "key": "click.click_2",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.click.2",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "force.force_2",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.force.2",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "slide.slide_2",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.slide.2",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "middle",
+      "key": "click.click_3",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.click.3",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "force.force_3",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.force.3",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "slide.slide_3",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.slide.3",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "click.click_4",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.click.4",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "force.force_4",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.force.4",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "slide.slide_4",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.slide.4",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "click.click_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.click.5",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "force.force_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.force.5",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "slide.slide_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "spoof.slide.5",
+      "max": 5,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "default": false,
+      "key": "spoof.actions_follow_spoof",
+      "scope": "trackpad",
+      "type": "switch",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "gesture.tap_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "gesture.pinch_in_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "default": "none",
+      "key": "gesture.pinch_out_5",
+      "scope": "trackpad",
+      "type": "action",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 300,
+      "key": "gesture.tap_time_ms",
+      "max": 1000,
+      "min": 100,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "ms"
+    },
+    {
+      "also": [],
+      "default": 4,
+      "key": "gesture.pinch_distance_mm",
+      "max": 30,
+      "min": 3,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "mm"
+    },
+    {
+      "default": "",
+      "key": "touchpad.device",
+      "scope": "driver",
+      "type": "text",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "touchpad.press_pressure",
+      "max": 4294967295,
+      "min": 0,
+      "scope": "driver",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "touchpad.release_pressure",
+      "max": 4294967295,
+      "min": 0,
+      "scope": "driver",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 0,
+      "key": "touchpad.force_pressure",
+      "max": 4294967295,
+      "min": 0,
+      "scope": "driver",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 90,
+      "key": "touchpad.haptic_strength",
+      "max": 100,
+      "min": 0,
+      "scope": "driver",
+      "type": "number",
+      "unit": "%"
+    }
+  ]
+}

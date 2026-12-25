@@ -1,0 +1,31 @@
+[package]
+name = "ltd-app"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+description = "Desktop app for linux-trackpad-driver"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Not part of the driver's build: the driver's packages must not need GTK.
+[workspace]
+
+[dependencies]
+# Feature levels match Ubuntu 24.04 (GTK 4.14, libadwaita 1.5).
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+pangocairo = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Changes the settings file without touching its comments.
+toml_edit = "0.25"
+
+[dev-dependencies]
+# Lets the drawing tests save pictures to look at.
+cairo-rs = { version = "0.22", features = ["png"] }
+
+# Full debug info makes the GTK bindings take over a gigabyte.
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false

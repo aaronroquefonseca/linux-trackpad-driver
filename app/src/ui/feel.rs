@@ -1,0 +1,714 @@
+//! Pressing: how hard, and how it buzzes.
+
+use super::widgets::*;
+use super::Ctx;
+use crate::actions::action_name;
+use crate::draw::{line, stage, Color};
+use crate::press::{Event, Feel};
+use crate::settings::Value;
+use crate::state::State;
+use crate::trackpad::Pressure;
+use adw::prelude::*;
+use gtk::cairo::Context;
+
+pub fn page(ctx: &Ctx) -> gtk::Widget {
+    if_on(ctx, |ctx| {
+        let (pressure, switch) = ctx.read(|s| (s.pad().pressure, s.feel().switch));
+        match pressure {
+            Pressure::Magic => magic(ctx),
+            Pressure::Own { max, unit, default } if !switch => own(ctx, max, unit, default),
+            _ => switch_only(ctx, pressure != Pressure::None),
+        }
+    })
+}
+
+/// Between the settings of one panel.
+const GAP: i32 = 18;
+
+const TRY_IT: &str = "Press the pad to try your settings. Everything you change works right away.";
+
+/// The picture follows the real trackpad.
+fn is_live(s: &State) -> bool {
+    !s.is_demo() && s.is_on(s.pad()) && s.pad().native.is_none()
+}
+
+fn magic(ctx: &Ctx) -> gtk::Widget {
+    let presets = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    presets.append(&soft("Quick start"));
+    let quick = [
+        ("Light and quiet", Some((30, 2, true))),
+        ("Firm and crisp", Some((64, 5, false))),
+        ("Silent", Some((30, 0, true))),
+    ];
+    presets.append(&segments(ctx, &quick, preset, |ctx, preset| {
+        let Some((press, buzz, soft)) = preset else {
+            return;
+        };
+        ctx.set_many(&[
+            ("click.sensitivity", Value::Int(press)),
+            ("haptics.haptic", Value::Int(buzz)),
+            ("haptics.quiet_click", Value::Bool(soft)),
+            ("haptics.force_haptic", Value::Int(buzz * 2)),
+            ("haptics.force_quiet_click", Value::Bool(soft)),
+        ]);
+    }));
+
+    let p = presets.clone();
+    ctx.on_sync(move |s| p.set_orientation(super::across(s.narrow)));
+
+    let mut press = Slider::new(
+        "click.sensitivity",
+        "How hard to press",
+        (1, 253),
+        ("Lightest", "Hardest"),
+        |_, v| {
+            match v {
+                ..18 => "So light that a resting finger may click by accident.",
+                86.. => "You need to push on purpose.",
+                _ => "Lower if clicks tire your finger, higher if they happen by accident.",
+            }
+            .into()
+        },
+    );
+    (press.class, press.part) = ("click", "click");
+    let mut buzz = Slider::new(
+        "haptics.haptic",
+        "Buzz strength",
+        (0, 255),
+        ("Off", "Strongest"),
+        |_, v| match v {
+            0 => "Off. Clicks still work, but you will not feel them.".into(),
+            v => format!("{}. The bump you feel in a click.", strength(v)),
+        },
+    );
+    (buzz.class, buzz.part, buzz.play) = ("click", "click-buzz", Some(Event::Click));
+    let click = panel(&[
+        &part_title("click", "Click", "A normal press.", None),
+        column(
+            GAP,
+            &[
+                &press.build(ctx),
+                &buzz.build(ctx),
+                &style(ctx, "haptics.quiet_click", "click-buzz", Event::Click),
+            ],
+        )
+        .upcast_ref(),
+    ]);
+
+    let force_on = gtk::Switch::new();
+    label(&force_on, "Force click");
+    let last = std::cell::Cell::new(130);
+    let c = ctx.clone();
+    force_on.connect_active_notify(move |switch| {
+        if c.syncing.get() {
+            return;
+        }
+        let now = c.read(|s| s.settings.int(s.pad(), "force.force_offset"));
+        if now > 0 {
+            last.set(now);
+        }
+        c.set(
+            "force.force_offset",
+            Value::Int(if switch.is_active() { last.get() } else { 0 }),
+        );
+    });
+    let mut deeper = Slider::new(
+        "force.force_offset",
+        "How much harder than a click",
+        (1, 223),
+        ("A little", "A lot"),
+        |s, v| {
+            let needs = s.settings.int(s.pad(), "click.sensitivity") + v;
+            match v {
+                _ if needs > 253 => {
+                    format!("Too deep to reach. The pad can feel up to 253 and this needs {needs}.")
+                }
+                ..25 => "Very close to a click, so it may happen by accident.".into(),
+                _ => "Lower if they are hard to reach, higher if they happen by accident.".into(),
+            }
+        },
+    );
+    (deeper.class, deeper.part) = ("force", "force");
+    deeper.reset = Some(vec![("force.force_offset", Value::Int(130))]);
+    let mut buzz = Slider::new(
+        "haptics.force_haptic",
+        "Buzz strength",
+        (0, 255),
+        ("Off", "Strongest"),
+        |_, v| match v {
+            0 => "Off. Force clicks still work.".into(),
+            v => format!("{}. A second bump.", strength(v)),
+        },
+    );
+    (buzz.class, buzz.part, buzz.play) = ("force", "force-buzz", Some(Event::Force));
+    buzz.get = Box::new(|s| {
+        let key = if follows_click(s) {
+            "haptics.haptic"
+        } else {
+            "haptics.force_haptic"
+        };
+        s.settings.int(s.pad(), key)
+    });
+    let same = gtk::CheckButton::with_label("Same as click");
+    same.add_css_class("aside");
+    let c = ctx.clone();
+    same.connect_toggled(move |same| {
+        if c.syncing.get() {
+            return;
+        }
+        let now = c.read(|s| s.settings.int(s.pad(), "haptics.haptic"));
+        let value = if same.is_active() {
+            Value::text("click")
+        } else {
+            Value::Int(now)
+        };
+        c.set("haptics.force_haptic", value);
+    });
+    buzz.aside = Some(same.clone().upcast());
+    let more = column(
+        GAP,
+        &[
+            &deeper.build(ctx),
+            &buzz.build(ctx),
+            &style(ctx, "haptics.force_quiet_click", "force-buzz", Event::Force),
+        ],
+    );
+    let title = "Push deeper for a second action.";
+    let force = panel(&[
+        &part_title("force", "Force click", title, Some(force_on.upcast_ref())),
+        more.upcast_ref(),
+    ]);
+
+    let mut margin = Slider::new(
+        "click.margin",
+        "When a click lets go",
+        (0, 60),
+        ("Right away", "Well below"),
+        |s, _| {
+            let feel = s.feel();
+            format!(
+                "A click starts at {} and ends at {}. Raise it if clicks repeat, or if you drop things while dragging.",
+                feel.click, feel.release
+            )
+        },
+    );
+    margin.part = "release";
+    let after = release_buzz(ctx);
+    ctx.on_sync({
+        let after = after.clone();
+        move |s| {
+            let on = s.settings.int(s.pad(), "force.force_offset") > 0;
+            force_on.set_active(on);
+            more.set_visible(on);
+            after.set_visible(on);
+            same.set_active(follows_click(s));
+        }
+    });
+    let letting_go = letting_go(ctx, &margin.build(ctx), Some(&after));
+    self::page_with(
+        ctx,
+        TRY_IT,
+        "click.sensitivity",
+        &[
+            presets.upcast_ref(),
+            &picture(ctx),
+            &panels(vec![click, force]),
+            &letting_go,
+        ],
+    )
+}
+
+/// A touchpad with its own pressure units.
+fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Widget {
+    let mut press = Slider::new(
+        "touchpad.press_pressure",
+        "How hard to press",
+        (2, max),
+        ("Lightest", "Hardest"),
+        |_, _| {
+            "Every touchpad measures pressure its own way. Set this a bit deeper than a resting finger gets.".into()
+        },
+    );
+    (press.class, press.part, press.unit) = ("click", "click", unit);
+    press.get = Box::new(|s| s.feel().click as i64);
+    press.put = Box::new(move |s, v| {
+        // Keeps the same distance to where it lets go, and force above it.
+        let feel = s.feel();
+        let release = (v - (feel.click - feel.release) as i64).clamp(1, v - 1);
+        let mut values = thresholds(v, release);
+        if feel.force.is_some_and(|f| f as i64 <= v) {
+            values.push((
+                "touchpad.force_pressure",
+                Value::Int((v + max / 10).min(max)),
+            ));
+        }
+        values
+    });
+    press.reset = Some(if default.0 > 0 {
+        thresholds(0, 0)
+    } else {
+        suggested(max)
+    });
+    let title = part_title("click", "Click", "A normal press.", None);
+    let click_panel = column(14, &[&title, &press.build(ctx)]);
+    if ctx.read(|s| s.pad().buzz) {
+        let mut buzz = Slider::new(
+            "touchpad.haptic_strength",
+            "Buzz strength",
+            (0, 100),
+            ("Off", "Strongest"),
+            |_, v| match v {
+                0 => "Off. Clicks still work, but you will not feel them.".into(),
+                _ => "The bump you feel when a click happens. Force clicks use it too.".into(),
+            },
+        );
+        (buzz.class, buzz.part, buzz.unit) = ("click", "click-buzz", "%");
+        (buzz.curve, buzz.play) = (Curve::Even, Some(Event::Click));
+        click_panel.append(&buzz.build(ctx));
+    }
+    if default.0 == 0 {
+        click_panel.append(&by_pressure(ctx, max));
+    }
+    let click = panel(&[click_panel.upcast_ref()]);
+
+    let force_on = gtk::Switch::new();
+    label(&force_on, "Force click");
+    let c = ctx.clone();
+    force_on.connect_active_notify(move |switch| {
+        if c.syncing.get() {
+            return;
+        }
+        let feel = c.read(State::feel);
+        let force = if switch.is_active() {
+            (feel.click * 1.9).min((feel.click + feel.max) / 2.) as i64
+        } else {
+            0
+        };
+        // Force needs a click pressure that is set, not the pad's default.
+        let mut values = thresholds(feel.click as i64, feel.release as i64);
+        values.push(("touchpad.force_pressure", Value::Int(force)));
+        c.set_many(&values);
+    });
+    let mut deep = Slider::new(
+        "touchpad.force_pressure",
+        "How hard to push",
+        (3, max),
+        ("Just past a click", "Hardest"),
+        |_, _| {
+            "Lower it if force clicks are hard to reach. Raise it if they happen by accident."
+                .into()
+        },
+    );
+    (deep.class, deep.part, deep.unit) = ("force", "force", unit);
+    deep.put = Box::new(|s, v| {
+        let v = v.max(s.feel().click as i64 + 1);
+        vec![("touchpad.force_pressure", Value::Int(v))]
+    });
+    let deep = deep.build(ctx);
+    let text = "Push deeper for a second action.";
+    let force = panel(&[
+        &part_title("force", "Force click", text, Some(force_on.upcast_ref())),
+        &deep,
+    ]);
+
+    let mut release = Slider::new(
+        "touchpad.release_pressure",
+        "When a click lets go",
+        (1, max),
+        ("Almost lifted", "Right away"),
+        |s, v| {
+            format!("A click starts at {} and ends at {v}. Lower it if clicks repeat, or if you drop things while dragging.", s.feel().click)
+        },
+    );
+    (release.part, release.unit) = ("release", unit);
+    release.get = Box::new(|s| s.feel().release as i64);
+    release.put = Box::new(|s, v| {
+        let click = s.feel().click as i64;
+        thresholds(click, v.min(click - 1))
+    });
+    release.reset = Some(if default.0 > 0 {
+        thresholds(0, 0)
+    } else {
+        suggested(max)
+    });
+    let after = ctx.read(|s| s.pad().buzz).then(|| release_buzz(ctx));
+    let letting_go = letting_go(ctx, &release.build(ctx), after.as_ref());
+    ctx.on_sync(move |s| {
+        let on = s.feel().force.is_some();
+        after.iter().for_each(|after| after.set_visible(on));
+        force_on.set_active(on);
+        deep.set_visible(on);
+    });
+    page_with(
+        ctx,
+        TRY_IT,
+        "touchpad.press_pressure",
+        &[&picture(ctx), &panels(vec![click, force]), &letting_go],
+    )
+}
+
+/// The pad's own switch clicks, so there is nothing to tune.
+fn switch_only(ctx: &Ctx, pressure: bool) -> gtk::Widget {
+    let text = if pressure {
+        "This touchpad clicks with its own switch. It also senses pressure, so it can click by pressure instead."
+    } else {
+        "This touchpad clicks with its own switch and does not say how hard you press. So there is no firmness, force click or buzz to set."
+    };
+    let more = if pressure {
+        let max = ctx.read(|s| s.feel().max.max(255.)) as i64;
+        panel(&[&by_pressure(ctx, max)])
+    } else {
+        let what = column(2, &[
+            heading("What you can change").upcast_ref(),
+            soft("What clicks, resting fingers and five-finger gestures do, and how the pointer moves.").upcast_ref(),
+        ]);
+        what.set_hexpand(true);
+        let go = gtk::Button::builder()
+            .label("Open Actions")
+            .action_name("win.actions")
+            .valign(gtk::Align::Center)
+            .build();
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.append(&what);
+        row.append(&go);
+        panel(&[row.upcast_ref()])
+    };
+    page_with(
+        ctx,
+        text,
+        "touchpad.press_pressure",
+        &[&picture(ctx), &more],
+    )
+}
+
+fn by_pressure(ctx: &Ctx, max: i64) -> gtk::Widget {
+    let words = column(2, &[
+        heading("Click by pressure").upcast_ref(),
+        soft("Starts with a guess. Press the pad and move the lines in the picture until it feels right.").upcast_ref(),
+    ]);
+    words.set_hexpand(true);
+    let on = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    label(&on, "Click by pressure");
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.append(&words);
+    row.append(&on);
+    let c = ctx.clone();
+    on.connect_active_notify(move |on| {
+        let mut values = if on.is_active() {
+            suggested(max)
+        } else {
+            thresholds(0, 0)
+        };
+        if !on.is_active() {
+            values.push(("touchpad.force_pressure", Value::Int(0)));
+        }
+        c.set_many(&values);
+    });
+    ctx.on_sync(move |s| on.set_active(!s.feel().switch));
+    row.upcast()
+}
+
+fn thresholds(press: i64, release: i64) -> Vec<(&'static str, Value)> {
+    vec![
+        ("touchpad.press_pressure", Value::Int(press)),
+        ("touchpad.release_pressure", Value::Int(release)),
+    ]
+}
+
+/// A start for a pad whose pressures nobody measured yet.
+fn suggested(max: i64) -> Vec<(&'static str, Value)> {
+    thresholds(max * 35 / 100, max * 27 / 100)
+}
+
+fn preset(s: &State) -> Option<(i64, i64, bool)> {
+    let pad = s.pad();
+    let int = |key| s.settings.int(pad, key);
+    let soft = s.settings.bool(pad, "haptics.quiet_click");
+    Some((int("click.sensitivity"), int("haptics.haptic"), soft))
+}
+
+fn follows_click(s: &State) -> bool {
+    matches!(
+        s.settings.get(s.pad(), "haptics.force_haptic"),
+        Value::Text(_)
+    )
+}
+
+fn strength(v: i64) -> &'static str {
+    match v {
+        ..4 => "Gentle",
+        4..10 => "Medium",
+        10..45 => "Strong",
+        _ => "Very strong",
+    }
+}
+
+fn label(widget: &impl IsA<gtk::Accessible>, text: &str) {
+    widget.update_property(&[gtk::accessible::Property::Label(text)]);
+}
+
+fn page_with(ctx: &Ctx, text: &str, key: &'static str, children: &[&gtk::Widget]) -> gtk::Widget {
+    super::widgets::page(ctx, "Pressing and buzz", text, key, children)
+}
+
+fn wave(cr: &Context, w: f64, h: f64, c: Color, soft: bool) {
+    let steps = if soft { 48 } else { 14 };
+    let points: Vec<_> = (0..=steps)
+        .map(|i| {
+            let f = i as f64 / steps as f64;
+            let y = if soft {
+                (-f * 2.8).exp() * (f * 13.7).sin()
+            } else {
+                (-f * 4.).exp() * [0., 1., 0., -1.][i % 4]
+            };
+            (2. + f * (w - 4.), h / 2. - y * h * 0.48)
+        })
+        .collect();
+    line(cr, &points, 1.5, c);
+}
+
+fn style(ctx: &Ctx, key: &'static str, part: &'static str, event: Event) -> gtk::Widget {
+    let option = |value, title, picture: Picture| Choice {
+        value: Value::Bool(value),
+        title,
+        text: "",
+        picture: Some(picture),
+    };
+    let options = vec![
+        option(true, "Soft", |cr, w, h, c| wave(cr, w, h, c, true)),
+        option(false, "Crisp", |cr, w, h, c| wave(cr, w, h, c, false)),
+    ];
+    choices(ctx, key, "Buzz style", part, Some(event), options)
+}
+
+/// Below the other two and as wide as both, so its halves line up with them.
+fn letting_go(ctx: &Ctx, margin: &gtk::Widget, after: Option<&gtk::Widget>) -> gtk::Widget {
+    let halves = gtk::Box::builder().spacing(44).homogeneous(true).build();
+    halves.append(margin);
+    after.iter().for_each(|after| halves.append(*after));
+    let h = halves.clone();
+    ctx.on_sync(move |s| {
+        h.set_orientation(super::across(s.narrow));
+        h.set_homogeneous(!s.narrow);
+        h.set_spacing(if s.narrow { GAP } else { 44 });
+    });
+    let text = "What happens as you lift your finger.";
+    let title = part_title("", "Letting go", text, None);
+    panel(&[&title, halves.upcast_ref()])
+}
+
+fn release_buzz(ctx: &Ctx) -> gtk::Widget {
+    let option = |value, title, text| Choice {
+        value: Value::Bool(value),
+        title,
+        text,
+        picture: None,
+    };
+    let options = vec![
+        option(
+            true,
+            "Once if quick",
+            "Twice only if you pause before you lift",
+        ),
+        option(
+            false,
+            "Always twice",
+            "When the force click ends, and when you lift",
+        ),
+    ];
+    let key = "haptics.single_release_haptic";
+    choices(
+        ctx,
+        key,
+        "Buzz after a force click",
+        "release-buzz",
+        None,
+        options,
+    )
+}
+
+/// The press picture with its explanation, and lines to drag.
+fn picture(ctx: &Ctx) -> gtk::Widget {
+    let area = gtk::DrawingArea::builder()
+        .content_height(stage::HEIGHT as i32)
+        .content_width(290)
+        .css_classes(["stage"])
+        .build();
+    label(
+        &area,
+        "Trackpad to press. Hold Space, and use the arrow keys to push harder.",
+    );
+    let c = ctx.clone();
+    area.set_draw_func(move |_, cr, w, _| {
+        c.read(|s| {
+            let feel = s.feel();
+            let name = |level| match (feel.switch, action_name(s.action(level, 1))) {
+                (true, _) => "The pad's own switch".to_string(),
+                (false, name) => name,
+            };
+            stage::Stage {
+                pal: c.palette(),
+                pad: s.pad(),
+                finish: s.finish(&s.pad().id),
+                feel: &feel,
+                press: &s.press,
+                highlight: s.highlight,
+                names: [name("click"), name("force")],
+                buzz: c.shake(),
+                still: c.still(),
+            }
+            .draw(cr, w as f64)
+        })
+    });
+    drag_lines(ctx, &area);
+    pressable(ctx, &area, 1.);
+
+    let says = gtk::Label::builder()
+        .xalign(0.)
+        .wrap(true)
+        .hexpand(true)
+        .use_markup(true)
+        .build();
+    let play = gtk::Button::builder().valign(gtk::Align::Center).build();
+    let c = ctx.clone();
+    play.connect_clicked(move |_| {
+        c.state.borrow_mut().press.play();
+        c.wake();
+    });
+    let row = gtk::Box::builder().spacing(12).height_request(44).build();
+    row.append(&says);
+    row.append(&play);
+    let out = panel(&[area.upcast_ref(), row.upcast_ref()]);
+    let update = move |s: &State| {
+        area.queue_draw();
+        says.set_markup(&describe(s, &s.feel()));
+        // On a real one, the click on this button would be the last press.
+        play.set_visible(!is_live(s) || !s.press.mine);
+        play.set_label(if s.press.mine {
+            "Replay My Press"
+        } else {
+            "Play Example"
+        });
+    };
+    ctx.on_sync(update.clone());
+    ctx.on_frame(update);
+    out
+}
+
+fn describe(s: &State, feel: &Feel) -> String {
+    let press = &s.press;
+    let (title, text) = if press.replaying() {
+        (
+            "Playing…",
+            "Watch the line and the marks for each buzz.".to_string(),
+        )
+    } else if press.pressure > 0. {
+        let held = |level| format!("{} is held.", action_name(s.action(level, 1)));
+        let (title, does) = if press.level.force {
+            ("Force click", held("force"))
+        } else if press.level.click {
+            ("Click", held("click"))
+        } else {
+            ("Resting", "Nothing is pressed yet.".into())
+        };
+        let how_hard = if feel.switch {
+            String::new()
+        } else {
+            let unit = if feel.unit.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", feel.unit)
+            };
+            format!("Pressure {:.0} of {:.0}{unit}. ", press.pressure, feel.max)
+        };
+        (title, how_hard + &does)
+    } else if press.mine {
+        let what = if feel.force.is_some_and(|f| press.peak >= f) {
+            "That was a force click."
+        } else if press.peak >= feel.click {
+            "That was a click."
+        } else {
+            "Too light to click."
+        };
+        (
+            "Your press.",
+            format!("{what} The line on the left shows it."),
+        )
+    } else {
+        let text =
+            "Slide down while holding to push harder. The line on the left shows an example press.";
+        if is_live(s) {
+            let text = "The line on the left follows your finger. Now it shows an example press.";
+            ("Press your trackpad.", text.into())
+        } else {
+            ("Hold the pad on the right.", text.into())
+        }
+    };
+    format!("<b>{title}</b> {}", gtk::glib::markup_escape_text(&text))
+}
+
+/// Lets the click and force lines be dragged up and down.
+fn drag_lines(ctx: &Ctx, area: &gtk::DrawingArea) {
+    let drag = gtk::GestureDrag::new();
+    let held = std::rc::Rc::new(std::cell::Cell::new(None::<(Event, f64)>));
+    let (c, h) = (ctx.clone(), held.clone());
+    drag.connect_drag_begin(move |drag, x, y| {
+        let w = drag.widget().map_or(0., |w| w.width() as f64);
+        let handle = c.read(|s| stage::handle_at(w, &s.feel(), x, y));
+        h.set(handle.map(|e| (e, y)));
+        if handle.is_none() {
+            drag.set_state(gtk::EventSequenceState::Denied);
+        }
+    });
+    let (c, h) = (ctx.clone(), held.clone());
+    drag.connect_drag_update(move |_, _, dy| {
+        let Some((event, y)) = h.get() else { return };
+        let values = c.read(|s| {
+            let feel = s.feel();
+            let p = stage::pressure_at(y + dy, feel.max).round() as i64;
+            let max = feel.max as i64;
+            match (s.pad().pressure, event) {
+                (Pressure::Magic, Event::Click) => {
+                    vec![("click.sensitivity", Value::Int(p.clamp(1, max)))]
+                }
+                (Pressure::Magic, _) => {
+                    let room = max - feel.click as i64;
+                    let offset = (p - feel.click as i64).max(3).min(room);
+                    vec![("force.force_offset", Value::Int(offset))]
+                }
+                (_, Event::Click) => {
+                    let top = feel.force.map_or(max, |f| f as i64 - 1);
+                    let p = p.min(top).max(2);
+                    let release = (p - (feel.click - feel.release) as i64).clamp(1, p - 1);
+                    thresholds(p, release)
+                }
+                _ => vec![(
+                    "touchpad.force_pressure",
+                    Value::Int(p.min(max).max(feel.click as i64 + 1)),
+                )],
+            }
+        });
+        c.set_many(&values);
+        c.highlight(if event == Event::Click {
+            "click"
+        } else {
+            "force"
+        });
+    });
+    let c = ctx.clone();
+    drag.connect_end(move |_, _| {
+        if held.take().is_some() {
+            c.highlight("");
+        }
+    });
+    area.add_controller(drag);
+
+    let motion = gtk::EventControllerMotion::new();
+    let c = ctx.clone();
+    motion.connect_motion(move |motion, x, y| {
+        let Some(area) = motion.widget() else { return };
+        let on_line = c.read(|s| stage::handle_at(area.width() as f64, &s.feel(), x, y).is_some());
+        area.set_cursor_from_name(Some(if on_line { "ns-resize" } else { "pointer" }));
+    });
+    area.add_controller(motion);
+}

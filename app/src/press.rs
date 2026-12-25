@@ -1,0 +1,575 @@
+//! From pressure to clicks: the same steps the driver takes, so the picture
+//! can show what a press does.
+
+use crate::settings::{Settings, Value};
+use crate::trackpad::{Pressure, Trackpad};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Buzz {
+    /// 0 to 1.
+    pub strength: f64,
+    pub soft: bool,
+}
+
+/// How a press works on one trackpad, in that pad's own pressure units.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Feel {
+    pub max: f64,
+    pub unit: &'static str,
+    pub click: f64,
+    pub release: f64,
+    pub force: Option<f64>,
+    /// The lowest pressure at which the force level can end.
+    force_floor: f64,
+    pub click_buzz: Option<Buzz>,
+    pub force_buzz: Option<Buzz>,
+    pub one_release_buzz: bool,
+    /// The pad's own switch clicks: no pressure is known.
+    pub switch: bool,
+}
+
+impl Feel {
+    pub fn of(pad: &Trackpad, s: &Settings) -> Feel {
+        let int = |key| s.int(pad, key) as f64;
+        let buzz = |strength: f64, soft| (strength > 0.).then_some(Buzz { strength, soft });
+        match pad.pressure {
+            Pressure::Magic => {
+                let (click, margin) = (int("click.sensitivity"), int("click.margin"));
+                let force = click + int("force.force_offset");
+                let strength = int("haptics.haptic");
+                let force_strength = match s.get(pad, "haptics.force_haptic") {
+                    Value::Int(v) => *v as f64,
+                    _ => strength,
+                };
+                let soft = |key| s.bool(pad, key);
+                Feel {
+                    max: 253.,
+                    unit: "",
+                    click,
+                    release: (click - margin).max(1.),
+                    force: (force > click && force <= 253.).then_some(force),
+                    force_floor: (click - margin).max(1.) + 1.,
+                    click_buzz: buzz(strength / 255., soft("haptics.quiet_click")),
+                    force_buzz: buzz(force_strength / 255., soft("haptics.force_quiet_click")),
+                    one_release_buzz: soft("haptics.single_release_haptic"),
+                    switch: false,
+                }
+            }
+            Pressure::Own { max, unit, default } => {
+                let set = int("touchpad.press_pressure");
+                let (click, release) = if set > 0. {
+                    (set, int("touchpad.release_pressure"))
+                } else {
+                    (default.0 as f64, default.1 as f64)
+                };
+                if click == 0. {
+                    return Feel::switch();
+                }
+                let force = int("touchpad.force_pressure");
+                let strength = if pad.buzz {
+                    int("touchpad.haptic_strength") / 100.
+                } else {
+                    0.
+                };
+                Feel {
+                    max: max as f64,
+                    unit,
+                    click,
+                    release,
+                    force: (force > click).then_some(force),
+                    force_floor: click,
+                    click_buzz: buzz(strength, false),
+                    force_buzz: buzz(strength, false),
+                    one_release_buzz: s.bool(pad, "haptics.single_release_haptic"),
+                    switch: false,
+                }
+            }
+            Pressure::None => Feel::switch(),
+        }
+    }
+
+    fn switch() -> Feel {
+        Feel {
+            max: 100.,
+            unit: "",
+            click: 25.,
+            release: 22.,
+            force: None,
+            force_floor: 25.,
+            click_buzz: None,
+            force_buzz: None,
+            one_release_buzz: true,
+            switch: true,
+        }
+    }
+
+    /// Where the force level ends.
+    fn force_release(&self, force: f64) -> f64 {
+        (force - (self.click - self.release)).max(self.force_floor)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Event {
+    Click,
+    Force,
+    /// Back from force to click.
+    Ease,
+    Release,
+}
+
+#[derive(Clone, Copy, PartialEq, Default, Debug)]
+pub struct Level {
+    pub click: bool,
+    pub force: bool,
+    /// When the buzz for easing off a force click played.
+    eased_at: Option<f64>,
+}
+
+/// Lifting this soon after a force click ended is one release, as in the
+/// driver.
+const RELEASE_MERGE_MS: f64 = 150.;
+
+impl Level {
+    /// Moves to pressure `p` at `now` ms and returns what happened, with its
+    /// buzz.
+    pub fn step(&mut self, (now, p): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
+        let mut out = vec![];
+        let (was_down, was_forced) = (self.click, self.force);
+        if !self.click && p >= feel.click {
+            *self = Level {
+                click: true,
+                ..Default::default()
+            };
+            out.push((Event::Click, feel.click_buzz));
+        }
+        if let Some(force) = feel.force {
+            if !self.force && p >= force {
+                self.force = true;
+                out.push((Event::Force, feel.force_buzz));
+            }
+        }
+        if was_forced
+            && feel
+                .force
+                .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
+        {
+            self.force = false;
+            self.eased_at = feel.force_buzz.map(|_| now);
+            out.push((Event::Ease, feel.force_buzz));
+        }
+        if was_down && self.click && p <= feel.release {
+            self.click = false;
+            let played = self
+                .eased_at
+                .is_some_and(|at| feel.one_release_buzz && now - at < RELEASE_MERGE_MS);
+            out.push((Event::Release, feel.click_buzz.filter(|_| !played)));
+        }
+        out
+    }
+}
+
+/// One recorded moment: milliseconds and pressure.
+pub type Sample = (f64, f64);
+
+/// How long the picture's line reaches back.
+pub const WINDOW_MS: f64 = 2900.;
+
+/// The press on screen: on the trackpad, held in the picture, replayed, or an
+/// example.
+#[derive(Default)]
+pub struct Press {
+    pub pressure: f64,
+    pub level: Level,
+    pub trace: Vec<Sample>,
+    pub time: f64,
+    pub peak: f64,
+    /// The line is the user's own press, not the example.
+    pub mine: bool,
+    pub held: bool,
+    pub target: f64,
+    /// How many fingers touch the trackpad.
+    pub touching: u8,
+    /// The trackpad has a press held, as the driver sees it.
+    pub pressed: bool,
+    tapped: bool,
+    replay: Option<(Vec<Sample>, f64)>,
+    idle: f64,
+}
+
+/// How long the line keeps running after a press ends.
+const TAIL_MS: f64 = 700.;
+
+impl Press {
+    /// A new press by the user. Goes on with the line of the last one.
+    fn begin(&mut self) {
+        if !self.mine || self.idle >= TAIL_MS || self.replay.is_some() {
+            self.trace.clear();
+            self.time = 0.;
+            self.level = Level::default();
+            self.pressure = 0.;
+        }
+        self.replay = None;
+        self.tapped = false;
+        self.mine = true;
+        self.idle = 0.;
+        self.peak = 0.;
+    }
+
+    /// Follows the trackpad: how many fingers, how hard the hardest one
+    /// presses, and the level the driver has it at. Returns the number of
+    /// fingers when several start a press. Without a press they may only scroll
+    /// or swipe, and one finger also clicks things in the window.
+    pub fn touch(
+        &mut self,
+        fingers: u8,
+        pressure: Option<f64>,
+        pressed: Option<&str>,
+        feel: &Feel,
+    ) -> Option<u8> {
+        if fingers > 0 && self.touching == 0 {
+            self.held = false;
+            self.begin();
+        }
+        self.touching = fingers;
+        let was_pressed = self.pressed;
+        self.pressed = matches!(pressed, Some("click" | "force"));
+        let tries = fingers > 1 && self.pressed && !was_pressed;
+        // A peak between two messages is only seen by the driver.
+        let least = match pressed {
+            Some("force") => feel.force.unwrap_or(feel.click),
+            Some("click") if !self.level.click => feel.click,
+            Some("click") => feel.release + feel.max * 0.002,
+            _ => 0.,
+        };
+        // A pad without pressure only tells that it is touched or clicked.
+        let resting = feel.release * 0.4;
+        let pressing = if self.pressed {
+            feel.click * 1.6
+        } else {
+            resting
+        };
+        let pressure = pressure.unwrap_or(pressing);
+        self.target = pressure.max(least).min(feel.max);
+        tries.then_some(fingers)
+    }
+
+    pub fn hold(&mut self, feel: &Feel) {
+        // A click on the picture made with the trackpad shows by itself.
+        if self.touching > 0 {
+            return;
+        }
+        self.begin();
+        self.held = true;
+        // Enough to click, but not to force click by accident.
+        let to_force = feel.force.unwrap_or(feel.max) - feel.click;
+        self.target = feel.click + (to_force * 0.4).min(feel.click * 0.8 + feel.max * 0.02);
+        self.trace.push((self.time, 0.));
+    }
+
+    pub fn release(&mut self) {
+        if !self.held {
+            return;
+        }
+        self.held = false;
+        // A quick tap with the mouse means a click, so it gets that far.
+        self.tapped = self.target > self.peak && !self.level.click;
+    }
+
+    pub fn replaying(&self) -> bool {
+        self.replay.is_some()
+    }
+
+    /// Shows the example press for these settings, unless the user made one.
+    pub fn show_example(&mut self, feel: &Feel) {
+        if self.mine || self.held || self.touching > 0 || self.replay.is_some() {
+            return;
+        }
+        self.trace = example(feel);
+        self.time = self.trace.last().map_or(0., |s| s.0);
+        self.peak = self.trace.iter().fold(0., |m, s| m.max(s.1));
+        self.idle = TAIL_MS;
+    }
+
+    pub fn forget(&mut self, feel: &Feel) {
+        *self = Press::default();
+        self.show_example(feel);
+    }
+
+    pub fn play(&mut self) {
+        let source = match self.replay.take() {
+            Some((source, _)) => source,
+            None => {
+                let pressed = |s: &&Sample| s.1 > 0.;
+                let start = self.trace.iter().find(pressed).map_or(0., |s| s.0) - 120.;
+                let end = self.trace.iter().rfind(pressed).map_or(0., |s| s.0) + 620.;
+                let part = self.trace.iter().filter(|s| (start..=end).contains(&s.0));
+                part.map(|s| (s.0 - start, s.1)).collect()
+            }
+        };
+        self.replay = Some((source, 0.));
+        self.trace.clear();
+        self.time = 0.;
+        self.pressure = 0.;
+        self.peak = 0.;
+        self.level = Level::default();
+    }
+
+    /// Advances by `dt` ms. None when nothing moves.
+    pub fn advance(&mut self, dt: f64, feel: &Feel) -> Option<Vec<(Event, Option<Buzz>)>> {
+        if let Some((source, at)) = &mut self.replay {
+            *at += dt;
+            match source.iter().find(|s| s.0 >= *at) {
+                Some(sample) => self.pressure = sample.1,
+                None => {
+                    self.replay = None;
+                    self.pressure = 0.;
+                    self.idle = TAIL_MS;
+                }
+            }
+        } else if self.touching > 0 {
+            self.pressure = self.target;
+        } else if self.held || self.tapped {
+            self.pressure += (self.target - self.pressure) * (1. - (-dt / 95.).exp());
+        } else if self.pressure > 0. {
+            self.pressure *= (-dt / 45.).exp();
+            if self.pressure < feel.max * 0.002 {
+                self.pressure = 0.;
+            }
+        } else if self.idle < TAIL_MS && self.mine {
+            self.idle += dt;
+        } else {
+            return None;
+        }
+        self.time += dt;
+        self.trace.push((self.time, self.pressure));
+        let start = self.time - WINDOW_MS - 300.;
+        self.trace.retain(|s| s.0 >= start);
+        self.peak = self.peak.max(self.pressure);
+        let events = self.level.step((self.time, self.pressure), feel);
+        self.tapped &= !self.level.click && self.target >= feel.click;
+        Some(events)
+    }
+}
+
+/// A press that rests, clicks, force clicks if it can, and lets go.
+fn example(feel: &Feel) -> Vec<Sample> {
+    let rest = feel.release * 0.3;
+    let (click, deep) = match feel.force {
+        Some(f) => (
+            feel.click + (f - feel.click) * 0.38,
+            f + (feel.max - f) * 0.2,
+        ),
+        None => {
+            let p = (feel.click * 1.7 + feel.max * 0.02).min(feel.max);
+            (p, p)
+        }
+    };
+    let points = [
+        (0., 0.),
+        (150., rest),
+        (560., rest),
+        (720., click),
+        (1050., click),
+        (1230., deep),
+        (1680., deep),
+        (1860., 0.),
+        (2760., 0.),
+    ];
+    let mut out = vec![];
+    for pair in points.windows(2) {
+        let ((t0, a), (t1, b)) = (pair[0], pair[1]);
+        let mut t = t0;
+        while t < t1 {
+            let f = (t - t0) / (t1 - t0);
+            out.push((t, a + (b - a) * f * f * (3. - 2. * f)));
+            t += 10.;
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo;
+    use crate::settings::Scope;
+
+    /// What happens and whether it buzzes, with 149 ms between the pressures.
+    fn events(feel: &Feel, path: &[f64]) -> Vec<(Event, bool)> {
+        let mut level = Level::default();
+        path.iter()
+            .enumerate()
+            .flat_map(|(i, p)| level.step((i as f64 * 149., *p), feel))
+            .map(|(e, b)| (e, b.is_some()))
+            .collect()
+    }
+
+    #[test]
+    fn magic_press_goes_through_every_level() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!((feel.click, feel.force), (30., Some(160.)));
+        let path = [10., 40., 200., 40., 0.];
+        use Event::*;
+        assert_eq!(
+            events(&feel, &path),
+            [(Click, true), (Force, true), (Ease, true), (Release, false)]
+        );
+        // Straight up is one release, a pause on the way makes it two.
+        assert_eq!(
+            events(&feel, &[200., 0.])[2..],
+            [(Ease, true), (Release, false)]
+        );
+        let pause = [200., 40., 40., 0.];
+        assert_eq!(events(&feel, &pause)[2..], [(Ease, true), (Release, true)]);
+        // The example lets go in one go, so the setting shows in the picture.
+        let last = |feel: &Feel| {
+            let mut level = Level::default();
+            let steps = example(feel).into_iter();
+            steps.flat_map(|at| level.step(at, feel)).last()
+        };
+        assert_eq!(last(&feel), Some((Release, None)));
+        let twice = [("haptics.single_release_haptic", Value::Bool(false))];
+        s.set(&pads[0], Scope::All, &twice).unwrap();
+        let both = [(Ease, true), (Release, true)];
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &path)[2..], both);
+        assert_eq!(last(&feel), Some((Release, feel.click_buzz)));
+    }
+
+    #[test]
+    fn a_force_click_ends_where_the_driver_ends_it() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        use Event::*;
+        // At the limit, not only below it.
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &[200., 156.]).len(), 2);
+        assert_eq!(events(&feel, &[200., 155.])[2].0, Ease);
+        // Not in the moment it starts.
+        s.set(&pads[0], Scope::All, &[("click.margin", Value::Int(0))])
+            .unwrap();
+        assert_eq!(events(&Feel::of(&pads[0], &s), &[160.]).len(), 2);
+        assert_eq!(events(&Feel::of(&pads[0], &s), &[30.]), [(Click, true)]);
+        s.undo();
+        // Never as low as where the click ends. Without a force buzz, the
+        // click's one plays.
+        let near = [
+            ("force.force_offset", Value::Int(1)),
+            ("haptics.force_haptic", Value::Int(0)),
+        ];
+        s.set(&pads[0], Scope::All, &near).unwrap();
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &[31., 27.]).len(), 2);
+        let all = [
+            (Click, true),
+            (Force, false),
+            (Ease, false),
+            (Release, true),
+        ];
+        assert_eq!(events(&feel, &[31., 26., 0.]), all);
+    }
+
+    #[test]
+    fn a_force_level_out_of_reach_is_off() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let deep = [("click.sensitivity", Value::Int(200))];
+        s.set(&pads[0], Scope::All, &deep).unwrap();
+        assert_eq!(Feel::of(&pads[0], &s).force, None);
+    }
+
+    #[test]
+    fn other_pads_use_their_own_units() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let by_id = |id| pads.iter().find(|p| p.id == id).unwrap();
+        assert!(Feel::of(by_id("laptop"), &s).switch);
+        assert!(Feel::of(by_id("laptop-pressure"), &s).switch);
+        let haptic = Feel::of(by_id("laptop-haptic"), &s);
+        assert_eq!((haptic.click, haptic.release), (130., 105.));
+        assert!(haptic.click_buzz.is_some() && !haptic.switch);
+    }
+
+    #[test]
+    fn a_quick_tap_still_clicks() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        press.hold(&feel);
+        press.advance(10., &feel);
+        press.release();
+        let steps = (0..200).filter_map(|_| press.advance(10., &feel));
+        let events: Vec<_> = steps.flatten().map(|e| e.0).collect();
+        assert_eq!(events, [Event::Click, Event::Release]);
+    }
+
+    #[test]
+    fn a_held_press_clicks_without_forcing_and_can_be_replayed() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        for pad in &pads {
+            let feel = Feel::of(pad, &s);
+            let mut press = Press::default();
+            let run = |press: &mut Press, ms: usize| -> Vec<Event> {
+                let steps = (0..ms / 10).filter_map(|_| press.advance(10., &feel));
+                steps.flatten().map(|e| e.0).collect()
+            };
+            press.hold(&feel);
+            assert_eq!(run(&mut press, 1000), [Event::Click], "{}", pad.id);
+            press.release();
+            assert_eq!(run(&mut press, 2000), [Event::Release]);
+            press.play();
+            assert_eq!(run(&mut press, 3000), [Event::Click, Event::Release]);
+            assert!(press.advance(10., &feel).is_none());
+        }
+    }
+
+    #[test]
+    fn tells_which_number_of_fingers_the_user_tries() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        let mut touch = |fingers, pressed| press.touch(fingers, Some(10.), pressed, &feel);
+        // Pointing, clicking, scrolling and swiping.
+        assert_eq!(touch(1, None), None);
+        assert_eq!(touch(1, Some("click")), None);
+        assert_eq!(touch(2, None), None);
+        assert_eq!(touch(4, None), None);
+        assert_eq!(touch(3, Some("slide")), None);
+        // Once for each press, however the fingers lift.
+        assert_eq!(touch(3, Some("click")), Some(3));
+        assert_eq!(touch(3, Some("force")), None);
+        assert_eq!(touch(2, Some("click")), None);
+        assert_eq!(touch(2, None), None);
+        assert_eq!(touch(2, Some("click")), Some(2));
+    }
+
+    #[test]
+    fn follows_the_trackpad_and_what_the_driver_saw() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        press.show_example(&feel);
+        let mut step = |fingers, pressure, pressed| -> Vec<Event> {
+            press.touch(fingers, pressure, pressed, &feel);
+            // The mouse button this makes must not start another press.
+            press.hold(&feel);
+            press.release();
+            let events = press.advance(16., &feel).unwrap();
+            events.into_iter().map(|e| e.0).collect()
+        };
+        assert_eq!(step(1, Some(12.), None), []);
+        assert_eq!(step(1, Some(28.), Some("click")), [Event::Click]);
+        assert_eq!(step(1, Some(27.), Some("click")), []);
+        assert_eq!(step(1, Some(150.), Some("force")), [Event::Force]);
+        assert_eq!(step(1, Some(9.), None), [Event::Ease, Event::Release]);
+        step(0, None, None);
+        assert_eq!(press.touching, 0);
+        while press.advance(16., &feel).is_some() {}
+        assert_eq!(press.pressure, 0.);
+
+        let feel = Feel::of(&pads[2], &s);
+        let mut press = Press::default();
+        press.touch(1, None, Some("click"), &feel);
+        press.advance(16., &feel);
+        assert!(press.level.click);
+    }
+}

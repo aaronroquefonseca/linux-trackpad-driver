@@ -474,6 +474,21 @@ mod tests {
         format!("schema_version = 1\n{key} = {value}")
     }
 
+    /// The settings app shows its example trackpads with this copy.
+    #[test]
+    fn the_app_has_a_current_copy() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/app/src/schema.json");
+        if std::env::var_os("LTD_UPDATE_SCHEMA").is_some() {
+            std::fs::write(path, format!("{:#}\n", to_json())).unwrap();
+        }
+        let copy: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(
+            &copy == to_json(),
+            "run: LTD_UPDATE_SCHEMA=1 cargo test the_app_has_a_current_copy"
+        );
+    }
+
     #[test]
     fn describes_exactly_the_settings_there_are() {
         let shipped: Table = toml::from_str(include_str!("../config/default.toml")).unwrap();
