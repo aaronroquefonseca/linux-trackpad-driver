@@ -2,7 +2,7 @@
 
 Owner-run hardware checklist for the Apple Magic Trackpad 2
 (Lightning `05ac:0265` / `004c:0265`, USB-C `05ac:0324` / `004c:0324`).
-Docs-only; behavior reference is [`README.md`](README.md),
+Docs-only; behavior reference is [`docs/CONFIG.md`](docs/CONFIG.md),
 install reference is [`INSTALL.md`](INSTALL.md),
 defaults live in [`config/default.toml`](config/default.toml).
 
@@ -269,7 +269,7 @@ report warns and still reaches Ready).
       node — each physical motion produces exactly one event stream.
       Duplicated streams = finding (paste `evtest` excerpt + `dmesg` tail).
 - [ ] With `enhanced_clicks=true`: the proxy attaches per device `Ready`
-      (see README Troubleshooting + `docs/CONFIG.md` gate semantics).
+      (see `docs/TROUBLESHOOTING.md` + `docs/CONFIG.md` gate semantics).
       Check for `proxy: grabbed` after source/virtual pointer setup. The
       physical evdev node and hidraw node must remain present: suppression
       uses a reversible evdev grab, never a driver unbind.
@@ -298,7 +298,7 @@ restarted. The log shows `proxy: grabbed /dev/hidrawN` for each, and neither
 
 Gate on, applied live. Proxy attaches per `Ready`; failed attachment
 leaves native input available on USB and BT. Neither init nor the one-shot
-helpers unbind the Bluetooth driver (see README Troubleshooting).
+helpers unbind the Bluetooth driver (see `docs/TROUBLESHOOTING.md`).
 
 ```sh
 sudo sed -i 's/^enhanced_clicks *=.*/enhanced_clicks = true/' /etc/linux-trackpad-driver/config.toml
