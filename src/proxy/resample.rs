@@ -226,31 +226,28 @@ fn interpolate(
     let previous = previous.filter(|sample| {
         span >= MIN_CADENCE_INTERVAL && start.at - sample.at >= MIN_CADENCE_INTERVAL
     });
-    let axis = |from: i32, to: i32, earlier: Option<i32>| {
-        let delta = f64::from(to - from);
-        let linear = f64::from(from) + delta * fraction;
-        let Some((previous, earlier)) = previous.zip(earlier) else {
-            return linear.round() as i32;
-        };
-        let prior_delta = f64::from(from - earlier);
-        let time_ratio = span.as_secs_f64() / (start.at - previous.at).as_secs_f64();
-        // Integral of constant acceleration, with a correction of zero at
-        // both endpoints. Fall back to linear if a tangent would reverse.
-        let correction = (delta - prior_delta * time_ratio) * time_ratio / (1.0 + time_ratio);
-        let position = if prior_delta * delta > 0.0 && correction.abs() <= delta.abs() {
-            linear + correction * fraction * (fraction - 1.0)
-        } else {
-            linear
-        };
-        position.round() as i32
-    };
+    let point = |(x, y): Position| (f64::from(x), f64::from(y));
     std::array::from_fn(|slot| {
-        let (from, to) = (start.positions[slot], end.positions[slot]);
-        let earlier = previous.map(|sample| sample.positions[slot]);
-        (
-            axis(from.0, to.0, earlier.map(|p| p.0)),
-            axis(from.1, to.1, earlier.map(|p| p.1)),
-        )
+        let (from, to) = (point(start.positions[slot]), point(end.positions[slot]));
+        let delta = (to.0 - from.0, to.1 - from.1);
+        let bend = previous.map(|sample| {
+            let earlier = point(sample.positions[slot]);
+            let ratio = span.as_secs_f64() / (start.at - sample.at).as_secs_f64();
+            let prior = ((from.0 - earlier.0) * ratio, (from.1 - earlier.1) * ratio);
+            // Integral of constant acceleration, with a correction of zero at
+            // both endpoints.
+            let part = ratio / (1.0 + ratio);
+            let bend = ((delta.0 - prior.0) * part, (delta.1 - prior.1) * part);
+            // Linear on a reversal or a sudden stop. Judged for both axes
+            // together: in a circle, one of them often turns around.
+            let goes_on = prior.0 * delta.0 + prior.1 * delta.1 > 0.0;
+            (goes_on && bend.0.hypot(bend.1) <= delta.0.hypot(delta.1)).then_some(bend)
+        });
+        let bend = bend.flatten().unwrap_or_default();
+        let at = |from: f64, delta: f64, bend: f64| {
+            (from + delta * fraction + bend * fraction * (fraction - 1.0)).round() as i32
+        };
+        (at(from.0, delta.0, bend.0), at(from.1, delta.1, bend.1))
     })
 }
 
@@ -300,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn curve_matches_endpoints_and_reversals_interpolate_linearly() {
+    fn curve_matches_endpoints_and_only_reversals_are_linear() {
         let at = Instant::now();
         let sample = |ms, x, y| Sample {
             at: at + Duration::from_millis(ms),
@@ -313,9 +310,43 @@ mod tests {
         assert_eq!(interpolate(previous, &start, &end, start.at), slot0(4, 10));
         assert_eq!(
             interpolate(previous, &start, &end, sample(15, 0, 0).at),
-            slot0(11, 5)
+            slot0(12, 5),
+            "more than a right angle"
         );
         assert_eq!(interpolate(previous, &start, &end, end.at), slot0(20, 0));
+        // One axis turns around, the finger does not: up a little more first.
+        let end = sample(20, 20, 8);
+        assert_eq!(
+            interpolate(previous, &start, &end, sample(15, 0, 0).at),
+            slot0(11, 11)
+        );
+        assert_eq!(interpolate(previous, &start, &end, end.at), slot0(20, 8));
+    }
+
+    #[test]
+    fn a_circle_stays_round_at_a_low_report_rate() {
+        // 40 reports per second, two turns per second.
+        let radius = 2000.0;
+        let start = Instant::now();
+        let on_circle = |report: u64| {
+            let angle = report as f64 / 20.0 * std::f64::consts::TAU;
+            slot0(
+                (radius * angle.cos()).round() as i32,
+                (radius * angle.sin()).round() as i32,
+            )
+        };
+        let mut motion = MotionResampler::new(0, 120, start, on_circle(0), false);
+        for report in 1..=60 {
+            let at = start + Duration::from_millis(report * 25);
+            while let Some(due) = motion.deadline().filter(|&due| due < at) {
+                for (_, (x, y)) in motion.advance(due) {
+                    let off = (f64::from(x).hypot(f64::from(y)) - radius).abs();
+                    // The first piece has no earlier direction to follow.
+                    assert!(report < 4 || off < 4.0, "{off} at {x}, {y}");
+                }
+            }
+            assert!(motion.observe(at, on_circle(report)));
+        }
     }
 
     #[test]

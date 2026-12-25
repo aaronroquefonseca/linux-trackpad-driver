@@ -278,8 +278,8 @@ between those positions. The delay is the longest of the last eight usable
 host-arrival intervals, so the proxy can interpolate between known samples. It
 shrinks gradually after a late report. It skips missed ticks and stops
 scheduling once the last motion has been emitted. The curve reaches every
-measured segment endpoint and uses linear interpolation on starts, stops, or
-reversals along an axis. A sample gap over 75 ms starts a fresh trajectory.
+measured segment endpoint and uses linear interpolation on starts, sudden stops,
+and turns of more than a right angle. A sample gap over 75 ms starts a fresh trajectory.
 Bluetooth reports arriving in a burst can have closer host timestamps than
 their hardware sample times.
 
