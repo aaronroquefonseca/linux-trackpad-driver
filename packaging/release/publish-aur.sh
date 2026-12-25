@@ -4,9 +4,9 @@
 # Usage: publish-aur.sh --pkg PKG --dir RENDERED_DIR --message MSG
 #          [--expect-pkgver X.Y.Z] [--remote URL]
 #
-# RENDERED_DIR holds PKGBUILD + .SRCINFO + ltd.install (render-aur.sh output
-# for stable/bin, PKGBUILD-git copy for -git). Only those three managed files
-# are ever added; unrelated remote files are preserved. Never force-pushes.
+# RENDERED_DIR holds PKGBUILD + .SRCINFO, and ltd.install for the driver
+# packages (render-aur.sh output for stable/bin/app, PKGBUILD-git copy for
+# -git). Only those managed files are ever added; unrelated remote files are preserved. Never force-pushes.
 #
 # Guards: --expect-pkgver (stable) refuses to push when the remote pkgver is
 # newer (stale release event) and reports a noop when rendered output matches
@@ -39,7 +39,12 @@ if [ -n "$EXPECT" ]; then
   [[ "$EXPECT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || { echo "publish-aur: bad --expect-pkgver '$EXPECT'" >&2; exit 1; }
 fi
-for managed in PKGBUILD .SRCINFO ltd.install; do
+MANAGED=(PKGBUILD .SRCINFO)
+# Only a package that names an install script has one.
+if [ -f "$DIR/ltd.install" ] || grep -qs '^install=' "$DIR/PKGBUILD"; then
+  MANAGED+=(ltd.install)
+fi
+for managed in "${MANAGED[@]}"; do
   [ -f "$DIR/$managed" ] || { echo "publish-aur: missing $DIR/$managed" >&2; exit 1; }
 done
 # Resolve before any cd: callers may pass a relative dir and every copy
@@ -105,8 +110,8 @@ if [ -n "$EXPECT" ] && git rev-parse -q --verify HEAD >/dev/null; then
   fi
 fi
 
-cp -- "$DIR/PKGBUILD" "$DIR/.SRCINFO" "$DIR/ltd.install" ./
-git add -- PKGBUILD .SRCINFO ltd.install
+cp -- "${MANAGED[@]/#/$DIR/}" ./
+git add -- "${MANAGED[@]}"
 if [ -z "$(git status --porcelain)" ]; then
   echo "publish-aur: $PKG already up to date (noop)"
   exit 0

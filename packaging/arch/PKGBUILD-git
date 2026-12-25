@@ -16,8 +16,9 @@ url="https://github.com/aaronroquefonseca/linux-trackpad-driver"
 license=('MIT' 'Apache-2.0')
 depends=('gcc-libs' 'glibc' 'systemd')
 makedepends=('cargo' 'git')
-optdepends=('libinput: pointer/palm processing for passthrough events and hwdb quirks (see INSTALL.md "hwdb note")')
-provides=('linux-trackpad-driver')
+optdepends=('libinput: pointer/palm processing for passthrough events and hwdb quirks (see INSTALL.md "hwdb note")'
+            'linux-trackpad-driver-app: Trackpad Studio, a settings app')
+provides=("linux-trackpad-driver=$pkgver")
 conflicts=('linux-trackpad-driver' 'linux-trackpad-driver-bin')
 backup=('etc/linux-trackpad-driver/config.toml')
 install=ltd.install

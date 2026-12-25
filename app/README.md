@@ -5,7 +5,12 @@ A desktop app (GTK 4, libadwaita) for the driver's settings.
 It shows your real trackpads, follows your finger's pressure while you try a
 setting, and saves to your own config file.
 
-## Run it
+## Install it
+
+On Arch Linux, from version 0.1.7: `yay -S linux-trackpad-driver-app`. On other systems, build it
+as below. The driver works without the app.
+
+## Run it from source
 
 Needs GTK 4.14, libadwaita 1.5 and Rust 1.92 or newer.
 
@@ -79,10 +84,9 @@ After changing the driver's settings, update the copy from the repository root:
 
 ## Still open
 
-- Packages. Until then there is no menu entry.
+- Packages for Debian, Ubuntu and Fedora. Without a package there is no menu entry.
 - One trackpad used by USB and by Bluetooth can show up as two, each with its
   own settings.
-- Color: trackpads do not report theirs in any way we found, so you pick it.
 - Two built-in touchpads share one pressure setting although their units differ.
   The driver uses only one built-in touchpad at a time.
 - Translations.

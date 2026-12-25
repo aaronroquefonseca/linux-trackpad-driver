@@ -1,7 +1,8 @@
-name: AUR stable (source + bin)
+name: AUR stable (source + bin + app)
 
-# Publishes ONLY linux-trackpad-driver (source build) and
-# linux-trackpad-driver-bin (prebuilt) from a PUBLIC, final GitHub release.
+# Publishes ONLY linux-trackpad-driver (source build),
+# linux-trackpad-driver-bin (prebuilt) and linux-trackpad-driver-app (Trackpad
+# Studio, source build) from a PUBLIC, final GitHub release.
 # Drafts never trigger this: GITHUB_TOKEN-created drafts do not emit release
 # events, so the intended chain is
 #   release-tag.yml builds + opens a draft ->
@@ -14,7 +15,7 @@ name: AUR stable (source + bin)
 # AUR_SSH_PRIVATE_KEY (SSH key registered with the AUR account). Without both,
 # runs stop after verify/render (workflow artifacts only).
 # The first authenticated push creates the AUR package — no manual repo
-# bootstrap needed. Both packages share the same AUR account/key.
+# bootstrap needed. All packages share the same AUR account/key.
 #
 # Safety: no force-push (ever), no silent downgrades (a stale release event
 # older than the AUR master fails closed), idempotent noops, partial-success
@@ -228,7 +229,7 @@ jobs:
           pacman -Syu --noconfirm --needed git openssh
           command -v git
           command -v ssh
-      - name: push source + bin repos (master, append-only)
+      - name: push source + bin + app repos (master, append-only)
         env:
           # Secret scoped to this gated step only: nothing earlier in this
           # job (checkout, download, setup) sees publication credentials.
@@ -245,4 +246,8 @@ jobs:
             --expect-pkgver "$VERSION"
           ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-bin \
             --dir aur-rendered/linux-trackpad-driver-bin --message "$msg" \
+            --expect-pkgver "$VERSION"
+          # Last: it needs a driver package of the same release.
+          ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-app \
+            --dir aur-rendered/linux-trackpad-driver-app --message "$msg" \
             --expect-pkgver "$VERSION"

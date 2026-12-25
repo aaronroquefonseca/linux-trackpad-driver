@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# check-version-sync.sh — fail unless Cargo.toml, Cargo.lock and
-# debian/changelog agree on the release VERSION (X.Y.Z).
+# check-version-sync.sh — fail unless Cargo.toml, Cargo.lock, the app's
+# versions of both and debian/changelog agree on the release VERSION (X.Y.Z).
 #
 # Usage: check-version-sync.sh X.Y.Z [REPO_ROOT]
 # REPO_ROOT defaults to the checkout containing this script. Reads only the
@@ -26,8 +26,16 @@ lock_ver="$(grep -A1 '^name = "linux-trackpad-driver"$' "$ROOT/Cargo.lock" \
 [ "$lock_ver" = "$VERSION" ] \
   || fail "Cargo.lock version $lock_ver != tag version $VERSION (run cargo build, commit Cargo.lock)"
 
+app_ver="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ROOT/app/Cargo.toml" | head -n 1)"
+[ "$app_ver" = "$VERSION" ] \
+  || fail "app/Cargo.toml version $app_ver != tag version $VERSION (bump before tagging)"
+app_lock_ver="$(grep -A1 '^name = "ltd-app"$' "$ROOT/app/Cargo.lock" \
+  | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)"
+[ "$app_lock_ver" = "$VERSION" ] \
+  || fail "app/Cargo.lock version $app_lock_ver != tag version $VERSION (run cargo build in app, commit app/Cargo.lock)"
+
 changelog_head="$(head -n 1 "$ROOT/debian/changelog")"
 [[ "$changelog_head" =~ ^linux-trackpad-driver\ \("$VERSION"(-[0-9]+)?\) ]] \
   || fail "debian/changelog head '$changelog_head' does not match $VERSION (dch -v $VERSION-1)"
 
-echo "check-version-sync: Cargo.toml=$cargo_ver Cargo.lock=$lock_ver changelog ok ($VERSION)"
+echo "check-version-sync: Cargo.toml=$cargo_ver Cargo.lock=$lock_ver app=$app_ver changelog ok ($VERSION)"

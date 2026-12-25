@@ -39,11 +39,18 @@ expect_fail() { # description, command...
 }
 
 # 1. version sync -----------------------------------------------------------
-FIX="$TMP_BASE/sync"; mkdir -p "$FIX/debian"
+FIX="$TMP_BASE/sync"; mkdir -p "$FIX/debian" "$FIX/app"
 printf '[package]\nname = "linux-trackpad-driver"\nversion = "9.9.9"\n' > "$FIX/Cargo.toml"
 printf '[[package]]\nname = "linux-trackpad-driver"\nversion = "9.9.9"\n' > "$FIX/Cargo.lock"
+printf '[package]\nname = "ltd-app"\nversion = "9.9.9"\n' > "$FIX/app/Cargo.toml"
+printf '[[package]]\nname = "ltd-app"\nversion = "9.9.9"\n' > "$FIX/app/Cargo.lock"
 printf 'linux-trackpad-driver (9.9.9-1) unstable; urgency=medium\n' > "$FIX/debian/changelog"
 must "version sync accepts matching tree" "$REL/check-version-sync.sh" 9.9.9 "$FIX"
+for file in Cargo.toml Cargo.lock; do
+  sed -i 's/9\.9\.9/9.9.8/' "$FIX/app/$file"
+  expect_fail "version sync rejects app/$file drift" "$REL/check-version-sync.sh" 9.9.9 "$FIX"
+  sed -i 's/9\.9\.8/9.9.9/' "$FIX/app/$file"
+done
 printf '[package]\nname = "linux-trackpad-driver"\nversion = "9.9.8"\n' > "$FIX/Cargo.toml"
 expect_fail "version sync rejects Cargo.toml drift" "$REL/check-version-sync.sh" 9.9.9 "$FIX"
 
@@ -114,6 +121,16 @@ mk_rendered() { # dir pkgver
   printf 'pkgbase = %s\n\tpkgver = %s\n' "$2" "$3" > "$1/.SRCINFO"
   printf '# install stub\n' > "$1/ltd.install"
 }
+mk_rendered "$TMP_BASE/no-script" linux-trackpad-driver-app 9.9.9
+rm "$TMP_BASE/no-script/ltd.install"
+git init -q --bare "$TMP_BASE/aur-app.git"
+must "package without an install script pushes" "$REL/publish-aur.sh" \
+  --pkg linux-trackpad-driver-app --dir "$TMP_BASE/no-script" \
+  --message "test 9.9.9" --expect-pkgver 9.9.9 --remote "$TMP_BASE/aur-app.git"
+echo 'install=ltd.install' >> "$TMP_BASE/no-script/PKGBUILD"
+expect_fail "missing install script refused" "$REL/publish-aur.sh" \
+  --pkg linux-trackpad-driver-app --dir "$TMP_BASE/no-script" \
+  --message "test 9.9.9" --expect-pkgver 9.9.9 --remote "$TMP_BASE/aur-app.git"
 REMOTE="$TMP_BASE/aur-remote.git"
 git init -q --bare "$REMOTE"
 mk_rendered "$TMP_BASE/r1" linux-trackpad-driver 9.9.9
@@ -495,6 +512,7 @@ assert_grep "$WF/aur-git.yml" 'include-hidden-files' "-git evidence keeps hidden
 assert_grep "$WF/aur-git.yml" 'packaging/release/publish-aur.sh' "-git watches its shared publisher"
 assert_grep "$WF/aur-git.yml" 'openssh' "-git installs an ssh client"
 assert_grep "$WF/aur-stable.yml" 'openssh' "stable push installs an ssh client"
+assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app' "stable push includes the app"
 assert_grep "$REL/publish-aur.sh" 'aur\.archlinux\.org ssh-ed25519' "AUR host key pinned, no ssh-keyscan"
 
 # 10. real makepkg payload check for the prebuilt variant ------------------------
@@ -527,9 +545,9 @@ else
   SRC_TAR="$PAY/src.tar.gz"
   # Working-tree snapshot (never relies on .git: CI checkout may be a
   # .git-less archive export when git is missing at checkout time).
-  ( cd "$REPO_ROOT" && tar --mtime='@0' \
+  ( cd "$REPO_ROOT" && tar --mtime='@0' --exclude='./app/target' \
       --transform 's,^\./,linux-trackpad-driver-9.9.9/,' \
-      -czf "$SRC_TAR" ./Cargo.toml ./Cargo.lock ./src ./config ./udev \
+      -czf "$SRC_TAR" ./Cargo.toml ./Cargo.lock ./src ./app ./config ./udev \
       ./systemd ./README.md ./INSTALL.md ./LICENSE-MIT ./LICENSE-APACHE )
   SRC_SHA="$(sha256sum "$SRC_TAR" | awk '{print $1}')"
   if ! "$REPO_ROOT/packaging/arch/render-aur.sh" --version 9.9.9 \
