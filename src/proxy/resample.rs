@@ -128,8 +128,9 @@ impl MotionResampler {
             self.intervals.push_back(interval);
         }
         if self.deadline().is_none() {
-            // Nothing is moving, so an old late report's delay can go at once.
-            self.delay = Duration::ZERO;
+            // The last position has been reached. Go on from there at normal
+            // speed: after a late report, catching up at once would be a jump.
+            self.delay = interval;
         }
         if positions != last.positions {
             self.motion_until = at;
@@ -140,6 +141,20 @@ impl MotionResampler {
         let cutoff = at.checked_sub(MAX_SAMPLE_GAP).unwrap_or(self.presented);
         self.prune(self.presented.max(cutoff));
         true
+    }
+
+    /// How far behind the reports to stay, so that the next one is there in time.
+    fn usual_wait(&self) -> Duration {
+        let intervals = self.intervals.iter();
+        let wait = if self.silent_at_rest {
+            // Its reports skip measurements without movement: be ready for that.
+            intervals.max().copied()
+        } else {
+            // Even reports: one late one should not slow the next eight down.
+            let count = self.intervals.len() as u32;
+            intervals.sum::<Duration>().checked_div(count)
+        };
+        wait.unwrap_or(self.period)
     }
 
     fn usual_interval(&self) -> Option<Duration> {
@@ -162,10 +177,10 @@ impl MotionResampler {
         let tick = now - Duration::from_nanos(remainder as u64);
         self.next_tick = tick + self.period;
 
-        let longest = self.intervals.iter().copied().max().unwrap_or(self.period);
+        let usual = self.usual_wait();
         // Shrink gradually: dropping a late report's delay in one tick would
         // jump the pointer ahead, and libinput discards such jumps.
-        self.delay = longest.max(self.delay.saturating_sub(self.period / 4));
+        self.delay = usual.max(self.delay.saturating_sub(self.period / 4));
         let last = self.samples.back().expect("motion has an anchor");
         let target = tick
             .checked_sub(self.delay)
@@ -292,7 +307,7 @@ mod tests {
         assert_eq!(motion.advance(at(24)), [(0, (160, 0))]);
         motion.observe(at(38), slot0(380, 0));
         assert!(motion.advance(at(38)).is_empty());
-        assert_eq!(motion.advance(at(40)), [(0, (180, 0))]);
+        assert_eq!(motion.advance(at(40)), [(0, (200, 0))]);
         assert_eq!(motion.advance(at(60)), [(0, (380, 0))]);
     }
 
@@ -536,10 +551,10 @@ mod tests {
             (
                 "Bluetooth",
                 include_str!("tests/circles_bluetooth.txt"),
-                14.0,
-                0.9,
+                12.7,
+                0.75,
             ),
-            ("USB", include_str!("tests/circles_usb.txt"), 10.2, 0.8),
+            ("USB", include_str!("tests/circles_usb.txt"), 9.8, 0.45),
         ] {
             let (delay, uneven) = delay_of(recording);
             assert!(
