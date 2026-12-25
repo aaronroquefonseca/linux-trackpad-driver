@@ -123,14 +123,24 @@ fn render_sections(doc: &mut DocumentMut, to: &[Section], catalog: &Catalog) {
         .or_insert(Item::ArrayOfTables(Default::default()));
     let Some(all) = all.as_array_of_tables_mut() else {
         // Written in one line: only values can change.
-        let known = |s: &&mut dyn TableLike| {
+        let is_known = |s: &dyn TableLike| {
             let mut values = Layer::new();
-            collect(*s, "", catalog, &mut values);
+            collect(s, "", catalog, &mut values);
             !values.is_empty()
         };
+        let all = sections(doc);
+        // An undo brings back sections that were cleared before.
+        let mut cleared = to
+            .len()
+            .saturating_sub(all.iter().filter(|s| is_known(**s)).count());
         let mut to = to.iter().peekable();
-        for section in sections(doc).into_iter().filter(known) {
+        for section in all {
+            let known = is_known(section);
+            if !known && cleared == 0 {
+                continue;
+            }
             let next = to.next_if(|t| t.ids == ids(section));
+            cleared -= (!known && next.is_some()) as usize;
             update(section, next.map_or(&nothing, |t| &t.values));
         }
         return;
@@ -439,6 +449,11 @@ speed = 70
         let pads = demo::trackpads();
         let new = change(text, |s| s.drop_own(&pads[0], None));
         assert!(!new.contains("80") && new.contains("speed = 90"), "{new}");
+        // An undo of that.
+        let catalog = demo::catalog();
+        let was = parse(text, &catalog).unwrap();
+        let back = render(&new, &was, &catalog).unwrap();
+        assert_eq!(parse(&back, &catalog).unwrap(), was, "{back}");
     }
 
     #[test]
