@@ -274,9 +274,10 @@ gestures:
 report rate. The log shows the rate `"auto"` picks (`automatic output rate`).
 
 The proxy scales each measured position with `pointer.speed`, then interpolates
-between those positions. The delay is the longest of the last eight usable
-host-arrival intervals, so the proxy can interpolate between known samples. It
-shrinks gradually after a late report. It skips missed ticks and stops
+between those positions. The delay is the average of the last eight usable
+host-arrival intervals for Apple trackpads, and the longest for other touchpads,
+whose reports come less regularly. It shrinks gradually after a late report. The
+proxy skips missed ticks and stops
 scheduling once the last motion has been emitted. The curve reaches every
 measured segment endpoint and uses linear interpolation on starts, sudden stops,
 and turns of more than a right angle. A sample gap over 75 ms starts a fresh trajectory.
