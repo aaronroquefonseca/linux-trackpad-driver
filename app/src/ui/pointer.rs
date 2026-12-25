@@ -150,6 +150,8 @@ fn build(ctx: &Ctx) -> gtk::Widget {
             (Value::Int(0), _) => "The pointer moves only when the trackpad reports. No added delay.".to_string(),
             (Value::Int(_), _) => "Always fills in movement at this rate.".into(),
             (_, None) => "Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it.".into(),
+            // Driver 0.1.6 smooths only for a screen faster than the trackpad.
+            (_, Some(0.)) => "Off for now: this driver version smooths only when your screen is faster than the trackpad.".into(),
             (_, Some(hz)) => format!("Your trackpad reports about {reports} times a second. Fills in the movement in between, {hz} positions a second to match your screen. Adds a tiny delay."),
         });
     });

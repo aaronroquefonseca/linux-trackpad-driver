@@ -26,7 +26,7 @@ laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 - Automatic reconnection and suspend/resume handling.
 - Fully userspace: no custom kernel modules, no DKMS.
 
-A desktop app for the settings is in [`app/`](app/README.md). It has no package
+Trackpad Studio, a desktop app for the settings, is in [`app/`](app/README.md). It has no package
 yet, so you build it yourself.
 
 ## Install

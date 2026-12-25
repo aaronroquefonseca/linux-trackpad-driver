@@ -1,4 +1,4 @@
-# Trackpad settings app
+# Trackpad Studio
 
 A desktop app (GTK 4, libadwaita) for the driver's settings.
 

@@ -693,7 +693,7 @@ pub fn window(app: &adw::Application, demo: bool) {
     let toasts = adw::ToastOverlay::new();
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title(if demo { "Trackpad (Demo)" } else { "Trackpad" })
+        .title(if demo { "Trackpad Studio (Demo)" } else { "Trackpad Studio" })
         .default_width(1000)
         .default_height(900)
         .width_request(410)

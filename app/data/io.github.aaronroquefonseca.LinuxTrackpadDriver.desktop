@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Trackpad
+Name=Trackpad Studio
 GenericName=Trackpad Settings
 Comment=Set how your trackpad clicks, buzzes and moves the pointer
 Exec=ltd-app
