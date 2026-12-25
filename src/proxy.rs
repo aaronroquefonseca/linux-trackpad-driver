@@ -335,7 +335,7 @@ pub struct ClickProxy<G, U, H, S> {
     last_pos: HashMap<u8, PointerAnchor>,
     motion: Option<MotionResampler>,
     /// Measured trackpad rate and the display rate, for the automatic
-    /// output rate; `auto_rate` is the last one chosen (for logging).
+    /// output rate; `auto_rate` is the last one chosen.
     report_rate: ReportRate,
     display: std::sync::Arc<crate::display::DisplayRate>,
     /// For a settings app.
@@ -843,6 +843,7 @@ where
         self.motion = None;
         // The next connection may report at another rate.
         self.report_rate = ReportRate::default();
+        self.auto_rate = None;
         self.contact_slots.fill(None);
         self.spoof_key = None;
         self.max_slot = 0;
@@ -2166,11 +2167,11 @@ where
             if live_before == 0 && cfg.pointer.output_rate_hz.is_none() {
                 self.display.request();
             }
-            let step = self.geometry().steady_step.unsigned_abs();
+            let step = self.geometry().steady_step;
             let moved = fingers.iter().any(|f| {
                 self.last_pos.get(&f.id).is_some_and(|anchor| {
                     let (x, y) = anchor.raw;
-                    x.abs_diff(f.x).max(y.abs_diff(f.y)) >= step
+                    (x - f.x).abs() >= step.0 || (y - f.y).abs() >= step.1
                 })
             });
             self.report_rate.observe(now, moved);

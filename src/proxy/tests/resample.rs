@@ -208,5 +208,7 @@ fn automatic_rate_follows_a_display_faster_than_the_trackpad() {
             let ticks = next.as_micros() as f64 / tick as f64;
             assert!((ticks - ticks.round()).abs() < 0.01, "{ticks}");
         }
+        px.teardown_session("test");
+        assert_eq!(px.rates_hz(), (None, None));
     }
 }

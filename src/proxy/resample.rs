@@ -50,13 +50,13 @@ impl ReportRate {
 
 /// `"auto"`: twice the display rate when the display outpaces the trackpad,
 /// since output cannot be locked to the display's frames. Otherwise off.
-/// `current` stays unless the rates clearly say otherwise: the measured one
-/// varies a little, and may be about the same as the display's.
+/// Turning on takes a clearly faster display: the measured rate varies a
+/// little, and may be about the same as the display's.
 pub(super) fn auto_rate_hz(display_hz: u32, report_hz: f64, current: Option<u32>) -> u32 {
-    let doubled = (display_hz * 2).min(crate::config::MAX_OUTPUT_RATE_HZ);
-    let margin = if current == Some(doubled) { 1.0 } else { 1.05 };
+    let is_on = current.is_some_and(|hz| hz != 0);
+    let margin = if is_on { 1.0 } else { 1.05 };
     if f64::from(display_hz) > report_hz * margin {
-        doubled
+        (display_hz * 2).min(crate::config::MAX_OUTPUT_RATE_HZ)
     } else {
         0
     }
@@ -369,7 +369,7 @@ mod tests {
             now = Some(auto_rate_hz(100, report, now));
             assert_eq!(now, Some(200), "{report}");
         }
-        assert_eq!(auto_rate_hz(90, 88.0, now), 0, "for another display");
+        assert_eq!(auto_rate_hz(100, 100.0, now), 0, "no longer faster");
     }
 
     #[test]
