@@ -111,6 +111,7 @@ trackpad when `status` is `applied` and that trackpad's `waiting` is `false`.
 | `ids` | What `id` in a `[[trackpad]]` section can be, best first. |
 | `connection` | `usb`, `bluetooth` or `built_in`: the bus, so a built-in touchpad on USB is `usb`, except in a MacBook. |
 | `model` | `magic_trackpad_usb_c`, `magic_trackpad_lightning`, `macbook` or `other`. |
+| `color` | The number an Apple trackpad has for its color, or `null` when it is not known. `34` is black; no other number has been confirmed. |
 | `native` | `null` when this driver serves it. Otherwise why the desktop uses it directly, as `reason` and perhaps `detail`: `off` (`enhanced_clicks`), `starting` (not taken over yet; `detail` says what is in the way, if known), `not_selected` (`[touchpad] device`) or `unsupported`. |
 | `waiting` | The saved settings are not in use yet, because it is being touched. |
 | `size_mm` | Width and height, or `null` for a touchpad that is not served. |

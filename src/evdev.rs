@@ -242,30 +242,7 @@ fn resolve_haptic_node_inner(
         }
         return (own, None);
     };
-    let entries = match std::fs::read_dir(hidraw_root) {
-        Ok(e) => e,
-        Err(_) => return (own, None),
-    };
-    let mut if2: Vec<String> = Vec::new();
-    for entry in entries.flatten() {
-        let base = entry.file_name().to_string_lossy().into_owned();
-        if !base.starts_with("hidraw") {
-            continue;
-        }
-        let link = PathBuf::from(format!("{hidraw_root}/{base}/device"));
-        let Ok(canon) = std::fs::canonicalize(&link) else {
-            continue;
-        };
-        if !canon.starts_with(&usb_dev) {
-            continue;
-        }
-        if iface_number_from_tree(canon) == Some(2) {
-            if2.push(base);
-        }
-    }
-    // Numeric (hidraw2 < hidraw10); lexicographic would invert them.
-    crate::discovery::sort_numerically(&mut if2);
-    match if2.into_iter().next() {
+    match interface_of(&usb_dev, 2, hidraw_root) {
         Some(base) => {
             let node = format!("{dev_prefix}/{base}");
             if diagnose {
@@ -283,6 +260,35 @@ fn resolve_haptic_node_inner(
             (own, own_iface)
         }
     }
+}
+
+/// The hidraw name of one interface of a USB device.
+fn interface_of(usb_dev: &std::path::Path, number: u8, hidraw_root: &str) -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(hidraw_root).ok()?.flatten() {
+        let base = entry.file_name().to_string_lossy().into_owned();
+        if !base.starts_with("hidraw") {
+            continue;
+        }
+        let link = PathBuf::from(format!("{hidraw_root}/{base}/device"));
+        let Ok(canon) = std::fs::canonicalize(&link) else {
+            continue;
+        };
+        if canon.starts_with(usb_dev) && iface_number_from_tree(canon) == Some(number) {
+            found.push(base);
+        }
+    }
+    // Numeric (hidraw2 < hidraw10); lexicographic would invert them.
+    crate::discovery::sort_numerically(&mut found);
+    found.into_iter().next()
+}
+
+/// Interface 0 of the USB trackpad that `hidraw` belongs to. It answers
+/// questions about the device itself.
+pub fn management_node(hidraw: &str, hidraw_root: &str, dev_prefix: &str) -> Option<String> {
+    let usb_dev = usb_device_dir(hidraw, hidraw_root)?;
+    let base = interface_of(&usb_dev, 0, hidraw_root)?;
+    Some(format!("{dev_prefix}/{base}"))
 }
 
 /// Production haptic-node entry (`$LTD_HIDRAW_SYSFS` or `/sys/class/hidraw`, `/dev`).
@@ -713,6 +719,17 @@ mod tests {
             .unwrap();
         let hroot = dir.path().join("hidraw").to_str().unwrap().to_string();
         let dp = "/dev";
+        assert_eq!(management_node("/dev/hidraw8", &hroot, dp), None);
+        let if0 = dir.path().join("devices/usb/if0");
+        std::fs::create_dir_all(if0.join("hid1")).unwrap();
+        std::fs::write(if0.join("bInterfaceNumber"), "00\n").unwrap();
+        std::fs::create_dir_all(dir.path().join("hidraw/hidraw7")).unwrap();
+        std::os::unix::fs::symlink(if0.join("hid1"), dir.path().join("hidraw/hidraw7/device"))
+            .unwrap();
+        assert_eq!(
+            management_node("/dev/hidraw8", &hroot, dp).as_deref(),
+            Some("/dev/hidraw7")
+        );
         // From the If1 touch node → If2 sibling.
         assert_eq!(
             resolve_haptic_node("/dev/hidraw8", &hroot, dp),

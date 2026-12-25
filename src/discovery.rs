@@ -109,6 +109,18 @@ fn pad_id_with_root(devnode: &str, class_root: &str) -> PadId {
     }
 }
 
+/// The kernel's name for this connection of a trackpad, such as
+/// `0005:004C:0324.0012`. Its last number is new each time, unlike the node.
+pub fn connection_of(devnode: &str) -> Option<String> {
+    connection_with_root(devnode, &sysfs_class_dir())
+}
+
+fn connection_with_root(devnode: &str, class_root: &str) -> Option<String> {
+    let node = hidraw_name(devnode)?;
+    let device = std::fs::canonicalize(format!("{class_root}/{node}/device")).ok()?;
+    Some(device.file_name()?.to_string_lossy().into_owned())
+}
+
 /// Scan `/sys/class/hidraw` for supported trackpad nodes.
 /// Returns an empty vec (not an error) when no hardware is present.
 ///
@@ -656,6 +668,9 @@ mod tests {
             interface_number_with_root("/dev/hidraw7", root.to_str().unwrap()),
             Some(2)
         );
+        let connection = |node| connection_with_root(node, root.to_str().unwrap());
+        assert_eq!(connection("/dev/hidraw7").as_deref(), Some("hiddev0"));
+        assert_eq!(connection("/dev/hidraw9"), None);
         assert!(!driver_bound_with_root(
             "/dev/hidraw7",
             root.to_str().unwrap()
