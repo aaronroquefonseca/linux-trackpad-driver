@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.aaronroquefonseca.LinuxTrackpadDriver</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Trackpad Studio</name>
+  <summary>Set how your trackpad clicks and feels</summary>
+  <developer id="io.github.aaronroquefonseca">
+    <name>Aarón Roque Fonseca</name>
+  </developer>
+  <description>
+    <p>Trackpad Studio changes the settings of linux-trackpad-driver, a driver for the Apple Magic Trackpad.</p>
+    <ul>
+      <li>Set how hard to press for a click and a force click, and how each one feels</li>
+      <li>Choose what one to five fingers do</li>
+      <li>Change pointer speed and smoothing</li>
+      <li>Share settings between trackpads, or give one its own</li>
+    </ul>
+    <p>It needs the driver to be installed and running. The driver works without this app.</p>
+  </description>
+  <launchable type="desktop-id">io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop</launchable>
+  <provides>
+    <binary>ltd-app</binary>
+  </provides>
+  <url type="homepage">https://github.com/aaronroquefonseca/linux-trackpad-driver</url>
+  <url type="bugtracker">https://github.com/aaronroquefonseca/linux-trackpad-driver/issues</url>
+  <url type="vcs-browser">https://github.com/aaronroquefonseca/linux-trackpad-driver/tree/main/app</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 for f in packaging/arch/PKGBUILD-git packaging/arch/PKGBUILD-stable.in \
-         packaging/arch/PKGBUILD-bin.in packaging/arch/render-aur.sh \
+         packaging/arch/PKGBUILD-bin.in packaging/arch/PKGBUILD-app.in \
+         packaging/arch/render-aur.sh \
          packaging/arch/ltd.install systemd/system-sleep/ltd-resume; do
   bash -n "$f"
 done
@@ -21,7 +22,7 @@ VER="$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)"/\1/')"
 # Workspace snapshot in tag-tarball layout (checkout may be a .git-less
 # archive export, so never rely on `git` here; exclude build output to keep
 # the fixture hermetic and identical locally vs CI).
-tar --mtime='@0' --exclude='./target' --exclude='./.git' \
+tar --mtime='@0' --exclude='./target' --exclude='./app/target' --exclude='./.git' \
   --transform "s,^\\./,linux-trackpad-driver-${VER}/," \
   -cf - . | gzip -n > "/tmp/aur-fixtures/source-${VER}.tar.gz"
 cargo build --locked --release
@@ -57,6 +58,10 @@ packaging/arch/render-aur.sh --version "$VER" \
   --bin-aarch64-sha256 "$A_SHA" --out /tmp/aur-out2
 diff -r /tmp/aur-out /tmp/aur-out2
 grep -q "sha256sums = $S_SHA" /tmp/aur-out/linux-trackpad-driver/.SRCINFO
+grep -q "sha256sums = $S_SHA" /tmp/aur-out/linux-trackpad-driver-app/.SRCINFO
+# The app asks for a driver version, so every driver package must state its own.
+grep -q "provides = linux-trackpad-driver=$VER" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
+grep -q 'provides = linux-trackpad-driver=' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO
 grep -q "sha256sums_x86_64 = $X_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q "sha256sums_aarch64 = $A_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q 'sha256sums = SKIP' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO

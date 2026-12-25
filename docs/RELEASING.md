@@ -12,8 +12,8 @@ never publishes: the draft stays a draft until a human clicks Publish.
 
 `aur-stable.yml` runs on the `release.published` event (and only then, or on
 an explicit manual retry that re-verifies the release is already public). It
-publishes `linux-trackpad-driver` (source) and `linux-trackpad-driver-bin`
-(prebuilt) to AUR, gated on repo variable `ENABLE_AUR_STABLE=true` plus the
+publishes `linux-trackpad-driver` (source), `linux-trackpad-driver-bin`
+(prebuilt) and `linux-trackpad-driver-app` (Trackpad Studio, source) to AUR, gated on repo variable `ENABLE_AUR_STABLE=true` plus the
 `AUR_SSH_PRIVATE_KEY` secret.
 
 `aur-git.yml` replaces the old `nightly.yml` (deleted). It pushes
@@ -30,7 +30,7 @@ git tag -s vX.Y.Z && git push origin vX.Y.Z
   -> release-tag.yml: build matrix, SHA256SUMS, git-cliff excerpt, draft
   -> maintainer reviews the draft, clicks Publish
   -> release.published -> aur-stable.yml: verify public+final,
-     download + checksum assets, render via render-aur.sh, push both AUR repos
+     download + checksum assets, render via render-aur.sh, push the three AUR repos
 ```
 
 ## Embedded build identity
@@ -93,9 +93,11 @@ included in the identity.
 
 1. Bump version:
    - `Cargo.toml` (`version = "X.Y.Z"`, keep `Cargo.lock` in sync via `cargo build`).
+   - `app/Cargo.toml` and `app/Cargo.lock` (the same version, `cargo build` in `app`).
    - `debian/changelog` (new stanza, `dch -v X.Y.Z-1`).
-   - No AUR template edits: stable/bin digests render at publish time,
-     `-git` needs no bump (`pkgver()` is dynamic).
+   - `packaging/arch/PKGBUILD-git` (`pkgver=X.Y.Z.r0`). The AUR shows it until a
+     build computes the real one, and the app asks for a minimum version.
+   - No other AUR edits: stable/bin/app digests render at publish time.
 2. Prepare only the new release section:
    ```sh
    git-cliff --unreleased --strip all | head -100
@@ -140,7 +142,7 @@ included in the identity.
    final draft refresh. The workflow only creates or refreshes drafts.
    Publishing is what arms the AUR stable leg; a published release is
    immutable to automation (reruns fail closed instead of rewriting it).
-8. Watch `aur-stable.yml` push both AUR repos (or noop-log if already
+8. Watch `aur-stable.yml` push the AUR repos (or noop-log if already
    current). A stale/older `release.published` event arriving late refuses
    to downgrade the AUR master.
 9. Announce only after the tag signature verifies on GitHub

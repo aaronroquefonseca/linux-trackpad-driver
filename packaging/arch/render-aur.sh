@@ -5,8 +5,9 @@
 # --bin-aarch64-sha256, --out DIR. Optional --*-tarball FILE verifies the
 # digest against a downloaded artifact and checks its interior layout.
 # Outputs: $OUT/{linux-trackpad-driver,linux-trackpad-driver-bin,
-# linux-trackpad-driver-git}/{PKGBUILD,.SRCINFO,ltd.install}, staged in a
-# temp dir and swapped in only after all three variants succeed.
+# linux-trackpad-driver-git}/{PKGBUILD,.SRCINFO,ltd.install} and
+# $OUT/linux-trackpad-driver-app/{PKGBUILD,.SRCINFO}, staged in a temp dir and
+# swapped in only after all four packages succeed.
 # Fails closed on bad version/digest, missing inputs, leftover placeholders,
 # or unexpected tarball contents; a failure during generation/metadata
 # leaves prior output untouched (final install I/O is not transactional).
@@ -79,7 +80,12 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
         "udev/99-linux-trackpad-driver.rules" "systemd/linux-trackpad-driver.service" \
         "systemd/linux-trackpad-driver-reconnect@.service" \
         "systemd/linux-trackpad-driver-resume.service" \
-        "systemd/system-sleep/ltd-resume" "LICENSE-MIT" "LICENSE-APACHE"; do
+        "systemd/system-sleep/ltd-resume" "LICENSE-MIT" "LICENSE-APACHE" \
+        "app/Cargo.toml" "app/Cargo.lock" "app/src/main.rs" \
+        "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop" \
+        "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.metainfo.xml" \
+        "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver.svg" \
+        "app/data/io.github.aaronroquefonseca.LinuxTrackpadDriver-symbolic.svg"; do
       grep -qxF "${prefix}${member}" "$LIST_FILE" || fail "source tarball missing ${prefix}${member}"
     done
   else
@@ -99,15 +105,17 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
 
 command -v makepkg >/dev/null 2>&1 || fail "makepkg not found"
 
-# Stage the whole tree, then swap it in only after all three variants
+# Stage the whole tree, then swap it in only after all four packages
 # render: a failure during generation/metadata leaves any prior output
 # untouched. Once generation succeeds the staged tree replaces the output;
 # final install I/O errors (rm/mv) are not transactional.
 STAGE="$WORK_DIR/out"
-mkdir -p -- "$STAGE/linux-trackpad-driver" "$STAGE/linux-trackpad-driver-bin" "$STAGE/linux-trackpad-driver-git"
+mkdir -p -- "$STAGE/linux-trackpad-driver"{,-bin,-git,-app}
 
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SOURCE_SHA256@/${SOURCE_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-stable.in" > "$STAGE/linux-trackpad-driver/PKGBUILD"
+sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SOURCE_SHA256@/${SOURCE_SHA}/g" \
+  "$SCRIPT_DIR/PKGBUILD-app.in" > "$STAGE/linux-trackpad-driver-app/PKGBUILD"
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SHA256_X86_64@/${BIN_X86_SHA}/g" \
   -e "s/@SHA256_AARCH64@/${BIN_ARM_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-bin.in" > "$STAGE/linux-trackpad-driver-bin/PKGBUILD"
@@ -117,15 +125,15 @@ for d in linux-trackpad-driver linux-trackpad-driver-bin linux-trackpad-driver-g
 done
 
 if grep -RnE '@(PKGVER|SOURCE_SHA256|SHA256_X86_64|SHA256_AARCH64)@' \
-    "$STAGE/linux-trackpad-driver/PKGBUILD" "$STAGE/linux-trackpad-driver-bin/PKGBUILD" >/dev/null; then
-  fail "placeholder leaked into rendered stable/bin PKGBUILD"
+    "$STAGE/linux-trackpad-driver"{,-bin,-app}/PKGBUILD >/dev/null; then
+  fail "placeholder leaked into rendered stable/bin/app PKGBUILD"
 fi
 if grep -n "^sha256sums.*SKIP" \
-    "$STAGE/linux-trackpad-driver/PKGBUILD" "$STAGE/linux-trackpad-driver-bin/PKGBUILD" >/dev/null; then
-  fail "SKIP leaked into rendered stable/bin sha256sums (immutable archives need real digests)"
+    "$STAGE/linux-trackpad-driver"{,-bin,-app}/PKGBUILD >/dev/null; then
+  fail "SKIP leaked into rendered stable/bin/app sha256sums (immutable archives need real digests)"
 fi
 
-for d in linux-trackpad-driver linux-trackpad-driver-bin linux-trackpad-driver-git; do
+for d in linux-trackpad-driver{,-bin,-git,-app}; do
   ( cd "$STAGE/$d" && makepkg --printsrcinfo > .SRCINFO )
 done
 
@@ -133,4 +141,4 @@ rm -rf -- "$OUT"
 mkdir -p -- "$(dirname -- "$OUT")"
 mv -- "$STAGE" "$OUT"
 
-echo "render-aur: wrote $OUT/{linux-trackpad-driver,linux-trackpad-driver-bin,linux-trackpad-driver-git}/"
+echo "render-aur: wrote $OUT/linux-trackpad-driver{,-bin,-git,-app}/"
