@@ -62,6 +62,14 @@ if command -v udevadm >/dev/null 2>&1; then
     udevadm control --reload-rules || true
 fi
 echo '%{name}: units are installed disabled (see README.md).'
+for file in systemd/system/linux-trackpad-driver.service \
+  systemd/system/linux-trackpad-driver-reconnect@.service \
+  systemd/system/linux-trackpad-driver-resume.service \
+  udev/rules.d/99-linux-trackpad-driver.rules; do
+  if [ -f "/etc/$file" ]; then
+    echo "Warning: /etc/$file is used instead of the one in this package. 'ltd doctor' shows how to remove it."
+  fi
+done
 
 %preun
 # Mirror debian/prerm: removal only disables, never starts anything.

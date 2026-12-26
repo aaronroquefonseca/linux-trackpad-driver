@@ -1,5 +1,13 @@
 # Install notes — udev rules + systemd units
 
+The steps below put the files where the packages put them. To switch to a
+package later, remove them first: pacman refuses to overwrite files it did not
+install.
+
+Up to 0.1.7 these notes copied the units and udev rules to
+`/etc/systemd/system` and `/etc/udev/rules.d`. Copies there hide the packaged
+files, also after updates. `ltd doctor` shows them and how to remove them.
+
 Binary: `ltd` (built via `cargo build --release`; binary path
 `target/release/ltd`). The rules and units below assume it is installed as
 `/usr/bin/ltd`. Adjust paths if installed elsewhere.
@@ -35,7 +43,7 @@ system libraries (all dependencies in `Cargo.toml` are pure Rust plus `libc`).
 ## udev rules
 
 ```sh
-sudo install -m644 udev/99-linux-trackpad-driver.rules /etc/udev/rules.d/
+sudo install -m644 udev/99-linux-trackpad-driver.rules /usr/lib/udev/rules.d/
 sudo udevadm control --reload-rules
 # Re-trigger for an already-plugged device (or unplug/replug):
 sudo udevadm trigger --subsystem-match=hidraw --action=add
@@ -83,7 +91,7 @@ sudo ltd reconnect /dev/hidraw2 -f
 
 ```sh
 sudo install -m644 systemd/linux-trackpad-driver.service \
-  systemd/linux-trackpad-driver-reconnect@.service /etc/systemd/system/
+  systemd/linux-trackpad-driver-reconnect@.service /usr/lib/systemd/system/
 sudo install -Dm644 config/default.toml /etc/linux-trackpad-driver/config.toml  # edit this copy; absent → built-in defaults
 sudo systemctl daemon-reload
 sudo systemctl enable --now linux-trackpad-driver.service
@@ -133,10 +141,12 @@ Later edits apply live. Users can override single keys in
 [`docs/CONFIG.md`](docs/CONFIG.md#user-file).
 
 The main unit no longer sets `LTD_CONFIG`, because that turns user files off.
-An override of your own (`systemctl edit`) keeps working and keeps them off. If
-you copied the units to `/etc/systemd/system`, install the new copies, since the
-old ones also hide home directories from the daemon. Then run
-`sudo systemctl daemon-reload` and
+An override of your own (`systemctl edit`) keeps working and keeps them off. An
+old copy of the unit in `/etc/systemd/system` keeps them off too, and hides home
+directories from the daemon. If you have the package, remove the copy as
+`ltd doctor` shows. Otherwise remove it, install the units as above, and run
+`sudo systemctl daemon-reload`,
+`sudo systemctl reenable linux-trackpad-driver.service` and
 `sudo systemctl restart linux-trackpad-driver.service`.
 
 ## Suspend/resume re-init
@@ -148,7 +158,7 @@ enable; either suffices alone:
 
 ```sh
 sudo install -m755 systemd/system-sleep/ltd-resume /usr/lib/systemd/system-sleep/ltd-resume
-sudo install -m644 systemd/linux-trackpad-driver-resume.service /etc/systemd/system/
+sudo install -m644 systemd/linux-trackpad-driver-resume.service /usr/lib/systemd/system/
 sudo systemctl daemon-reload
 # Manual re-init without sleeping (or to test the path):
 sudo ltd resume
