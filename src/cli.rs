@@ -481,7 +481,8 @@ pub fn dispatch(args: &[String]) -> anyhow::Result<ExitCode> {
                 &sock,
                 &status,
             );
-            print!("{report}{user_report}{sections}");
+            let hidden = doctor::hidden_files_report(std::path::Path::new("/"));
+            print!("{report}{user_report}{sections}{hidden}");
             if ok && user_ok {
                 Ok(ExitCode::SUCCESS)
             } else {

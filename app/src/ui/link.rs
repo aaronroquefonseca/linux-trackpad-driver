@@ -67,6 +67,19 @@ fn app_path() -> PathBuf {
 
 const FINISHES: [Finish; 3] = [Finish::White, Finish::Black, Finish::SpaceGray];
 
+/// A copy from the manual install of driver 0.1.7 and older.
+const OLD_SERVICE: &str = "/etc/systemd/system/linux-trackpad-driver.service";
+const OLD_SERVICE_FIX: &str = "sudo rm /etc/systemd/system/linux-trackpad-driver.service
+sudo systemctl daemon-reload
+sudo systemctl reenable linux-trackpad-driver.service
+sudo systemctl restart linux-trackpad-driver.service";
+
+/// Whether that copy hides a packaged service.
+fn has_old_service() -> bool {
+    let packaged = Path::new("/usr/lib/systemd/system/linux-trackpad-driver.service");
+    Path::new(OLD_SERVICE).is_file() && packaged.is_file()
+}
+
 impl Ctx {
     /// Connects now, and again whenever the connection is lost.
     pub fn connect(&self) {
@@ -516,6 +529,10 @@ impl Ctx {
                 "The Driver Does Not Answer",
                 format!("It only talks to the user in front of this computer. It says: {why}."),
             ),
+            Missing::UserFiles if has_old_service() => {
+                command = Some(OLD_SERVICE_FIX.into());
+                ("An Old Service File Is in Use", format!("{OLD_SERVICE} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:"))
+            }
             Missing::UserFiles => (
                 "Settings Are Fixed",
                 "The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app.".into(),
