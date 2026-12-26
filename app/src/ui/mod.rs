@@ -124,18 +124,18 @@ impl Ctx {
         if let Err(problem) = result {
             self.toasts.add_toast(adw::Toast::new(&problem));
         } else if !was_told {
-            self.tell_about_holders(values[0].0);
+            self.tell_about_holders(&values.iter().map(|v| v.0).collect::<Vec<_>>());
         }
     }
 
     /// After a change for all trackpads, names the ones it did not reach.
-    fn tell_about_holders(&self, key: &str) {
-        if self.told.borrow().as_ref().is_some_and(|t| t.0 == key) {
+    fn tell_about_holders(&self, keys: &[&str]) {
+        let key_now = keys.join(" ");
+        if self.told.borrow().as_ref().is_some_and(|t| t.0 == key_now) {
             return;
         }
-        let key_now = key.to_string();
         let holders = self.read(|s| match s.scope {
-            Scope::All => s.holders(key),
+            Scope::All => s.holders(keys),
             Scope::ThisOne => vec![],
         });
         if holders.is_empty() {
@@ -147,12 +147,16 @@ impl Ctx {
             .use_markup(false)
             .button_label("Change It Too")
             .build();
-        let (ctx, key) = (self.clone(), key.to_string());
+        let ctx = self.clone();
+        let keys: Vec<_> = keys.iter().map(|key| key.to_string()).collect();
         toast.connect_button_clicked(move |_| {
             ctx.change(|s| {
-                holders
+                for (pad, key) in holders
                     .iter()
-                    .for_each(|pad| s.settings.drop_own(pad, Some(&key)))
+                    .flat_map(|p| keys.iter().map(move |k| (p, k)))
+                {
+                    s.settings.drop_own(pad, Some(key));
+                }
             });
         });
         // Dragging a slider asks again and again; one toast is enough.
@@ -707,7 +711,13 @@ fn what(s: &State) -> String {
 }
 
 fn how(s: &State) -> String {
-    format!("{} {} {}", what(s), s.is_on(s.pad()), s.feel().switch)
+    let has = ["force.release_mode", "haptics.single_release_ms"].map(|key| s.pad().supports(key));
+    format!(
+        "{} {} {} {has:?}",
+        what(s),
+        s.is_on(s.pad()),
+        s.feel().switch
+    )
 }
 
 pub fn window(app: &adw::Application, demo: bool) {

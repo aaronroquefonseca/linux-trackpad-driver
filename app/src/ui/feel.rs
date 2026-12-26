@@ -331,7 +331,12 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
     } else {
         suggested(max)
     });
-    let after = ctx.read(|s| s.pad().buzz).then(|| release_buzz(ctx));
+    let (buzz, mode) = ctx.read(|s| (s.pad().buzz, s.pad().supports("force.release_mode")));
+    let after = match (buzz, mode) {
+        (true, _) => Some(release_buzz(ctx)),
+        (_, true) => Some(force_end(ctx)),
+        _ => None,
+    };
     let letting_go = letting_go(ctx, &release.build(ctx), after.as_ref());
     ctx.on_sync(move |s| {
         let on = s.feel().force.is_some();
@@ -497,6 +502,21 @@ fn letting_go(ctx: &Ctx, margin: &gtk::Widget, after: Option<&gtk::Widget>) -> g
     panel(&[&title, halves.upcast_ref()])
 }
 
+/// For a pad without a buzz.
+fn force_end(ctx: &Ctx) -> gtk::Widget {
+    let option = |mode, title, text| Choice {
+        values: vec![("force.release_mode", Value::text(mode))],
+        title,
+        text,
+        picture: None,
+    };
+    let options = vec![
+        option("step", "Back to the click", "It stays held until you lift"),
+        option("all", "End the click too", "Everything lets go at once"),
+    ];
+    choices(ctx, "When a force click ends", "", None, options)
+}
+
 fn release_buzz(ctx: &Ctx) -> gtk::Widget {
     // Drivers up to 0.1.7 only have the first of these.
     let (single, mode) = ("haptics.single_release_haptic", "force.release_mode");
@@ -551,8 +571,8 @@ fn release_buzz(ctx: &Ctx) -> gtk::Widget {
         let quick = quick.build(ctx);
         out.append(&quick);
         ctx.on_sync(move |s| {
-            let feel = s.feel();
-            quick.set_visible(feel.one_release_ms.is_some() && !feel.force_ends_click);
+            let ends_click = s.settings.keys(s.pad(), mode) == "all";
+            quick.set_visible(s.feel().one_release_ms.is_some() && !ends_click);
         });
     }
     out.upcast()

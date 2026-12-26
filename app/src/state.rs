@@ -141,7 +141,11 @@ impl State {
     }
 
     pub fn feel(&self) -> Feel {
-        Feel::of(self.pad(), &self.settings)
+        let mut feel = Feel::of(self.pad(), &self.settings);
+        // Without an action there is no force click that could end the click.
+        feel.force_ends_click &=
+            self.action_on(self.pad(), "force", self.press.fingers()) != "none";
+        feel
     }
 
     /// Whether the driver handles this trackpad, or Linux does by itself.
@@ -160,10 +164,10 @@ impl State {
     }
 
     /// Other connected trackpads that keep their own value for `key`.
-    pub fn holders(&self, key: &str) -> Vec<Trackpad> {
+    pub fn holders(&self, keys: &[&str]) -> Vec<Trackpad> {
         let others = self.connected().filter(|p| p.id != self.pad().id);
         others
-            .filter(|p| self.settings.is_own(p, key))
+            .filter(|p| keys.iter().any(|key| self.settings.is_own(p, key)))
             .cloned()
             .collect()
     }
@@ -378,8 +382,29 @@ mod tests {
         let mut s = State::demo();
         s.scope = Scope::ThisOne;
         s.set(&[("pointer.speed", Value::Int(50))]).unwrap();
-        assert!(s.holders("pointer.speed").is_empty());
+        assert!(s.holders(&["pointer.speed"]).is_empty());
         s.select("laptop");
-        assert_eq!(s.holders("pointer.speed")[0].id, "magic-usb-c");
+        assert_eq!(s.holders(&["pointer.speed"])[0].id, "magic-usb-c");
+        // Not only the first of several.
+        let both = ["click.margin", "pointer.speed"];
+        assert_eq!(s.holders(&both)[0].id, "magic-usb-c");
+    }
+
+    #[test]
+    fn only_a_force_click_with_an_action_ends_the_click() {
+        let mut s = State::demo();
+        let none = ("force.force_2", Value::action("none"));
+        s.set(&[("force.release_mode", Value::text("all")), none])
+            .unwrap();
+        assert!(s.feel().force_ends_click);
+        let feel = s.feel();
+        s.press.touch(2, Some(20.), None, &feel);
+        assert!(!s.feel().force_ends_click);
+        // Lifting one finger after the other does not change what it was.
+        s.press.touch(1, Some(20.), None, &feel);
+        s.press.touch(0, None, None, &feel);
+        assert!(!s.feel().force_ends_click);
+        s.press.touch(1, Some(20.), None, &feel);
+        assert!(s.feel().force_ends_click);
     }
 }

@@ -1265,7 +1265,7 @@ where
     /// Play a click feedback as `cfg` has it, unless it could be mistaken for
     /// that of a press under way.
     pub fn buzz(&self, cfg: &Config, kind: Buzz) {
-        let is_pressed = self.machine.active().is_some()
+        let is_pressed = (self.machine.active().is_some() && !self.click_ended)
             || self.machine.force_active().is_some()
             || self.physical_left_down
             || self.native_buttons != 0;
@@ -11407,6 +11407,16 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
 
         let mut cfg = owner_cfg();
         cfg.force.release_mode = "all".into();
+        // Once the click ended, a test pulse cannot be mistaken for its own.
+        let haptic = Arc::new(FakeHaptic::new());
+        let mut px = drive_ready_proxy(&TestSinks::new(), &haptic, reports(&[60, 200, 60]));
+        let t0 = std::time::Instant::now();
+        for (i, pulses) in [1, 2, 3].into_iter().enumerate() {
+            px.handle_frame_at(&cfg, ms_after(t0, i as u64 * 200))
+                .unwrap();
+            px.buzz(&cfg, Buzz::Click);
+            assert_eq!(haptic.calls.lock().unwrap().len(), pulses);
+        }
         // Without a force pulse the click's own one plays, once.
         cfg.haptics.force_haptic = Some(0);
         let path = [(50, 0), (200, 200), (100, 400), (10, 600)];

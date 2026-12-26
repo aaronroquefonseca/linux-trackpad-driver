@@ -205,6 +205,8 @@ pub struct Press {
     pub target: f64,
     /// How many fingers touch the trackpad.
     pub touching: u8,
+    /// The most that touched it in this press. 0 for the example.
+    most: u8,
     /// The trackpad has a press held, as the driver sees it.
     pub pressed: bool,
     tapped: bool,
@@ -229,6 +231,12 @@ impl Press {
         self.mine = true;
         self.idle = 0.;
         self.peak = 0.;
+        self.most = 0;
+    }
+
+    /// How many fingers press.
+    pub fn fingers(&self) -> u8 {
+        self.most.max(1)
     }
 
     /// Follows the trackpad: how many fingers, how hard the hardest one
@@ -247,6 +255,7 @@ impl Press {
             self.begin();
         }
         self.touching = fingers;
+        self.most = self.most.max(fingers);
         let was_pressed = self.pressed;
         self.pressed = matches!(pressed, Some("click" | "force"));
         let tries = fingers > 1 && self.pressed && !was_pressed;
