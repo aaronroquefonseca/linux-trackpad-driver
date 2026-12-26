@@ -50,6 +50,9 @@ force_quiet_click = false
 # action ends; a second one follows only if you stay at the click level before
 # lifting. false = always two pulses.
 single_release_haptic = true
+# How long after the force action ends a lift still counts as one go,
+# 50..1000 ms, default 150.
+single_release_ms = 150
 
 [force]
 # Offset 0..255 (0 disables), default 0. Example owner tune 130 with
@@ -62,6 +65,9 @@ force_4 = "none"
 force_5 = "none"
 # cut (default) releases click keys first; continuous joins force keys.
 transition_mode = "cut"
+# step (default) = easing off a force press goes back to the held click;
+# all = it ends the click too, always with one release pulse.
+release_mode = "step"
 # Fallback gap 0..500 ms, default 50.
 combo_stagger_ms = 50
 # Per-binding timing opt-in:

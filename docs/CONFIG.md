@@ -169,7 +169,8 @@ needs a restart.**
 | `haptics.quiet_click` | bool | `true\|false` | `true` | `enhanced_clicks` | Soft haptic waveform for the standard level. |
 | `haptics.force_haptic` | integer or `"click"` | `0..=255` or `"click"` | `"click"` | `enhanced_clicks` | Force-level haptic override. `"click"` = same as `haptic` (`effective_force_haptic`). |
 | `haptics.force_quiet_click` | bool | `true\|false` | `false` | `enhanced_clicks` | Soft waveform for the force level. |
-| `haptics.single_release_haptic` | bool | `true\|false` | `true` | `enhanced_clicks` | Lifting off a force press in one go plays one release pulse, when the force action ends. If you ease off and stay at the click level for 150 ms or more, the end of the click plays its own pulse too, as on macOS. `false` always plays both. |
+| `haptics.single_release_haptic` | bool | `true\|false` | `true` | `enhanced_clicks` | Lifting off a force press in one go plays one release pulse, when the force action ends. If you ease off and stay at the click level for `single_release_ms` or more, the end of the click plays its own pulse too, as on macOS. `false` always plays both. `force.release_mode = "all"` always plays one. |
+| `haptics.single_release_ms` | integer (ms) | `50..=1000` | `150` | `enhanced_clicks` | How long after the force action ends a lift still counts as one go. Only with `single_release_haptic`. |
 | `force` | table | — | — | `enhanced_clicks` | Second pressure level. |
 | `force.force_offset` | integer | `0..=255` | `0` | `enhanced_clicks` | Second-level offset: force fires at `sensitivity + force_offset`. `0` **disables** the force level. Keep `sensitivity + force_offset <= 253`. Example `130` with `30` fires at `160`. |
 | `force.force_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger force-level action. |
@@ -178,6 +179,7 @@ needs a restart.**
 | `force.force_4` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 4-finger force-level action. |
 | `force.force_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 5-finger force-level action. |
 | `force.transition_mode` | string enum | `continuous\|cut` | `"cut"` | `enhanced_clicks` | Force-edge behavior over an active click. `continuous`: force keys join held click keys. `cut` (default): release click keys first, then press force keys. |
+| `force.release_mode` | string enum | `step\|all` | `"step"` | `enhanced_clicks` | What easing off a force press does. `step` (default): back to the held click, for example to keep dragging. `all`: ends the click too, with one release pulse; all fingers must ease off before the next click. |
 | `force.combo_stagger_ms` | integer (ms) | `0..=500` | `50` | `enhanced_clicks` | Fallback gap for fresh mixed slides, gestures and cut-force fresh presses when the selected binding omits `stagger_ms`. |
 | `slide` | table | — | — | `enhanced_clicks` | Touch-but-not-pressed maps. |
 | `slide.slide_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger slide action (contact present, every pressure at/below `sensitivity - margin`). Fires/holds while sliding; silent (never pulses). |
@@ -360,7 +362,7 @@ switches the pad's own feedback off and plays a click exactly when it counts
 one, for force levels too. A click takes 130 grams and ends below 105, the
 defaults of ChromeOS; set `press_pressure` and `release_pressure` to change
 that. Feedback is `haptic_strength` percent, 90 by default, and softer on
-release. From `[haptics]` only `single_release_haptic` applies. This has been
+release. From `[haptics]` only `single_release_haptic` and `single_release_ms` apply. This has been
 tested with a simulated pad only.
 
 When the service stops, the pad gives its own feedback again. After a crash or
@@ -493,6 +495,7 @@ haptic = 2
 quiet_click = true
 force_quiet_click = false
 single_release_haptic = true
+single_release_ms = 150
 [force]
 force_offset = 0
 force_1 = "none"
@@ -501,6 +504,7 @@ force_3 = "none"
 force_4 = "none"
 force_5 = "none"
 transition_mode = "cut"
+release_mode = "step"
 combo_stagger_ms = 50
 [slide]
 slide_1 = "none"

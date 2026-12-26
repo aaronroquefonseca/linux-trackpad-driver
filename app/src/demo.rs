@@ -102,7 +102,7 @@ fn uses(pad: &Trackpad, key: &str) -> bool {
             "combo_stagger_ms" => true,
             _ => pressure,
         },
-        "haptics" => magic || (pad.buzz && rest == "single_release_haptic"),
+        "haptics" => magic || (pad.buzz && rest.starts_with("single_release_")),
         "gesture" => pad.fingers >= 5,
         "spoof" => pressure || !rest.starts_with("force"),
         "touchpad" => {
@@ -181,6 +181,8 @@ mod tests {
             ("force.force_offset", [true, false, false, false]),
             ("haptics.haptic", [true, false, false, false]),
             ("haptics.single_release_haptic", [true, false, false, true]),
+            ("haptics.single_release_ms", [true, false, false, true]),
+            ("force.release_mode", [true, false, true, true]),
             ("spoof.force.2", [true, false, true, true]),
             ("spoof.slide.2", [true, true, true, true]),
             ("touchpad.press_pressure", [false, false, true, true]),

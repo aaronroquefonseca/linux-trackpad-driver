@@ -331,7 +331,12 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
     } else {
         suggested(max)
     });
-    let after = ctx.read(|s| s.pad().buzz).then(|| release_buzz(ctx));
+    let (buzz, mode) = ctx.read(|s| (s.pad().buzz, s.pad().supports("force.release_mode")));
+    let after = match (buzz, mode) {
+        (true, _) => Some(release_buzz(ctx)),
+        (_, true) => Some(force_end(ctx)),
+        _ => None,
+    };
     let letting_go = letting_go(ctx, &release.build(ctx), after.as_ref());
     ctx.on_sync(move |s| {
         let on = s.feel().force.is_some();
@@ -469,7 +474,7 @@ fn wave(cr: &Context, w: f64, h: f64, c: Color, soft: bool) {
 
 fn style(ctx: &Ctx, key: &'static str, part: &'static str, event: Event) -> gtk::Widget {
     let option = |value, title, picture: Picture| Choice {
-        value: Value::Bool(value),
+        values: vec![(key, Value::Bool(value))],
         title,
         text: "",
         picture: Some(picture),
@@ -478,7 +483,7 @@ fn style(ctx: &Ctx, key: &'static str, part: &'static str, event: Event) -> gtk:
         option(true, "Soft", |cr, w, h, c| wave(cr, w, h, c, true)),
         option(false, "Crisp", |cr, w, h, c| wave(cr, w, h, c, false)),
     ];
-    choices(ctx, key, "Buzz style", part, Some(event), options)
+    choices(ctx, "Buzz style", part, Some(event), options)
 }
 
 /// Below the other two and as wide as both, so its halves line up with them.
@@ -497,14 +502,39 @@ fn letting_go(ctx: &Ctx, margin: &gtk::Widget, after: Option<&gtk::Widget>) -> g
     panel(&[&title, halves.upcast_ref()])
 }
 
-fn release_buzz(ctx: &Ctx) -> gtk::Widget {
-    let option = |value, title, text| Choice {
-        value: Value::Bool(value),
+/// For a pad without a buzz.
+fn force_end(ctx: &Ctx) -> gtk::Widget {
+    let option = |mode, title, text| Choice {
+        values: vec![("force.release_mode", Value::text(mode))],
         title,
         text,
         picture: None,
     };
     let options = vec![
+        option("step", "Back to the click", "It stays held until you lift"),
+        option("all", "End the click too", "Everything lets go at once"),
+    ];
+    choices(ctx, "When a force click ends", "", None, options)
+}
+
+fn release_buzz(ctx: &Ctx) -> gtk::Widget {
+    // Drivers up to 0.1.7 only have the first of these.
+    let (single, mode) = ("haptics.single_release_haptic", "force.release_mode");
+    let (has_mode, has_time) = ctx.read(|s| {
+        let has = |key| s.pad().supports(key);
+        (has(mode), has("haptics.single_release_ms"))
+    });
+    let option = |once, title, text| {
+        let mut values = vec![(single, Value::Bool(once))];
+        values.extend(has_mode.then(|| (mode, Value::text("step"))));
+        Choice {
+            values,
+            title,
+            text,
+            picture: None,
+        }
+    };
+    let mut options = vec![
         option(
             true,
             "Once if quick",
@@ -516,15 +546,36 @@ fn release_buzz(ctx: &Ctx) -> gtk::Widget {
             "When the force click ends, and when you lift",
         ),
     ];
-    let key = "haptics.single_release_haptic";
-    choices(
-        ctx,
-        key,
-        "Buzz after a force click",
-        "release-buzz",
-        None,
-        options,
-    )
+    if has_mode {
+        let always = Choice {
+            values: vec![(mode, Value::text("all"))],
+            title: "Always once",
+            text: "The click ends together with the force click",
+            picture: None,
+        };
+        options.insert(1, always);
+    }
+    let title = "Buzz after a force click";
+    let out = column(GAP, &[&choices(ctx, title, "release-buzz", None, options)]);
+    if has_time {
+        let mut quick = Slider::new(
+            "haptics.single_release_ms",
+            "Time to lift",
+            (50, 1000),
+            ("Quick", "Slow"),
+            |_, v| {
+                format!("Lift within {v} ms after the force click ends to feel one buzz. Raise it if you feel two by accident.")
+            },
+        );
+        (quick.unit, quick.part) = ("ms", "release-buzz");
+        let quick = quick.build(ctx);
+        out.append(&quick);
+        ctx.on_sync(move |s| {
+            let ends_click = s.settings.keys(s.pad(), mode) == "all";
+            quick.set_visible(s.feel().one_release_ms.is_some() && !ends_click);
+        });
+    }
+    out.upcast()
 }
 
 /// The press picture with its explanation, and lines to drag.
@@ -608,6 +659,8 @@ fn describe(s: &State, feel: &Feel) -> String {
             ("Force click", held("force"))
         } else if press.level.click {
             ("Click", held("click"))
+        } else if press.level.ended {
+            ("Let go", "The click ended with the force click.".into())
         } else {
             ("Resting", "Nothing is pressed yet.".into())
         };

@@ -91,6 +91,7 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
     };
     let haptics = HapticsConfig {
         single_release_haptic: default.haptics.single_release_haptic,
+        single_release_ms: default.haptics.single_release_ms,
         ..cfg.haptics.clone()
     };
     let force_actions = ForceConfig {
@@ -109,7 +110,7 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
             !pad.host_haptics && cfg.haptics != default.haptics,
         ),
         (
-            "[haptics] except single_release_haptic (use [touchpad] haptic_strength)",
+            "[haptics] except single_release_haptic and single_release_ms (use [touchpad] haptic_strength)",
             pad.host_haptics && haptics != default.haptics,
         ),
         (
@@ -161,6 +162,7 @@ fn pad_config(cfg: &Config, force: bool, haptics: bool) -> Config {
         },
         force_haptic: None,
         single_release_haptic: cfg.haptics.single_release_haptic,
+        single_release_ms: cfg.haptics.single_release_ms,
         ..HapticsConfig::default()
     };
     cfg.click.sensitivity = evdev_generic::CODE_SENSITIVITY;
