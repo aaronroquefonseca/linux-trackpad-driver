@@ -127,6 +127,12 @@ fn chip(
         .label(text)
         .css_classes([class])
         .build();
+    // Five long names in a row are wider than the window in some languages.
+    let label = chip.child().and_downcast::<gtk::Label>();
+    if let Some(label) = label.filter(|_| class == "chip") {
+        label.set_wrap(true);
+        label.set_justify(gtk::Justification::Center);
+    }
     let c = ctx.clone();
     chip.connect_toggled(move |_| {
         if !c.syncing.get() {
@@ -436,6 +442,8 @@ fn seen_fingers(ctx: &Ctx, level: &'static str, n: u8) -> gtk::Widget {
         content.append(
             &gtk::Label::builder()
                 .label(text)
+                .wrap(true)
+                .justify(gtk::Justification::Center)
                 .css_classes(["caption"])
                 .build(),
         );
@@ -453,7 +461,12 @@ fn seen_fingers(ctx: &Ctx, level: &'static str, n: u8) -> gtk::Widget {
         row.append(&button);
         buttons.push(button);
     }
-    let follow = gtk::CheckButton::with_label(tr!("Also use the action of that number of fingers"));
+    let text = gtk::Label::builder()
+        .label(tr!("Also use the action of that number of fingers"))
+        .wrap(true)
+        .xalign(0.)
+        .build();
+    let follow = gtk::CheckButton::builder().child(&text).build();
     let note = soft(tr!("Applies to every action. Off is best for most people."));
     note.add_css_class("caption");
     let c = ctx.clone();

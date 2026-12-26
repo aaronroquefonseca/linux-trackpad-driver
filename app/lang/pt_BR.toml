@@ -259,7 +259,7 @@
 "Only for this action." = "Só para esta ação."
 "The pause from the Actions page. Change it here for this action only." = "A pausa vem da aba Ações. Mude o valor aqui para ajustar só esta ação."
 # Below a number of fingers: do not change the number.
-"As it is" = "Quantidade real"
+"As it is" = "Sem mudança"
 "Also use the action of that number of fingers" = "Usar também a ação desse número de dedos"
 "Applies to every action. Off is best for most people." = "Vale para todas as ações. Em geral, é melhor deixar esta opção desativada."
 "Your desktop has its own gestures. Pretend to use a different number of fingers to trigger them, or to avoid them." = "O sistema tem gestos próprios. Simule outro número de dedos para acionar ou evitar esses gestos."
