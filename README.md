@@ -28,7 +28,8 @@ laptop's own touchpad can be [added](docs/CONFIG.md#other-touchpads-touchpad).
 
 [Trackpad Studio](app/README.md) is an optional desktop app for the settings. The
 driver works without it. From version 0.1.7 it has its own package,
-`linux-trackpad-driver-app`, on the AUR and as `.deb` and `.rpm`.
+`linux-trackpad-driver-app`, on the AUR (prebuilt: `linux-trackpad-driver-app-bin`)
+and as `.deb` and `.rpm`.
 
 ## Install
 

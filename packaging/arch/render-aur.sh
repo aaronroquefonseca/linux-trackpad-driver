@@ -2,12 +2,13 @@
 # render-aur.sh — render publishable AUR PKGBUILD/.SRCINFO for a release.
 #
 # Inputs (all required): --version X.Y.Z, --source-sha256, --bin-x86_64-sha256,
-# --bin-aarch64-sha256, --out DIR. Optional --*-tarball FILE verifies the
-# digest against a downloaded artifact and checks its interior layout.
+# --bin-aarch64-sha256, --app-deb-sha256, --out DIR. Optional --*-tarball FILE
+# and --app-deb FILE verify the digest against a downloaded artifact and check
+# its interior layout.
 # Outputs: $OUT/{linux-trackpad-driver,linux-trackpad-driver-bin,
 # linux-trackpad-driver-git}/{PKGBUILD,.SRCINFO,ltd.install} and
-# $OUT/linux-trackpad-driver-app/{PKGBUILD,.SRCINFO}, staged in a temp dir and
-# swapped in only after all four packages succeed.
+# $OUT/linux-trackpad-driver-app{,-bin}/{PKGBUILD,.SRCINFO}, staged in a temp dir and
+# swapped in only after all five packages succeed.
 # Fails closed on bad version/digest, missing inputs, leftover placeholders,
 # or unexpected tarball contents; a failure during generation/metadata
 # leaves prior output untouched (final install I/O is not transactional).
@@ -16,14 +17,16 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VERSION=""; SOURCE_SHA=""; BIN_X86_SHA=""; BIN_ARM_SHA=""; OUT=""
-SOURCE_TARBALL=""; BIN_X86_TARBALL=""; BIN_ARM_TARBALL=""
+VERSION=""; SOURCE_SHA=""; BIN_X86_SHA=""; BIN_ARM_SHA=""; APP_SHA=""; OUT=""
+SOURCE_TARBALL=""; BIN_X86_TARBALL=""; BIN_ARM_TARBALL=""; APP_DEB=""
 
 usage() {
   cat <<'EOF'
 Usage: render-aur.sh --version X.Y.Z --source-sha256 HEX \
-  --bin-x86_64-sha256 HEX --bin-aarch64-sha256 HEX --out DIR \
-  [--source-tarball FILE] [--bin-x86_64-tarball FILE] [--bin-aarch64-tarball FILE]
+  --bin-x86_64-sha256 HEX --bin-aarch64-sha256 HEX \
+  --app-deb-sha256 HEX --out DIR \
+  [--source-tarball FILE] [--bin-x86_64-tarball FILE] [--bin-aarch64-tarball FILE] \
+  [--app-deb FILE]
 EOF
 }
 
@@ -33,10 +36,12 @@ while [ $# -gt 0 ]; do
     --source-sha256) SOURCE_SHA="${2:-}"; shift 2 ;;
     --bin-x86_64-sha256) BIN_X86_SHA="${2:-}"; shift 2 ;;
     --bin-aarch64-sha256) BIN_ARM_SHA="${2:-}"; shift 2 ;;
+    --app-deb-sha256) APP_SHA="${2:-}"; shift 2 ;;
     --out) OUT="${2:-}"; shift 2 ;;
     --source-tarball) SOURCE_TARBALL="${2:-}"; shift 2 ;;
     --bin-x86_64-tarball) BIN_X86_TARBALL="${2:-}"; shift 2 ;;
     --bin-aarch64-tarball) BIN_ARM_TARBALL="${2:-}"; shift 2 ;;
+    --app-deb) APP_DEB="${2:-}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "render-aur: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -48,10 +53,11 @@ fail() { echo "render-aur: error: $1" >&2; exit 1; }
 [ -n "$SOURCE_SHA" ] || fail "missing --source-sha256"
 [ -n "$BIN_X86_SHA" ] || fail "missing --bin-x86_64-sha256"
 [ -n "$BIN_ARM_SHA" ] || fail "missing --bin-aarch64-sha256"
+[ -n "$APP_SHA" ] || fail "missing --app-deb-sha256"
 [ -n "$OUT" ] || fail "missing --out"
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "bad --version '$VERSION' (want X.Y.Z)"
-for pair in "source:$SOURCE_SHA" "bin-x86_64:$BIN_X86_SHA" "bin-aarch64:$BIN_ARM_SHA"; do
+for pair in "source:$SOURCE_SHA" "bin-x86_64:$BIN_X86_SHA" "bin-aarch64:$BIN_ARM_SHA" "app-deb:$APP_SHA"; do
   [[ "${pair#*:}" =~ ^[0-9a-f]{64}$ ]] || fail "bad ${pair%%:*} sha256 (want 64 lowercase hex, never SKIP)"
 done
 
@@ -59,6 +65,18 @@ done
 WORK_DIR="$(mktemp -d)" || fail "cannot create temp working dir"
 trap 'rm -rf -- "$WORK_DIR"' EXIT
 LIST_FILE="$WORK_DIR/listing.txt"
+
+check_deb() { # file, want_sha
+  [ -f "$1" ] || fail "missing app .deb: $1"
+  [ "$(sha256sum -- "$1" | awk '{print $1}')" = "$2" ] || fail "app-deb digest mismatch for $1"
+  bsdtar -xOf "$1" 'data.tar.*' | bsdtar -tf - > "$LIST_FILE" || fail "not a readable .deb: $1"
+  grep -Eq '(^|/)\.\.(/|$)|^/' "$LIST_FILE" && fail "app-deb contains absolute or parent paths"
+  local member
+  for member in usr/bin/ltd-app usr/share/doc/linux-trackpad-driver-app/copyright \
+      usr/share/applications/io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop; do
+    grep -qxF "./$member" "$LIST_FILE" || fail "app-deb missing $member"
+  done
+}
 
 check_tarball() { # kind, file, want_sha, arch_or_empty
   local kind="$1" file="$2" want="$3" marker="$4"
@@ -102,20 +120,23 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
 [ -n "$SOURCE_TARBALL" ] && check_tarball source "$SOURCE_TARBALL" "$SOURCE_SHA" ""
 [ -n "$BIN_X86_TARBALL" ] && check_tarball bin "$BIN_X86_TARBALL" "$BIN_X86_SHA" "x86_64"
 [ -n "$BIN_ARM_TARBALL" ] && check_tarball bin "$BIN_ARM_TARBALL" "$BIN_ARM_SHA" "aarch64"
+[ -n "$APP_DEB" ] && check_deb "$APP_DEB" "$APP_SHA"
 
 command -v makepkg >/dev/null 2>&1 || fail "makepkg not found"
 
-# Stage the whole tree, then swap it in only after all four packages
+# Stage the whole tree, then swap it in only after all five packages
 # render: a failure during generation/metadata leaves any prior output
 # untouched. Once generation succeeds the staged tree replaces the output;
 # final install I/O errors (rm/mv) are not transactional.
 STAGE="$WORK_DIR/out"
-mkdir -p -- "$STAGE/linux-trackpad-driver"{,-bin,-git,-app}
+mkdir -p -- "$STAGE/linux-trackpad-driver"{,-bin,-git,-app,-app-bin}
 
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SOURCE_SHA256@/${SOURCE_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-stable.in" > "$STAGE/linux-trackpad-driver/PKGBUILD"
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SOURCE_SHA256@/${SOURCE_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-app.in" > "$STAGE/linux-trackpad-driver-app/PKGBUILD"
+sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SHA256_APP_DEB@/${APP_SHA}/g" \
+  "$SCRIPT_DIR/PKGBUILD-app-bin.in" > "$STAGE/linux-trackpad-driver-app-bin/PKGBUILD"
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SHA256_X86_64@/${BIN_X86_SHA}/g" \
   -e "s/@SHA256_AARCH64@/${BIN_ARM_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-bin.in" > "$STAGE/linux-trackpad-driver-bin/PKGBUILD"
@@ -124,16 +145,16 @@ for d in linux-trackpad-driver linux-trackpad-driver-bin linux-trackpad-driver-g
   cp -- "$SCRIPT_DIR/ltd.install" "$STAGE/$d/ltd.install"
 done
 
-if grep -RnE '@(PKGVER|SOURCE_SHA256|SHA256_X86_64|SHA256_AARCH64)@' \
-    "$STAGE/linux-trackpad-driver"{,-bin,-app}/PKGBUILD >/dev/null; then
+if grep -RnE '@(PKGVER|SOURCE_SHA256|SHA256_X86_64|SHA256_AARCH64|SHA256_APP_DEB)@' \
+    "$STAGE/linux-trackpad-driver"{,-bin,-app,-app-bin}/PKGBUILD >/dev/null; then
   fail "placeholder leaked into rendered stable/bin/app PKGBUILD"
 fi
 if grep -n "^sha256sums.*SKIP" \
-    "$STAGE/linux-trackpad-driver"{,-bin,-app}/PKGBUILD >/dev/null; then
+    "$STAGE/linux-trackpad-driver"{,-bin,-app,-app-bin}/PKGBUILD >/dev/null; then
   fail "SKIP leaked into rendered stable/bin/app sha256sums (immutable archives need real digests)"
 fi
 
-for d in linux-trackpad-driver{,-bin,-git,-app}; do
+for d in linux-trackpad-driver{,-bin,-git,-app,-app-bin}; do
   ( cd "$STAGE/$d" && makepkg --printsrcinfo > .SRCINFO )
 done
 
@@ -141,4 +162,4 @@ rm -rf -- "$OUT"
 mkdir -p -- "$(dirname -- "$OUT")"
 mv -- "$STAGE" "$OUT"
 
-echo "render-aur: wrote $OUT/linux-trackpad-driver{,-bin,-git,-app}/"
+echo "render-aur: wrote $OUT/linux-trackpad-driver{,-bin,-git,-app,-app-bin}/"

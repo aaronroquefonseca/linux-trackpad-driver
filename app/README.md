@@ -12,9 +12,14 @@ The driver works without the app, and the app needs the driver. From version
 
 | System | Package |
 | --- | --- |
-| Arch | `yay -S linux-trackpad-driver-app` |
+| Arch | `yay -S linux-trackpad-driver-app-bin`, or `linux-trackpad-driver-app` to compile it |
 | Ubuntu 24.04, Debian 13 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
+
+On Arch, both work with any of the three driver packages and keep the one you
+have. Without one, `-app-bin` also installs `linux-trackpad-driver-bin`, and `-app`
+compiles `linux-trackpad-driver`. To pick another, name it in the same command:
+`yay -S linux-trackpad-driver-git linux-trackpad-driver-app-bin`.
 
 Install the `.deb` or `.rpm` like the driver's, with `sudo apt install ./FILE` or
 `sudo dnf install ./FILE`.

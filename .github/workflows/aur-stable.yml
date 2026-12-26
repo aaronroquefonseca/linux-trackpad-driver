@@ -1,8 +1,9 @@
-name: AUR stable (source + bin + app)
+name: AUR stable (driver + app)
 
 # Publishes ONLY linux-trackpad-driver (source build),
-# linux-trackpad-driver-bin (prebuilt) and linux-trackpad-driver-app (Trackpad
-# Studio, source build) from a PUBLIC, final GitHub release.
+# linux-trackpad-driver-bin (prebuilt), linux-trackpad-driver-app (Trackpad
+# Studio, source build) and linux-trackpad-driver-app-bin (its release .deb)
+# from a PUBLIC, final GitHub release.
 # Drafts never trigger this: GITHUB_TOKEN-created drafts do not emit release
 # events, so the intended chain is
 #   release-tag.yml builds + opens a draft ->
@@ -58,6 +59,7 @@ jobs:
       exec-sha: ${{ steps.gate.outputs.exec-sha }}
       bin-x86: ${{ steps.gate.outputs.bin-x86 }}
       bin-aarch64: ${{ steps.gate.outputs.bin-aarch64 }}
+      app-deb: ${{ steps.gate.outputs.app-deb }}
       source-sha: ${{ steps.gate.outputs.source-sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -94,7 +96,8 @@ jobs:
           gh release download "$raw_tag" --repo "$GH_REPO" --dir "$work/assets" \
             --pattern 'SHA256SUMS' \
             --pattern 'BUILD_COMMIT' \
-            --pattern 'linux-trackpad-driver-v*.tar.gz'
+            --pattern 'linux-trackpad-driver-v*.tar.gz' \
+            --pattern 'linux-trackpad-driver-app_*_amd64.deb'
           # Stable source is the GitHub tag archive (no upload needed). Its
           # bytes only exist after the tag push, so digest it here.
           curl --fail --show-error --location --retry 3 --retry-all-errors \
@@ -116,9 +119,11 @@ jobs:
           commit="$(printf '%s\n' "$out" | sed -n 's/^COMMIT=//p')"
           bin_x86="$(printf '%s\n' "$out" | sed -n 's/^BIN_X86_64_SHA=//p')"
           bin_arm="$(printf '%s\n' "$out" | sed -n 's/^BIN_AARCH64_SHA=//p')"
+          app_deb="$(printf '%s\n' "$out" | sed -n 's/^APP_DEB_SHA=//p')"
           source_sha="$(printf '%s\n' "$out" | sed -n 's/^SOURCE_SHA=//p')"
           [ -n "$tag" ] && [ -n "$version" ] && [ -n "$commit" ] \
-            && [ -n "$bin_x86" ] && [ -n "$bin_arm" ] && [ -n "$source_sha" ] \
+            && [ -n "$bin_x86" ] && [ -n "$bin_arm" ] && [ -n "$app_deb" ] \
+            && [ -n "$source_sha" ] \
             || { echo "::error::verify script returned incomplete outputs"; exit 1; }
           {
             echo "tag=$tag"
@@ -127,11 +132,12 @@ jobs:
             echo "exec-sha=$(git rev-parse HEAD)"
             echo "bin-x86=$bin_x86"
             echo "bin-aarch64=$bin_arm"
+            echo "app-deb=$app_deb"
             echo "source-sha=$source_sha"
           } >> "$GITHUB_OUTPUT"
           echo "verify: $tag bound to $commit, ready to render"
           mkdir -p aur-input
-          cp "$work/assets"/linux-trackpad-driver-*.tar.gz "$work/source.tar.gz" aur-input/
+          cp "$work/assets"/linux-trackpad-driver-*.{tar.gz,deb} "$work/source.tar.gz" aur-input/
           cp "$work/assets/SHA256SUMS" "$work/assets/BUILD_COMMIT" aur-input/
           printf '%s' "$version" > aur-input/VERSION
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -164,27 +170,30 @@ jobs:
           VERSION: ${{ needs.verify.outputs.version }}
           BIN_X86: ${{ needs.verify.outputs.bin-x86 }}
           BIN_ARM: ${{ needs.verify.outputs.bin-aarch64 }}
+          APP_DEB: ${{ needs.verify.outputs.app-deb }}
           SOURCE_SHA: ${{ needs.verify.outputs.source-sha }}
         run: |
           set -euo pipefail
-          for digest in "$BIN_X86" "$BIN_ARM" "$SOURCE_SHA"; do
+          for digest in "$BIN_X86" "$BIN_ARM" "$APP_DEB" "$SOURCE_SHA"; do
             [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad digest from verify"; exit 1; }
           done
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version"; exit 1; }
           useradd -m builder
           # Workspace only: never chown RUNNER_TEMP/tmp (runner internals).
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          # shellcheck disable=SC2016 # $0..$4 expand in the su'd shell, not here.
+          # shellcheck disable=SC2016 # $0..$5 expand in the su'd shell, not here.
           su builder -s /bin/bash -c 'cd "$0" && packaging/arch/render-aur.sh \
             --version "$1" \
             --source-sha256 "$2" \
             --bin-x86_64-sha256 "$3" \
             --bin-aarch64-sha256 "$4" \
+            --app-deb-sha256 "$5" \
             --out aur-out \
             --source-tarball aur-input/source.tar.gz \
             --bin-x86_64-tarball aur-input/linux-trackpad-driver-v"$1"-x86_64-unknown-linux-gnu.tar.gz \
-            --bin-aarch64-tarball aur-input/linux-trackpad-driver-v"$1"-aarch64-unknown-linux-gnu.tar.gz' \
-            "$GITHUB_WORKSPACE" "$VERSION" "$SOURCE_SHA" "$BIN_X86" "$BIN_ARM"
+            --bin-aarch64-tarball aur-input/linux-trackpad-driver-v"$1"-aarch64-unknown-linux-gnu.tar.gz \
+            --app-deb aur-input/linux-trackpad-driver-app_"$1"-1_amd64.deb' \
+            "$GITHUB_WORKSPACE" "$VERSION" "$SOURCE_SHA" "$BIN_X86" "$BIN_ARM" "$APP_DEB"
           echo "rendered:"
           find aur-out -maxdepth 2 | sort
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -229,7 +238,7 @@ jobs:
           pacman -Syu --noconfirm --needed git openssh
           command -v git
           command -v ssh
-      - name: push source + bin + app repos (master, append-only)
+      - name: push driver + app repos (master, append-only)
         env:
           # Secret scoped to this gated step only: nothing earlier in this
           # job (checkout, download, setup) sees publication credentials.
@@ -247,7 +256,10 @@ jobs:
           ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-bin \
             --dir aur-rendered/linux-trackpad-driver-bin --message "$msg" \
             --expect-pkgver "$VERSION"
-          # Last: it needs a driver package of the same release.
+          # Last: they need a driver package of the same release.
           ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-app \
             --dir aur-rendered/linux-trackpad-driver-app --message "$msg" \
+            --expect-pkgver "$VERSION"
+          ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-app-bin \
+            --dir aur-rendered/linux-trackpad-driver-app-bin --message "$msg" \
             --expect-pkgver "$VERSION"

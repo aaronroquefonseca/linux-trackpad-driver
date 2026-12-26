@@ -1,6 +1,6 @@
 # AUR packaging — maintainer contract
 
-Four AUR packages, four repos. Nothing in this directory is published
+Five AUR packages, five repos. Nothing in this directory is published
 directly; the release workflow renders publishable trees via `render-aur.sh`.
 
 | AUR repo | Source | Build |
@@ -9,10 +9,17 @@ directly; the release workflow renders publishable trees via `render-aur.sh`.
 | `linux-trackpad-driver-bin` | Per-arch release tarballs (see below) | None (prebuilt `ltd`) |
 | `linux-trackpad-driver-git` | `git+https://...` main (SKIP checksum) | `cargo build --frozen` |
 | `linux-trackpad-driver-app` | Tag tarball, as above | `cargo build --frozen` in `app/` |
+| `linux-trackpad-driver-app-bin` | The release's `linux-trackpad-driver-app_X.Y.Z-1_amd64.deb` | None (prebuilt `ltd-app`, x86_64 only) |
 
-`linux-trackpad-driver-app` is Trackpad Studio, the optional settings app. It
-needs a driver package; the driver only names it in `optdepends`. Raise the
-version in its `depends` when the app needs something from a newer driver.
+`linux-trackpad-driver-app` and `-app-bin` are Trackpad Studio, the optional
+settings app. They need a driver package; the driver only names the app in
+`optdepends`. Raise the version in both `depends` (and in `packaging/app/`) when
+the app needs something from a newer driver.
+
+Every driver works with both. With no driver installed, `-app` pulls
+`linux-trackpad-driver` and `-app-bin` pulls `linux-trackpad-driver-bin`: AUR
+helpers take the package with the exact name in `depends`. The source and `-git`
+drivers provide the `-bin` name, so `-app-bin` keeps them if installed.
 
 ## Files
 
@@ -23,6 +30,7 @@ version in its `depends` when the app needs something from a newer driver.
   `source_$CARCH`/`sha256sums_$CARCH`. Never publish as-is.
 - `PKGBUILD-git` — final as-is. Copy to `PKGBUILD` in the `-git` AUR repo.
 - `PKGBUILD-app.in` — template, same placeholders as `PKGBUILD-stable.in`.
+- `PKGBUILD-app-bin.in` — template, placeholders `@PKGVER@ @SHA256_APP_DEB@`.
 - `ltd.install` — shared by the three driver packages. Reloads udev/systemd, prints help.
   Never enables or starts the daemon (same policy as `debian/`).
 - `render-aur.sh` — deterministic renderer, no deps beyond `bash`, `makepkg`.
@@ -32,23 +40,23 @@ version in its `depends` when the app needs something from a newer driver.
 ```sh
 packaging/arch/render-aur.sh --version 0.1.0 \
   --source-sha256 <64hex> --bin-x86_64-sha256 <64hex> \
-  --bin-aarch64-sha256 <64hex> --out dist/aur \
+  --bin-aarch64-sha256 <64hex> --app-deb-sha256 <64hex> --out dist/aur \
   [--source-tarball FILE] [--bin-x86_64-tarball FILE] \
-  [--bin-aarch64-tarball FILE]
+  [--bin-aarch64-tarball FILE] [--app-deb FILE]
 ```
 
 - Fails closed: bad `X.Y.Z`, non-hex/`SKIP` digests, missing inputs,
   digest mismatch, unexpected tarball contents, leftover placeholders,
   missing `makepkg`. Renders into a temp staging dir and swaps it over the
-  output dir (creating absent parents) only after all four packages
+  output dir (creating absent parents) only after all five packages
   succeed, so a failure during generation/metadata leaves prior output
   untouched. Once generation succeeds the staged tree replaces the output;
   final install I/O errors are not transactional.
 - Output: `dist/aur/{linux-trackpad-driver,linux-trackpad-driver-bin,
   linux-trackpad-driver-git}/{PKGBUILD,.SRCINFO,ltd.install}` and
-  `dist/aur/linux-trackpad-driver-app/{PKGBUILD,.SRCINFO}`,
+  `dist/aur/linux-trackpad-driver-app{,-bin}/{PKGBUILD,.SRCINFO}`,
   `.SRCINFO` via `makepkg --printsrcinfo`. Deterministic (re-run diffs clean).
-- `--*-tarball` (optional but recommended in CI): verifies the digest and
+- `--*-tarball` and `--app-deb` (optional but recommended in CI): verifies the digest and
   checks interior layout, see below.
 
 ## Release artifact contract (`release-tag.yml`)
@@ -77,7 +85,8 @@ packaging/arch/render-aur.sh --version 0.1.0 \
 Runtime deps `gcc-libs glibc systemd` (verified via `ldd`: libgcc_s, libc,
 libm); `makedepends=cargo` (+ `git` for `-git`); mutual
 `conflicts` across all three, `provides=(linux-trackpad-driver=$pkgver)` on
-`-bin` and `-git` (the app asks for a minimum version). Config behavior untouched.
+`-bin` and `-git` (the app asks for a minimum version), and
+`provides=(linux-trackpad-driver-bin=$pkgver)` on the other two (see above). Config behavior untouched.
 
 ## Embedded binary identity
 
@@ -99,7 +108,7 @@ so the version never goes backward at the first release. Static `pkgver` in
 ## Validation (this PR)
 
 - `bash -n` on all PKGBUILDs, `ltd.install`, `render-aur.sh`.
-- `makepkg --printsrcinfo` for all three variants (CI `aur` job).
+- `makepkg --printsrcinfo` for all variants (CI `aur` job).
 - Fixture roundtrip: `git archive` source tarball → `cargo fetch --locked`
   → `cargo build/test --frozen` with `CARGO_NET_OFFLINE=true` (no network
   in `build()` after `prepare()`); bin fixtures in release layout with
@@ -124,7 +133,7 @@ key, temp key file, noop/downgrade guards, unrelated files preserved).
   `release.published` (or a trusted manual retry that re-verifies the
   release is public): verify → render via `render-aur.sh` → push
   `linux-trackpad-driver` + `linux-trackpad-driver-bin` +
-  `linux-trackpad-driver-app`.
+  `linux-trackpad-driver-app` + `linux-trackpad-driver-app-bin`.
 - VCS: `.github/workflows/aur-git.yml` runs on packaging-relevant `main`
   pushes (or manual retry): regenerate `.SRCINFO` via
   `makepkg --printsrcinfo`, push `linux-trackpad-driver-git`.

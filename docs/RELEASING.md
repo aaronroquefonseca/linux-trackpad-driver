@@ -13,8 +13,9 @@ never publishes: the draft stays a draft until a human clicks Publish.
 `aur-stable.yml` runs on the `release.published` event (and only then, or on
 an explicit manual retry that re-verifies the release is already public). It
 publishes `linux-trackpad-driver` (source), `linux-trackpad-driver-bin`
-(prebuilt) and `linux-trackpad-driver-app` (Trackpad Studio, source) to AUR, gated on repo variable `ENABLE_AUR_STABLE=true` plus the
-`AUR_SSH_PRIVATE_KEY` secret.
+(prebuilt), `linux-trackpad-driver-app` (Trackpad Studio, source) and
+`linux-trackpad-driver-app-bin` (its release `.deb`) to AUR, gated on repo
+variable `ENABLE_AUR_STABLE=true` plus the `AUR_SSH_PRIVATE_KEY` secret.
 
 `aur-git.yml` replaces the old `nightly.yml` (deleted). It pushes
 `linux-trackpad-driver-git` after packaging-relevant `main` changes, gated on
@@ -30,7 +31,7 @@ git tag -s vX.Y.Z && git push origin vX.Y.Z
   -> release-tag.yml: build matrix, SHA256SUMS, git-cliff excerpt, draft
   -> maintainer reviews the draft, clicks Publish
   -> release.published -> aur-stable.yml: verify public+final,
-     download + checksum assets, render via render-aur.sh, push the three AUR repos
+     download + checksum assets, render via render-aur.sh, push the four AUR repos
 ```
 
 ## Embedded build identity
@@ -264,12 +265,13 @@ downgrade, published assets are never rewritten.
   git-cliff excerpt → **draft** GitHub Release (rerun-safe, never public).
 - `.github/workflows/aur-stable.yml` — `release.published` (or manual
   retry): verifies the release is public + final, checksums both arch
-  tarballs against SHA256SUMS, requires the checksummed BUILD_COMMIT to
+  tarballs and the app `.deb` against SHA256SUMS, requires the checksummed BUILD_COMMIT to
   equal the release commit (moved tags fail), requires that commit on
   upstream main, binds the source archive to the tag commit and version,
   renders all AUR trees via `render-aur.sh` on real Arch tooling, then
   pushes `linux-trackpad-driver` + `linux-trackpad-driver-bin` +
-  `linux-trackpad-driver-app` (master, append-only).
+  `linux-trackpad-driver-app` + `linux-trackpad-driver-app-bin` (master,
+  append-only).
 - `.github/workflows/aur-git.yml` — `main` pushes touching
   `packaging/arch/**`, `systemd/**`, `udev/**`, `config/default.toml`,
   `Cargo.toml`, `Cargo.lock` (or a manual retry targeting main — other refs
