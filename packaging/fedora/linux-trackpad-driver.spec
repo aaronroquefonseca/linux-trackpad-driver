@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.7
+Version:        0.1.8
 Release:        1%{?dist}
 Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
 License:        MIT OR Apache-2.0
@@ -94,6 +94,11 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Sat Dec 26 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.8-1
+- Let a force click end the click too, with a single release pulse.
+- Set how quick a lift counts as one release.
+- Warn about old copies in /etc that hide the packaged service.
+
 * Fri Dec 25 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.7-1
 - Smooth motion on every display, with less delay on Magic Trackpads.
 - Play the release pulse of a force click when its action ends.

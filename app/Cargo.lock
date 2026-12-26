@@ -435,7 +435,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "ltd-app"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "cairo-rs",
  "gtk4",

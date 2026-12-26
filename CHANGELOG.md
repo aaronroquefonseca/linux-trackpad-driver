@@ -1,3 +1,26 @@
+## [0.1.8] - 2026-12-26
+
+### Highlights
+
+- Let a force click end everything at once: with `release_mode = "all"` in `[force]`, easing off releases the click too and plays a single pulse. In Trackpad Studio it is "Always once" under "Buzz after a force click" ([#146](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/146)).
+- Set how quickly you have to lift for a force click to end with one pulse, with `single_release_ms` in `[haptics]` or "Time to lift" in the app. The default stays at 150 ms ([#146](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/146)).
+- Point out old copies of the service files in `/etc/systemd/system` and of the udev rules in `/etc/udev/rules.d`. They came from the old manual install steps and hide the packaged files, which can keep Trackpad Studio from working. The packages warn about them, and `ltd doctor` and the app show how to remove them ([#147](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/147)).
+- Install Trackpad Studio on Arch Linux without compiling it: `yay -S linux-trackpad-driver-app-bin` ([#145](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/145)).
+- Going back to 0.1.7 or older: remove `release_mode` and `single_release_ms` from your settings first, because older drivers reject files with settings they do not know.
+
+### Details
+
+#### Features
+
+- Choose how a force click lets go ([#146](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/146)) (haptics) ([3fa1fdb](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/3fa1fdb4a1697d6f6acad8eb4971fcf0b6e729da))
+- Add a prebuilt AUR package for Trackpad Studio ([#145](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/145)) (packaging) ([3fcdda6](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/3fcdda6da536c111cb7fc63f878cd0d09507679a))
+
+#### Bug Fixes
+
+- Point out old service files that hide the packaged ones ([#147](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/147)) (systemd) ([1e95584](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/1e95584ac18f2d8272f4c238a848fe2b5aad68b3))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.7...v0.1.8
+
 ## [0.1.7] - 2026-12-25
 
 ### Highlights

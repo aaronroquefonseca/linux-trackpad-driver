@@ -1,3 +1,11 @@
+linux-trackpad-driver (0.1.8-1) unstable; urgency=medium
+
+  * Let a force click end the click too, with a single release pulse.
+  * Set how quick a lift counts as one release.
+  * Warn about old copies in /etc that hide the packaged service.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Sat, 26 Dec 2026 14:52:00 +0000
+
 linux-trackpad-driver (0.1.7-1) unstable; urgency=medium
 
   * Smooth motion on every display, with less delay on Magic Trackpads.
