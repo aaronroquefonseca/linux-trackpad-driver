@@ -211,30 +211,20 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         let add: Picture = |cr, w, _, _| bars(cr, w, false);
         let options = vec![
             Choice {
-                value: Value::text("cut"),
+                values: vec![("force.transition_mode", Value::text("cut"))],
                 title: "Replace the click",
                 text: "Let go of the click, then start the force action",
                 picture: Some(replace),
             },
             Choice {
-                value: Value::text("continuous"),
+                values: vec![("force.transition_mode", Value::text("continuous"))],
                 title: "Add to the click",
                 text: "Keep the click held and add the force action",
                 picture: Some(add),
             },
         ];
         let title = "When a click becomes a force click";
-        every.insert(
-            0,
-            panel(&[&choices(
-                ctx,
-                "force.transition_mode",
-                title,
-                "",
-                None,
-                options,
-            )]),
-        );
+        every.insert(0, panel(&[&choices(ctx, title, "", None, options)]));
     }
     let every_title = heading("For every action");
     let every = panels(every);

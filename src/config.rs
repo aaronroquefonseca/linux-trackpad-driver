@@ -50,6 +50,10 @@ pub const MAX_TAP_TIME_MS: u16 = 1000;
 /// fire it, above 30 mm a hand cannot reach it.
 pub const MIN_PINCH_DISTANCE_MM: u16 = 3;
 pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
+/// Bounds for `[haptics] single_release_ms`: below 50 ms no lift is quick
+/// enough, above 1000 ms it is a pause.
+pub const MIN_SINGLE_RELEASE_MS: u16 = 50;
+pub const MAX_SINGLE_RELEASE_MS: u16 = 1000;
 
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
@@ -330,6 +334,10 @@ pub struct HapticsConfig {
     /// liftoff, as on macOS. `false` always plays both. Default true.
     #[serde(default = "default_single_release_haptic")]
     pub single_release_haptic: bool,
+    /// How long after the force action ended a liftoff still counts as one
+    /// go, in milliseconds (`50..=1000`, default 150).
+    #[serde(default = "default_single_release_ms")]
+    pub single_release_ms: u16,
 }
 
 /// Second pressure level. Requires `enhanced_clicks` to act.
@@ -358,6 +366,10 @@ pub struct ForceConfig {
     /// (default: release click keys first, then press force keys).
     #[serde(default = "default_transition_mode")]
     pub transition_mode: String,
+    /// What easing off a force press does: `"step"` (default) goes back to
+    /// the held click, `"all"` ends the click too, with one release pulse.
+    #[serde(default = "default_release_mode")]
+    pub release_mode: String,
     /// Modifier-to-button gap for fresh mixed slide and gesture combos and
     /// cut force fresh-presses, in milliseconds (`0..=500`, default 50). Extras go
     /// down + SYN first; pointer buttons follow on the monotonic pump
@@ -562,6 +574,9 @@ fn default_quiet_click() -> bool {
 fn default_single_release_haptic() -> bool {
     true
 }
+fn default_single_release_ms() -> u16 {
+    150
+}
 fn default_speed() -> u32 {
     100
 }
@@ -579,6 +594,9 @@ fn default_action_none() -> ActionBinding {
 }
 fn default_transition_mode() -> String {
     "cut".to_string()
+}
+fn default_release_mode() -> String {
+    "step".to_string()
 }
 fn default_combo_stagger_ms() -> u16 {
     50
@@ -623,6 +641,7 @@ impl Default for HapticsConfig {
             force_haptic: None,
             force_quiet_click: false,
             single_release_haptic: default_single_release_haptic(),
+            single_release_ms: default_single_release_ms(),
         }
     }
 }
@@ -637,6 +656,7 @@ impl Default for ForceConfig {
             force_4: default_action_none(),
             force_5: default_action_none(),
             transition_mode: default_transition_mode(),
+            release_mode: default_release_mode(),
             combo_stagger_ms: default_combo_stagger_ms(),
         }
     }
@@ -1064,6 +1084,20 @@ impl Config {
                 anyhow::bail!("invalid [force] transition_mode '{other}' (want continuous|cut)")
             }
         }
+        if !matches!(self.force.release_mode.as_str(), "step" | "all") {
+            anyhow::bail!(
+                "invalid [force] release_mode '{}' (want step|all)",
+                self.force.release_mode
+            );
+        }
+        if !(MIN_SINGLE_RELEASE_MS..=MAX_SINGLE_RELEASE_MS)
+            .contains(&self.haptics.single_release_ms)
+        {
+            anyhow::bail!(
+                "invalid [haptics] single_release_ms {} (want {MIN_SINGLE_RELEASE_MS}..={MAX_SINGLE_RELEASE_MS})",
+                self.haptics.single_release_ms
+            );
+        }
         if self.force.combo_stagger_ms > 500 {
             anyhow::bail!(
                 "invalid [force] combo_stagger_ms {} (want 0..=500)",
@@ -1325,6 +1359,11 @@ impl Config {
     /// false is `"continuous"` (force keys join held click keys).
     pub fn is_cut_transition(&self) -> bool {
         self.force.transition_mode == "cut"
+    }
+
+    /// True when the end of a force press ends the click under it (`"all"`).
+    pub fn force_ends_click(&self) -> bool {
+        self.force.release_mode == "all"
     }
 
     /// Whether the second pressure level is armed (`force_offset > 0`).
@@ -2265,6 +2304,23 @@ mod tests {
             .unwrap();
             c.validate().unwrap();
             assert_eq!(c.spoof.actions_follow_spoof, value == "true");
+        }
+    }
+
+    #[test]
+    fn force_release_settings_validate() {
+        for (line, ok) in [
+            ("[force]\nrelease_mode = \"step\"", true),
+            ("[force]\nrelease_mode = \"all\"", true),
+            ("[force]\nrelease_mode = \"both\"", false),
+            ("[haptics]\nhaptic = 2\nsingle_release_ms = 49", false),
+            ("[haptics]\nhaptic = 2\nsingle_release_ms = 50", true),
+            ("[haptics]\nhaptic = 2\nsingle_release_ms = 1000", true),
+            ("[haptics]\nhaptic = 2\nsingle_release_ms = 1001", false),
+        ] {
+            let parsed = Config::parse(&format!("schema_version = 1\n{line}\n"));
+            let valid = parsed.and_then(|cfg| cfg.validate());
+            assert_eq!(valid.is_ok(), ok, "{line}");
         }
     }
 

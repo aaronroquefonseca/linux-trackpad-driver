@@ -321,6 +321,8 @@ pub fn setting_name(key: &str) -> String {
         "haptics.force_haptic" => "Force click buzz",
         "haptics.force_quiet_click" => "Force click buzz style",
         "haptics.single_release_haptic" => "Buzz after a force click",
+        "haptics.single_release_ms" => "Time to lift after a force click",
+        "force.release_mode" => "When a force click ends",
         "force.force_offset" | "touchpad.force_pressure" => "Force click pressure",
         "force.transition_mode" => "When a click becomes a force click",
         "force.combo_stagger_ms" => "Pause between key and click",
@@ -363,6 +365,8 @@ pub fn value_name(key: &str, value: &Value) -> String {
             (_, "cut") => "replace".into(),
             (_, "continuous") => "add".into(),
             (_, "click") => "same as click".into(),
+            (_, "step") => "back to the click".into(),
+            (_, "all") => "end the click too".into(),
             (_, other) => other.into(),
         },
     }

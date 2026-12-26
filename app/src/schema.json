@@ -810,6 +810,16 @@
     },
     {
       "also": [],
+      "default": 150,
+      "key": "haptics.single_release_ms",
+      "max": 1000,
+      "min": 50,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": "ms"
+    },
+    {
+      "also": [],
       "default": 0,
       "key": "force.force_offset",
       "max": 255,
@@ -825,6 +835,17 @@
       ],
       "default": "cut",
       "key": "force.transition_mode",
+      "scope": "trackpad",
+      "type": "choice",
+      "unit": null
+    },
+    {
+      "choices": [
+        "step",
+        "all"
+      ],
+      "default": "step",
+      "key": "force.release_mode",
       "scope": "trackpad",
       "type": "choice",
       "unit": null

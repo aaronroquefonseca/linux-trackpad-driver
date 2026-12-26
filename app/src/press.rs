@@ -23,7 +23,11 @@ pub struct Feel {
     force_floor: f64,
     pub click_buzz: Option<Buzz>,
     pub force_buzz: Option<Buzz>,
-    pub one_release_buzz: bool,
+    /// Lifting less than this many ms after a force click ended is one release,
+    /// with one buzz. `None` = always two.
+    pub one_release_ms: Option<f64>,
+    /// The end of a force click ends the click too.
+    pub force_ends_click: bool,
     /// The pad's own switch clicks: no pressure is known.
     pub switch: bool,
 }
@@ -32,6 +36,10 @@ impl Feel {
     pub fn of(pad: &Trackpad, s: &Settings) -> Feel {
         let int = |key| s.int(pad, key) as f64;
         let buzz = |strength: f64, soft| (strength > 0.).then_some(Buzz { strength, soft });
+        let one_release_ms = s
+            .bool(pad, "haptics.single_release_haptic")
+            .then(|| int("haptics.single_release_ms"));
+        let force_ends_click = s.keys(pad, "force.release_mode") == "all";
         match pad.pressure {
             Pressure::Magic => {
                 let (click, margin) = (int("click.sensitivity"), int("click.margin"));
@@ -51,7 +59,8 @@ impl Feel {
                     force_floor: (click - margin).max(1.) + 1.,
                     click_buzz: buzz(strength / 255., soft("haptics.quiet_click")),
                     force_buzz: buzz(force_strength / 255., soft("haptics.force_quiet_click")),
-                    one_release_buzz: soft("haptics.single_release_haptic"),
+                    one_release_ms,
+                    force_ends_click,
                     switch: false,
                 }
             }
@@ -80,7 +89,8 @@ impl Feel {
                     force_floor: click,
                     click_buzz: buzz(strength, false),
                     force_buzz: buzz(strength, false),
-                    one_release_buzz: s.bool(pad, "haptics.single_release_haptic"),
+                    one_release_ms,
+                    force_ends_click,
                     switch: false,
                 }
             }
@@ -98,7 +108,8 @@ impl Feel {
             force_floor: 25.,
             click_buzz: None,
             force_buzz: None,
-            one_release_buzz: true,
+            one_release_ms: None,
+            force_ends_click: false,
             switch: true,
         }
     }
@@ -124,11 +135,9 @@ pub struct Level {
     pub force: bool,
     /// When the buzz for easing off a force click played.
     eased_at: Option<f64>,
+    /// The click ended with the force click, but the finger still presses.
+    ended: bool,
 }
-
-/// Lifting this soon after a force click ended is one release, as in the
-/// driver.
-const RELEASE_MERGE_MS: f64 = 150.;
 
 impl Level {
     /// Moves to pressure `p` at `now` ms and returns what happened, with its
@@ -136,7 +145,8 @@ impl Level {
     pub fn step(&mut self, (now, p): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
         let mut out = vec![];
         let (was_down, was_forced) = (self.click, self.force);
-        if !self.click && p >= feel.click {
+        self.ended &= p > feel.release;
+        if !self.click && !self.ended && p >= feel.click {
             *self = Level {
                 click: true,
                 ..Default::default()
@@ -155,14 +165,19 @@ impl Level {
                 .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
         {
             self.force = false;
-            self.eased_at = feel.force_buzz.map(|_| now);
-            out.push((Event::Ease, feel.force_buzz));
+            if feel.force_ends_click {
+                let click_buzz = feel.click_buzz.filter(|_| self.click);
+                out.push((Event::Release, feel.force_buzz.or(click_buzz)));
+                (self.click, self.ended) = (false, p > feel.release);
+            } else {
+                self.eased_at = feel.force_buzz.map(|_| now);
+                out.push((Event::Ease, feel.force_buzz));
+            }
         }
         if was_down && self.click && p <= feel.release {
             self.click = false;
-            let played = self
-                .eased_at
-                .is_some_and(|at| feel.one_release_buzz && now - at < RELEASE_MERGE_MS);
+            let eased = self.eased_at.zip(feel.one_release_ms);
+            let played = eased.is_some_and(|(at, quick)| now - at < quick);
             out.push((Event::Release, feel.click_buzz.filter(|_| !played)));
         }
         out
@@ -430,12 +445,42 @@ mod tests {
             steps.flat_map(|at| level.step(at, feel)).last()
         };
         assert_eq!(last(&feel), Some((Release, None)));
+        let longer = [("haptics.single_release_ms", Value::Int(299))];
+        s.set(&pads[0], Scope::All, &longer).unwrap();
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!(events(&feel, &pause)[2..], [(Ease, true), (Release, false)]);
         let twice = [("haptics.single_release_haptic", Value::Bool(false))];
         s.set(&pads[0], Scope::All, &twice).unwrap();
         let both = [(Ease, true), (Release, true)];
         let feel = Feel::of(&pads[0], &s);
         assert_eq!(events(&feel, &path)[2..], both);
         assert_eq!(last(&feel), Some((Release, feel.click_buzz)));
+    }
+
+    #[test]
+    fn the_end_of_a_force_click_can_end_the_click_too() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        use Event::*;
+        let all = [("force.release_mode", Value::text("all"))];
+        s.set(&pads[0], Scope::All, &all).unwrap();
+        // The finger has to lift before the next click, but can push again.
+        let path = [40., 200., 40., 40., 200., 40., 0., 40.];
+        let mut expected = [
+            (Click, true),
+            (Force, true),
+            (Release, true),
+            (Force, true),
+            (Release, true),
+            (Click, true),
+        ];
+        assert_eq!(events(&Feel::of(&pads[0], &s), &path), expected);
+        // Without a force buzz the click's plays, if there was a click.
+        let quiet = [("haptics.force_haptic", Value::Int(0))];
+        s.set(&pads[0], Scope::All, &quiet).unwrap();
+        for i in [1, 3, 4] {
+            expected[i].1 = false;
+        }
+        assert_eq!(events(&Feel::of(&pads[0], &s), &path), expected);
     }
 
     #[test]

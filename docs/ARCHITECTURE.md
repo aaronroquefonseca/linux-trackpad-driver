@@ -126,8 +126,11 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   sets held; a code held by both stays down until both release); a drop below
   the first release clears both. Disabling mid-hold clears force (proxy releases).
 - The force release pulse plays when the force latch ends. With
-  `single_release_haptic` a full liftoff less than 150 ms later (or in the same
-  report) plays no second pulse; a later one plays the first-level pulse.
+  `single_release_haptic` a full liftoff less than `single_release_ms` later (or
+  in the same report) plays no second pulse; a later one plays the first-level
+  pulse. With `release_mode = "all"` the end of the force latch also releases
+  the click on the wire. Its latch stays until the pressure drops below the
+  first release, so the rest of the press cannot click again.
 - One fresh edge per frame from idle (old `Released` admits `Pressed` only):
   a deep jump latches first this report, force follows next report while held
   deep; an already-latched first level takes the force edge immediately.
@@ -205,10 +208,12 @@ quiet_click = true
 # force_haptic omit = inherit haptic
 force_quiet_click = false
 single_release_haptic = true  # one pulse for a quick lift off force; false = always two
+single_release_ms = 150   # 50..1000, how quick
 [force]
 force_offset = 0          # 0 disables; e.g. 130 -> 160 with sensitivity 30
 force_1 = "none"          # force_1..5 + transition_mode + combo_stagger_ms
 transition_mode = "cut"   # continuous|cut
+release_mode = "step"     # step|all
 combo_stagger_ms = 50     # 0..500
 [slide]
 slide_1 = "none"          # slide_1..5, e.g. slide_5 super+left

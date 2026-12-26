@@ -163,9 +163,16 @@ pub fn settings() -> &'static [Setting] {
             None,
             Rule::Switch,
         );
+        let quick = number(
+            config::MIN_SINGLE_RELEASE_MS.into(),
+            config::MAX_SINGLE_RELEASE_MS.into(),
+        );
+        add("haptics.single_release_ms", Trackpad, Some("ms"), quick);
         add("force.force_offset", Trackpad, None, byte());
         let transition = Rule::Choice(&["cut", "continuous"]);
         add("force.transition_mode", Trackpad, None, transition);
+        let release = Rule::Choice(&["step", "all"]);
+        add("force.release_mode", Trackpad, None, release);
         let stagger = number(0, 500);
         add("force.combo_stagger_ms", Trackpad, Some("ms"), stagger);
         for n in 1..=5 {
@@ -278,7 +285,7 @@ impl Abilities {
             ("force", "combo_stagger_ms") => true,
             ("force", _) => self.has_pressure,
             ("spoof", _) if level == "force" => self.has_pressure,
-            ("haptics", "single_release_haptic") => self.has_haptics,
+            ("haptics", "single_release_haptic" | "single_release_ms") => self.has_haptics,
             ("haptics", _) => self.is_apple,
             ("touchpad", "device") => !self.is_apple,
             ("touchpad", "haptic_strength") => !self.is_apple && self.has_haptics,
@@ -694,10 +701,15 @@ mod tests {
             ("slide.slide_4", [true, true, true, true, false]),
             ("force.force_1", [true, false, true, true, false]),
             ("force.force_offset", [true, false, false, false, false]),
+            ("force.release_mode", [true, false, true, true, false]),
             ("force.combo_stagger_ms", [true, true, true, true, true]),
             ("haptics.haptic", [true, false, false, false, false]),
             (
                 "haptics.single_release_haptic",
+                [true, false, false, true, false],
+            ),
+            (
+                "haptics.single_release_ms",
                 [true, false, false, true, false],
             ),
             ("gesture.tap_time_ms", [true, true, true, true, false]),

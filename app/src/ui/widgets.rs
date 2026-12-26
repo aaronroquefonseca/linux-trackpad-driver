@@ -437,17 +437,17 @@ impl Slider {
 pub type Picture = fn(&Context, f64, f64, Color);
 
 pub struct Choice {
-    pub value: Value,
+    /// What it sets. It is on when all of them apply.
+    pub values: Vec<(&'static str, Value)>,
     pub title: &'static str,
     /// Empty for all of them = shown in one line.
     pub text: &'static str,
     pub picture: Option<Picture>,
 }
 
-/// Two or more explained options for one setting.
+/// Two or more explained options.
 pub fn choices(
     ctx: &Ctx,
-    key: &'static str,
     title: &str,
     part: &'static str,
     play: Option<Event>,
@@ -457,10 +457,21 @@ pub fn choices(
     name.set_hexpand(true);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     top.append(&name);
-    let default = ctx.read(|s| s.settings.catalog.specs[key].default.clone());
-    top.append(&origin(ctx, vec![key], vec![(key, default)]));
+    let mut keys: Vec<_> = options
+        .iter()
+        .flat_map(|o| &o.values)
+        .map(|v| v.0)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    let default = |s: &State| {
+        let of = |key: &&'static str| (*key, s.settings.catalog.specs[*key].default.clone());
+        keys.iter().map(of).collect()
+    };
+    let reset = ctx.read(default);
+    top.append(&origin(ctx, keys, reset));
     let row = gtk::Box::builder().spacing(8).homogeneous(true).build();
-    let mut buttons: Vec<(gtk::ToggleButton, Value)> = vec![];
+    let mut buttons: Vec<(gtk::ToggleButton, Vec<(&str, Value)>)> = vec![];
     // Short ones fit beside the title.
     let short = options.iter().all(|o| o.text.is_empty());
     for option in options {
@@ -493,21 +504,23 @@ pub fn choices(
             .css_classes(["choice"])
             .build();
         button.set_group(buttons.first().map(|b| &b.0));
-        let (c, value) = (ctx.clone(), option.value.clone());
+        let (c, values) = (ctx.clone(), option.values.clone());
         button.connect_toggled(move |b| {
             if b.is_active() && !c.syncing.get() {
-                c.set(key, value.clone());
+                c.set_many(&values);
                 if let Some(event) = play {
                     c.buzz(event);
                 }
             }
         });
         row.append(&button);
-        buttons.push((button, option.value));
+        buttons.push((button, option.values));
     }
     ctx.on_sync(move |s| {
-        let now = s.settings.get(s.pad(), key);
-        buttons.iter().for_each(|(b, v)| b.set_active(v == now));
+        let applies = |v: &(&str, Value)| s.settings.get(s.pad(), v.0) == &v.1;
+        buttons
+            .iter()
+            .for_each(|(b, values)| b.set_active(values.iter().all(applies)));
     });
     let out = column(6, &[top.upcast_ref()]);
     if short {

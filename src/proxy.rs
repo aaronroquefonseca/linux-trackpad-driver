@@ -281,10 +281,6 @@ impl From<&Config> for ProxySettings {
 /// collapse the gap.
 const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5);
 
-/// With `single_release_haptic`, a full liftoff this soon after the force
-/// level ended is one release and its pulse has already played.
-const RELEASE_MERGE: std::time::Duration = std::time::Duration::from_millis(150);
-
 /// How long a gesture's keys stay down. Same as the shortest click, which the
 /// release debounce holds this long.
 const GESTURE_HOLD: std::time::Duration =
@@ -372,8 +368,12 @@ pub struct ClickProxy<G, U, H, S> {
     /// The slide level never pulses (touch is silent): no flag, no debt.
     force_haptic: bool,
     /// When the force release pulse played with the first level still held.
-    /// See [`RELEASE_MERGE`].
+    /// With `single_release_haptic`, a full liftoff less than
+    /// `single_release_ms` later is one release and plays no other pulse.
     force_released_at: Option<std::time::Instant>,
+    /// The end of the force level ended the click too (`release_mode`
+    /// `"all"`), while the pressure still latches the first level.
+    click_ended: bool,
     /// Cut-mode deferred force press: the force edge (frame N) emits the
     /// level-1/slide release + SYN, the fresh force-combo modifiers land
     /// once `now - released_at >= CUT_REPRESS_GAP` (5 ms floor on the
@@ -484,6 +484,7 @@ where
             pressed_haptic: false,
             force_haptic: false,
             force_released_at: None,
+            click_ended: false,
             pending_force: None,
             pending_buttons: None,
             native_pad: None,
@@ -840,6 +841,7 @@ where
         self.pressed_haptic = false;
         self.force_haptic = false;
         self.force_released_at = None;
+        self.click_ended = false;
         // Owned detach ends the session: retire queued pulses (tagged with
         // the old generation/target) so they never fire on the next node.
         self.haptic.retire_session();
@@ -945,8 +947,10 @@ where
                 // so disconnect always wins.
                 let gesture_advanced = self.advance_gesture_press(now)?;
                 let was_first = self.machine.active().is_some();
-                let was_force = self.machine.force_active().is_some();
+                let was_force = self.machine.force_active().cloned();
                 let released = self.machine.advance_releases_at(now);
+                self.note_force_end(was_force.as_ref(), cfg);
+                let was_force = was_force.is_some();
                 if released {
                     self.report_live(None, Vec::new());
                 }
@@ -1030,7 +1034,7 @@ where
                 &frame.fingers
             };
         let was_first = self.machine.active().is_some();
-        let was_force = self.machine.force_active().is_some();
+        let was_force = self.machine.force_active().cloned();
         let was_slide = self.machine.slide_active().cloned();
         let edges = match self.machine.update_at(clickable, frame.clicks, cfg, now) {
             Ok(e) => e,
@@ -1039,6 +1043,8 @@ where
                 return Ok((None, PumpActivity::Frame));
             }
         };
+        self.note_force_end(was_force.as_ref(), cfg);
+        let was_force = was_force.is_some();
         if self.feed.is_watched() {
             let edges = [&edges.slide, &edges.first, &edges.force];
             let presses = edges.into_iter().flatten().filter(|press| !press.is_none());
@@ -1236,7 +1242,7 @@ where
         let own_click = (self.native_pad.is_some() && buttons != 0).then_some("click");
         let levels = [
             (machine.force_active(), "force"),
-            (machine.active(), "click"),
+            (machine.active().filter(|_| !self.click_ended), "click"),
             (machine.slide_active(), "slide"),
         ];
         self.feed.report(Sample {
@@ -1355,6 +1361,15 @@ where
         Ok(())
     }
 
+    /// Called after each machine step with the force press from before it.
+    /// A force level without an action is not a force press.
+    fn note_force_end(&mut self, was_force: Option<&ClickEvent>, cfg: &Config) {
+        let ended = was_force.is_some_and(|press| !press.is_none())
+            && self.machine.force_active().is_none();
+        self.click_ended = self.machine.active().is_some()
+            && (self.click_ended || ended && cfg.force_ends_click());
+    }
+
     /// Complete pressure-latch transitions on both reports and idle polls.
     /// Cancels pending presses before any of their deadlines are serviced.
     fn finish_pressure_releases(
@@ -1368,7 +1383,7 @@ where
         let first_gone = was_first && self.machine.active().is_none();
         let force_gone = was_force && self.machine.force_active().is_none();
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
-        if first_gone {
+        if first_gone || (force_gone && self.click_ended) {
             // Full release clears both levels. The physical bit rides
             // along so a still-held hardware button suppresses the
             // latch's left-up (no 0-then-1 flutter in one frame).
@@ -1378,10 +1393,11 @@ where
             // sleep (old inserts one between the two): the pump thread must
             // not stall on a release frame.
             let eased_off = self.force_released_at.take();
-            let merge = cfg.haptics.single_release_haptic
-                && (self.force_haptic
-                    || eased_off
-                        .is_some_and(|at| now.saturating_duration_since(at) < RELEASE_MERGE));
+            let quick = std::time::Duration::from_millis(cfg.haptics.single_release_ms.into());
+            let merge = (self.force_haptic
+                && (cfg.haptics.single_release_haptic || cfg.force_ends_click()))
+                || (cfg.haptics.single_release_haptic
+                    && eased_off.is_some_and(|at| now.saturating_duration_since(at) < quick));
             self.fire_release(
                 clicks::ClickLevel::Force,
                 haptic_pressure,
@@ -2052,7 +2068,7 @@ where
             .count();
         let status = if self.machine.force_active().is_some() {
             "force"
-        } else if self.machine.active().is_some()
+        } else if (self.machine.active().is_some() && !self.click_ended)
             || (self.native_pad.is_some() && ClickMachine::physical_button(frame.clicks))
         {
             "click"
@@ -5710,6 +5726,7 @@ mod tests {
                 force_haptic: Some(1),
                 force_quiet_click: false,
                 single_release_haptic: false,
+                ..Default::default()
             },
             force: crate::config::ForceConfig {
                 force_offset: 130,
@@ -7780,6 +7797,7 @@ mod tests {
                 force_haptic: Some(1),
                 force_quiet_click: false,
                 single_release_haptic: false,
+                ..Default::default()
             },
             force: crate::config::ForceConfig {
                 force_offset: 130,
@@ -11286,7 +11304,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
     }
 
     /// Release pulses played at each `(pressure, at_ms)` report.
-    fn release_pulses(single: bool, reports: &[(u8, u64)]) -> Vec<Vec<(u8, bool)>> {
+    fn release_pulses(cfg: &Config, reports: &[(u8, u64)]) -> Vec<Vec<(u8, bool)>> {
         let sinks = TestSinks::new();
         let haptic = Arc::new(FakeHaptic::new());
         let frames = reports
@@ -11294,13 +11312,11 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             .map(|&(pressure, _)| Ok(Some(frame(vec![finger(1, pressure, 0, 0)], 0))))
             .collect();
         let mut px = drive_ready_proxy(&sinks, &haptic, frames);
-        let mut cfg = owner_cfg();
-        cfg.haptics.single_release_haptic = single;
         let t0 = std::time::Instant::now();
         reports
             .iter()
             .map(|&(_, at)| {
-                px.handle_frame_at(&cfg, t0 + std::time::Duration::from_millis(at))
+                px.handle_frame_at(cfg, t0 + std::time::Duration::from_millis(at))
                     .unwrap();
                 std::mem::take(&mut *haptic.releases.lock().unwrap())
             })
@@ -11312,27 +11328,94 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         let force = vec![(30, false)];
         let click = vec![(30, true)];
         let none = Vec::new();
+        let mut cfg = owner_cfg();
+        cfg.haptics.single_release_haptic = true;
 
         // A lift that passes through the first level: one pulse, at once.
         let lift = [(50, 0), (200, 60), (100, 120), (10, 269)];
-        let pulses = release_pulses(true, &lift);
+        let pulses = release_pulses(&cfg, &lift);
         assert_eq!(pulses[2..], [force.clone(), none.clone()]);
         // Staying at the first level: its own end is felt too.
         let pause = [(50, 0), (200, 60), (100, 120), (10, 270)];
-        let pulses = release_pulses(true, &pause);
+        let pulses = release_pulses(&cfg, &pause);
         assert_eq!(pulses[2..], [force.clone(), click.clone()]);
         // Straight from the force level to nothing: one pulse.
         let direct = [(50, 0), (200, 60), (10, 120)];
-        assert_eq!(release_pulses(true, &direct)[2], force);
+        assert_eq!(release_pulses(&cfg, &direct)[2], force);
         // Back to force and then a pause: the first ease-off does not count.
         let again = [(50, 0), (200, 60), (100, 120), (200, 130), (10, 190)];
-        let pulses = release_pulses(true, &again);
-        assert_eq!(pulses[2..], [force.clone(), none, force.clone()]);
+        let pulses = release_pulses(&cfg, &again);
+        assert_eq!(pulses[2..], [force.clone(), none.clone(), force.clone()]);
+
+        // A longer time for one release.
+        cfg.haptics.single_release_ms = 300;
+        let slow = |at| [(50, 0), (200, 60), (100, 120), (10, at)];
+        assert_eq!(release_pulses(&cfg, &slow(419))[3], none);
+        assert_eq!(release_pulses(&cfg, &slow(420))[3], click);
 
         // Off: always both.
-        let pulses = release_pulses(false, &lift);
+        cfg.haptics.single_release_haptic = false;
+        let pulses = release_pulses(&cfg, &lift);
         assert_eq!(pulses[2..], [force.clone(), click.clone()]);
-        assert_eq!(release_pulses(false, &direct)[2], [force, click].concat());
+        assert_eq!(release_pulses(&cfg, &direct)[2], [force, click].concat());
+    }
+
+    #[test]
+    fn the_end_of_a_force_press_can_end_the_click_too() {
+        let reports = |pressures: &[u8]| {
+            let frame = |&pressure| Ok(Some(frame(vec![finger(1, pressure, 0, 0)], 1)));
+            pressures.iter().map(frame).collect::<Vec<_>>()
+        };
+        for transition in ["cut", "continuous"] {
+            for single in [true, false] {
+                let mut cfg = owner_cfg();
+                cfg.force.force_1 = "right".into();
+                cfg.force.transition_mode = transition.into();
+                cfg.force.release_mode = "all".into();
+                cfg.haptics.single_release_haptic = single;
+                let sinks = TestSinks::new();
+                let haptic = Arc::new(FakeHaptic::new());
+                // Click, force, ease off, wait, force again, ease off, lift.
+                let path = [60, 200, 200, 60, 60, 200, 60, 10, 60];
+                let mut px = drive_ready_proxy(&sinks, &haptic, reports(&path));
+                let t0 = std::time::Instant::now();
+                let mut steps = (0..path.len() as u64).map(|i| {
+                    px.handle_frame_at(&cfg, ms_after(t0, i * 200)).unwrap();
+                    (
+                        key_values(&sinks.pointer, BTN_LEFT).last() == Some(&1),
+                        key_values(&sinks.pointer, BTN_RIGHT).last() == Some(&1),
+                        haptic.releases.lock().unwrap().len(),
+                    )
+                });
+                let left = transition == "continuous";
+                let expected = [
+                    (true, false, 0),
+                    (left, left, 0),
+                    (left, true, 0),
+                    (false, false, 1),
+                    (false, false, 1),
+                    (false, true, 1),
+                    (false, false, 2),
+                    (false, false, 2),
+                    (true, false, 2),
+                ];
+                for (i, expected) in expected.into_iter().enumerate() {
+                    assert_eq!(steps.next(), Some(expected), "{transition} {single} {i}");
+                }
+            }
+        }
+
+        let mut cfg = owner_cfg();
+        cfg.force.release_mode = "all".into();
+        // Without a force pulse the click's own one plays, once.
+        cfg.haptics.force_haptic = Some(0);
+        let path = [(50, 0), (200, 200), (100, 400), (10, 600)];
+        let pulses = release_pulses(&cfg, &path);
+        assert_eq!(pulses.concat(), [(30, true)]);
+        assert_eq!(pulses[2].len(), 1);
+        // A force level without an action does not end the click.
+        cfg.force.force_1 = "none".into();
+        assert_eq!(release_pulses(&cfg, &path)[3], [(30, true)]);
     }
 
     #[test]
