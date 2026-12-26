@@ -21,6 +21,10 @@ have. Without one, `-app-bin` also installs `linux-trackpad-driver-bin`, and `-a
 compiles `linux-trackpad-driver`. To pick another, name it in the same command:
 `yay -S linux-trackpad-driver-git linux-trackpad-driver-app-bin`.
 
+If you installed `linux-trackpad-driver` before 0.1.7-3, or `-git` before
+2026-12-27, run `yay -S` with its name once before `-app-bin`. Otherwise pacman
+offers to replace it with `linux-trackpad-driver-bin`.
+
 Install the `.deb` or `.rpm` like the driver's, with `sudo apt install ./FILE` or
 `sudo dnf install ./FILE`.
 
