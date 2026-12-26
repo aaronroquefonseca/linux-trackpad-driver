@@ -105,11 +105,16 @@ expect_fail "conflicting tag aliases rejected" "$REL/check-release-json.sh" v9.9
 ASSETS="$TMP_BASE/assets"; mkdir -p "$ASSETS"
 echo "fake x86_64 payload" > "$ASSETS/linux-trackpad-driver-v9.9.9-x86_64-unknown-linux-gnu.tar.gz"
 echo "fake aarch64 payload" > "$ASSETS/linux-trackpad-driver-v9.9.9-aarch64-unknown-linux-gnu.tar.gz"
-( cd "$ASSETS" && sha256sum -- linux-trackpad-driver-v9.9.9-*.tar.gz > SHA256SUMS )
+echo "fake app payload" > "$ASSETS/linux-trackpad-driver-app_9.9.9-1_amd64.deb"
+( cd "$ASSETS" && sha256sum -- linux-trackpad-driver-v9.9.9-*.tar.gz ./*.deb > SHA256SUMS )
 OUT="$("$REL/verify-assets.sh" 9.9.9 "$ASSETS")" || { echo "FAIL: manifest accepts exact assets" >&2; exit 1; }
 ok "manifest accepts exact assets"
 must_pipe "x86_64 digest reported" '^BIN_X86_64_SHA=[0-9a-f]\{64\}$' "$OUT"
 must_pipe "aarch64 digest reported" '^BIN_AARCH64_SHA=[0-9a-f]\{64\}$' "$OUT"
+must_pipe "app digest reported" '^APP_DEB_SHA=[0-9a-f]\{64\}$' "$OUT"
+mv "$ASSETS/linux-trackpad-driver-app_9.9.9-1_amd64.deb" "$TMP_BASE/app.deb"
+expect_fail "missing app .deb fails" "$REL/verify-assets.sh" 9.9.9 "$ASSETS"
+mv "$TMP_BASE/app.deb" "$ASSETS/linux-trackpad-driver-app_9.9.9-1_amd64.deb"
 echo "tampered" > "$ASSETS/linux-trackpad-driver-v9.9.9-x86_64-unknown-linux-gnu.tar.gz"
 expect_fail "digest mismatch fails before push" "$REL/verify-assets.sh" 9.9.9 "$ASSETS"
 rm "$ASSETS/linux-trackpad-driver-v9.9.9-aarch64-unknown-linux-gnu.tar.gz"
@@ -366,8 +371,9 @@ mk_sv_assets() { # dir version build_sha
   mkdir -p "$1"
   echo "x86 $2 $3" > "$1/linux-trackpad-driver-v$2-x86_64-unknown-linux-gnu.tar.gz"
   echo "arm $2 $3" > "$1/linux-trackpad-driver-v$2-aarch64-unknown-linux-gnu.tar.gz"
+  echo "app $2 $3" > "$1/linux-trackpad-driver-app_$2-1_amd64.deb"
   printf '%s' "$3" > "$1/BUILD_COMMIT"
-  ( cd "$1" && sha256sum -- linux-trackpad-driver-v*.tar.gz BUILD_COMMIT > SHA256SUMS )
+  ( cd "$1" && sha256sum -- linux-trackpad-driver-v*.tar.gz ./*.deb BUILD_COMMIT > SHA256SUMS )
 }
 mk_src_tar() { # out version
   rm -rf "$SV/srctree" && mkdir -p "$SV/srctree/linux-trackpad-driver-$2"
@@ -513,7 +519,8 @@ assert_grep "$WF/aur-git.yml" 'include-hidden-files' "-git evidence keeps hidden
 assert_grep "$WF/aur-git.yml" 'packaging/release/publish-aur.sh' "-git watches its shared publisher"
 assert_grep "$WF/aur-git.yml" 'openssh' "-git installs an ssh client"
 assert_grep "$WF/aur-stable.yml" 'openssh' "stable push installs an ssh client"
-assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app' "stable push includes the app"
+assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app ' "stable push includes the app"
+assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app-bin ' "stable push includes the prebuilt app"
 assert_grep "$REL/publish-aur.sh" 'aur\.archlinux\.org ssh-ed25519' "AUR host key pinned, no ssh-keyscan"
 
 # 10. real makepkg payload check for the prebuilt variant ------------------------
@@ -543,6 +550,15 @@ else
   tar -C "$PAY/stage" -czf "$PAY/bin-arm.tar.gz" "$arm_top"
   BXS="$(sha256sum "$PAY/bin-x86.tar.gz" | awk '{print $1}')"
   BAS="$(sha256sum "$PAY/bin-arm.tar.gz" | awk '{print $1}')"
+  # A .deb is an ar archive around data.tar; package() only reads that part.
+  mkdir -p "$PAY/deb/usr/bin" "$PAY/deb/usr/share/applications" \
+    "$PAY/deb/usr/share/doc/linux-trackpad-driver-app"
+  echo "fake app" > "$PAY/deb/usr/bin/ltd-app"
+  echo "terms" > "$PAY/deb/usr/share/doc/linux-trackpad-driver-app/copyright"
+  echo "entry" > "$PAY/deb/usr/share/applications/io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop"
+  tar -C "$PAY/deb" -czf "$PAY/data.tar.gz" ./usr
+  ( cd "$PAY" && ar rc app.deb data.tar.gz )
+  APS="$(sha256sum "$PAY/app.deb" | awk '{print $1}')"
   SRC_TAR="$PAY/src.tar.gz"
   # Working-tree snapshot (never relies on .git: CI checkout may be a
   # .git-less archive export when git is missing at checkout time).
@@ -553,10 +569,10 @@ else
   SRC_SHA="$(sha256sum "$SRC_TAR" | awk '{print $1}')"
   if ! "$REPO_ROOT/packaging/arch/render-aur.sh" --version 9.9.9 \
     --source-sha256 "$SRC_SHA" --bin-x86_64-sha256 "$BXS" \
-    --bin-aarch64-sha256 "$BAS" --out "$PAY/aur" \
+    --bin-aarch64-sha256 "$BAS" --app-deb-sha256 "$APS" --out "$PAY/aur" \
     --source-tarball "$SRC_TAR" \
     --bin-x86_64-tarball "$PAY/bin-x86.tar.gz" \
-    --bin-aarch64-tarball "$PAY/bin-arm.tar.gz" >/dev/null; then
+    --bin-aarch64-tarball "$PAY/bin-arm.tar.gz" --app-deb "$PAY/app.deb" >/dev/null; then
     echo "FAIL: renderer accepts the release-layout fixtures" >&2; exit 1
   fi
   ok "renderer accepts the release-layout fixtures"
@@ -568,6 +584,17 @@ else
     echo "FAIL: real makepkg builds the -bin payload" >&2; exit 1
   fi
   ok "real makepkg builds the -bin payload"
+  APP_PKG="$PAY/aur/linux-trackpad-driver-app-bin"
+  cp "$PAY/app.deb" "$APP_PKG/linux-trackpad-driver-app_9.9.9-1_amd64.deb"
+  # The .deb lies beside the PKGBUILD, so makepkg downloads nothing; -d: the
+  # driver it depends on is not installed here.
+  if ! ( cd "$APP_PKG" && makepkg -d --noconfirm --noprogressbar >/dev/null 2>&1 ); then
+    echo "FAIL: real makepkg builds the app -bin payload" >&2; exit 1
+  fi
+  APP_FILES="$(bsdtar -tf "$APP_PKG"/linux-trackpad-driver-app-bin-9.9.9-1-x86_64.pkg.tar*)"
+  must_pipe "app -bin payload has the app" '^usr/bin/ltd-app$' "$APP_FILES"
+  must_pipe "app -bin payload has the license" \
+    '^usr/share/licenses/linux-trackpad-driver-app-bin/copyright$' "$APP_FILES"
 fi
 
 echo "release-scripts: all $pass checks passed"

@@ -7,6 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 for f in packaging/arch/PKGBUILD-git packaging/arch/PKGBUILD-stable.in \
          packaging/arch/PKGBUILD-bin.in packaging/arch/PKGBUILD-app.in \
+         packaging/arch/PKGBUILD-app-bin.in \
          packaging/arch/render-aur.sh \
          packaging/arch/ltd.install systemd/system-sleep/ltd-resume; do
   bash -n "$f"
@@ -47,21 +48,28 @@ done
 S_SHA="$(sha256sum "/tmp/aur-fixtures/source-${VER}.tar.gz" | awk '{print $1}')"
 X_SHA="$(sha256sum "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" | awk '{print $1}')"
 A_SHA="$(sha256sum "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz" | awk '{print $1}')"
+# Only a digest here; test-release-scripts.sh builds the package from a fixture.
+D_SHA="$(printf app | sha256sum | awk '{print $1}')"
 packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out /tmp/aur-out \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out /tmp/aur-out \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz"
 packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out /tmp/aur-out2
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out /tmp/aur-out2
 diff -r /tmp/aur-out /tmp/aur-out2
 grep -q "sha256sums = $S_SHA" /tmp/aur-out/linux-trackpad-driver/.SRCINFO
 grep -q "sha256sums = $S_SHA" /tmp/aur-out/linux-trackpad-driver-app/.SRCINFO
 # The app asks for a driver version, so every driver package must state its own.
 grep -q "provides = linux-trackpad-driver=$VER" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q 'provides = linux-trackpad-driver=' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO
+# The prebuilt app asks for the prebuilt driver; the others stand in for it.
+grep -q "sha256sums = $D_SHA" /tmp/aur-out/linux-trackpad-driver-app-bin/.SRCINFO
+grep -q 'depends = linux-trackpad-driver-bin>=' /tmp/aur-out/linux-trackpad-driver-app-bin/.SRCINFO
+grep -q "provides = linux-trackpad-driver-bin=$VER" /tmp/aur-out/linux-trackpad-driver/.SRCINFO
+grep -q 'provides = linux-trackpad-driver-bin=' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO
 grep -q "sha256sums_x86_64 = $X_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q "sha256sums_aarch64 = $A_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q 'sha256sums = SKIP' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO
@@ -78,7 +86,7 @@ tar -C "$RDIR/src" -czf "$RDIR/long-valid.tar.gz" "linux-trackpad-driver-${VER}"
 LV_SHA="$(sha256sum "$RDIR/long-valid.tar.gz" | awk '{print $1}')"
 packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$LV_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/out-long" \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/out-long" \
   --source-tarball "$RDIR/long-valid.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz"
@@ -127,7 +135,7 @@ EOF
 EV_SHA="$(sha256sum "$RDIR/evil.tar.gz" | awk '{print $1}')"
 if packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$EV_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/out-evil" \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/out-evil" \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "$RDIR/evil.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz" 2>/dev/null; then
@@ -144,7 +152,7 @@ for unit in linux-trackpad-driver-reconnect@.service linux-trackpad-driver-resum
   NS_SHA="$(sha256sum "$RDIR/nosvc.tar.gz" | awk '{print $1}')"
   if packaging/arch/render-aur.sh --version "$VER" \
     --source-sha256 "$NS_SHA" --bin-x86_64-sha256 "$X_SHA" \
-    --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/out-nosvc" \
+    --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/out-nosvc" \
     --source-tarball "$RDIR/nosvc.tar.gz" \
     --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
     --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz" 2>/dev/null; then
@@ -159,7 +167,7 @@ chmod +x "$RDIR/fakebin/makepkg"
 echo 'sentinel-prior-output' > "$RDIR/keep/linux-trackpad-driver/PKGBUILD"
 if PATH="$RDIR/fakebin:$PATH" packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/keep" \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/keep" \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz" 2>/dev/null; then
@@ -172,14 +180,14 @@ test ! -e "$RDIR/keep/linux-trackpad-driver/.SRCINFO"
 # fresh checkout) must work, and stay deterministic across reruns.
 packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/nest/new-parent/aur" \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/nest/new-parent/aur" \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz"
 test -f "$RDIR/nest/new-parent/aur/linux-trackpad-driver/.SRCINFO"
 packaging/arch/render-aur.sh --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out "$RDIR/nest2/new-parent/aur" \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out "$RDIR/nest2/new-parent/aur" \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz"
@@ -188,7 +196,7 @@ REPO_ROOT="$PWD"
 mkdir -p "$RDIR/cwd" && ( cd "$RDIR/cwd" && "$REPO_ROOT/packaging/arch/render-aur.sh" \
   --version "$VER" \
   --source-sha256 "$S_SHA" --bin-x86_64-sha256 "$X_SHA" \
-  --bin-aarch64-sha256 "$A_SHA" --out dist/aur \
+  --bin-aarch64-sha256 "$A_SHA" --app-deb-sha256 "$D_SHA" --out dist/aur \
   --source-tarball "/tmp/aur-fixtures/source-${VER}.tar.gz" \
   --bin-x86_64-tarball "/tmp/aur-fixtures/bin-${VER}-x86_64.tar.gz" \
   --bin-aarch64-tarball "/tmp/aur-fixtures/bin-${VER}-aarch64.tar.gz" )

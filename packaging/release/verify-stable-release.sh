@@ -7,7 +7,7 @@
 #   --origin-url URL --checkout-dir DIR [--main-ref REF]
 #
 # JSON is `gh release view --json tagName,isDraft,isPrerelease`; DIR holds the
-# downloaded assets (SHA256SUMS, both per-arch tarballs, BUILD_COMMIT);
+# downloaded assets (SHA256SUMS, both per-arch tarballs, the app .deb, BUILD_COMMIT);
 # API_COMMIT is `gh api repos/.../commits/TAG --jq .sha`; ORIGIN_URL answers
 # `git ls-remote` for the tag; CHECKOUT_DIR (full history) answers the
 # main-ancestry check (default REF origin/main).
@@ -17,7 +17,7 @@
 # differing from the release commit, tag moved since the API read, source
 # version drift, or a release commit outside upstream main. Prints validated
 # KEY=value lines (VERSION, TAG, COMMIT, BIN_X86_64_SHA, BIN_AARCH64_SHA,
-# SOURCE_SHA) for the caller.
+# APP_DEB_SHA, SOURCE_SHA) for the caller.
 set -euo pipefail
 
 TAG=""; JSON=""; ASSETS=""; SOURCE_TAR=""; API_COMMIT=""; ORIGIN=""; CHECKOUT=""
@@ -49,12 +49,14 @@ VERSION="${TAG#v}"
 # Public + final, or stop before anything is trusted.
 "$SCRIPT_DIR/check-release-json.sh" "$TAG" "$JSON" >/dev/null
 
-# Both per-arch tarballs checksummed against the release manifest.
+# Both per-arch tarballs and the app .deb checksummed against the release manifest.
 OUT="$("$SCRIPT_DIR/verify-assets.sh" "$VERSION" "$ASSETS")"
 BIN_X86="$(printf '%s\n' "$OUT" | sed -n 's/^BIN_X86_64_SHA=//p')"
 BIN_ARM="$(printf '%s\n' "$OUT" | sed -n 's/^BIN_AARCH64_SHA=//p')"
+APP_DEB="$(printf '%s\n' "$OUT" | sed -n 's/^APP_DEB_SHA=//p')"
 [[ "$BIN_X86" =~ ^[0-9a-f]{64}$ ]] || { echo "verify-stable-release: bad x86_64 digest" >&2; exit 1; }
 [[ "$BIN_ARM" =~ ^[0-9a-f]{64}$ ]] || { echo "verify-stable-release: bad aarch64 digest" >&2; exit 1; }
+[[ "$APP_DEB" =~ ^[0-9a-f]{64}$ ]] || { echo "verify-stable-release: bad app digest" >&2; exit 1; }
 
 # Immutable build metadata: the release job records the exact commit it
 # built inside the checksummed manifest, so binaries stay bound to the commit
@@ -103,5 +105,6 @@ printf 'TAG=%s\n' "$TAG"
 printf 'COMMIT=%s\n' "$API_COMMIT"
 printf 'BIN_X86_64_SHA=%s\n' "$BIN_X86"
 printf 'BIN_AARCH64_SHA=%s\n' "$BIN_ARM"
+printf 'APP_DEB_SHA=%s\n' "$APP_DEB"
 printf 'SOURCE_SHA=%s\n' "$SOURCE_SHA"
 echo "verify-stable-release: $TAG public+final, artifacts bound to $API_COMMIT" >&2
