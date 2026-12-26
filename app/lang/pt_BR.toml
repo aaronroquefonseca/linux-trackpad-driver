@@ -1,0 +1,585 @@
+## The window, the strip of trackpads at the top, and the bar at the bottom that appears after a change
+
+"{trackpads} keeps its own value" = "A configuração própria de {trackpads} não mudou"
+# Between the items of a list. {names} are put between with this.
+", " = ", "
+"Change It Too" = "Alterar também"
+"Can you still click?" = "Você ainda consegue clicar?"
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Go Back" = "_Desfazer"
+# Dialog button, keeps the change that was made.
+"_Keep It" = "_Manter"
+"Nothing does a left click on {trackpad} now. This goes back by itself in {seconds} seconds." = "Não há mais como dar um clique esquerdo no {trackpad}. A alteração será desfeita automaticamente em {seconds} s."
+"Handled by Linux" = "Controlado pelo Linux"
+"Not ready yet" = "Ainda não está pronto"
+"1 setting of its own" = "1 configuração própria"
+"{count} settings of its own" = "{count} configurações próprias"
+# Label in front of a switch: Change [All trackpads | Only this one]. It says what a change of a setting is for.
+"Change" = "Alterar"
+"All trackpads" = "Todos"
+"Only this one" = "Só este"
+# Switch between the settings before the changes and the ones now: Before | Now
+"Before" = "Antes"
+"Now" = "Agora"
+"Undo All" = "Desfazer tudo"
+# Button that accepts the changes.
+"Looks Good" = "Manter"
+"You are using your old settings." = "Você está usando as configurações anteriores."
+"Your changes are on." = "Suas alterações estão ativas."
+"1 change" = "1 alteração"
+"{count} changes" = "{count} alterações"
+# Used as {trackpad} in the text below.
+"another trackpad" = "outro trackpad"
+# In front of a change that is for one trackpad only. Ends with a space, if your language uses one.
+"Only {trackpad}: " = "Só para {trackpad}: "
+"Undo" = "Desfazer"
+"Example Trackpads" = "Trackpads de exemplo"
+"See how the app looks with other trackpads connected." = "Veja como o app fica com outros trackpads conectados."
+"Same as the system" = "Idioma do sistema"
+"Language" = "Idioma"
+"Main Menu" = "Menu principal"
+# Trackpad Studio is the name of the app. Do not translate it.
+"Trackpad Studio (Demo)" = "Trackpad Studio (demonstração)"
+# Name of a page: how clicks feel. Shown in a tab, so at most about 11 letters.
+"Feel" = "Cliques"
+# Name of a page. Tab, at most about 11 letters.
+"Actions" = "Ações"
+# Name of a page: the mouse pointer. Tab, at most about 11 letters.
+"Pointer" = "Ponteiro"
+# Name of a page: about the trackpad itself. Tab.
+"Trackpad" = "Trackpad"
+"Redo" = "Refazer"
+"Demo with example trackpads. Your real trackpad does not change." = "Demonstração com trackpads de exemplo. Nada muda no seu trackpad."
+"Choose Trackpads" = "Escolher trackpads"
+
+## The Feel page: how hard to press, and how a click buzzes (vibrates)
+
+"Press the pad to try your settings. Everything you change works right away." = "Pressione o trackpad para testar. As alterações têm efeito imediato."
+# Label in front of three ready-made choices, the next three texts. Keep those short.
+"Quick start" = "Ajustes rápidos"
+"Light and quiet" = "Leve e discreto"
+"Firm and crisp" = "Firme e seco"
+"Silent" = "Silencioso"
+"How hard to press" = "Pressão do clique"
+# Left end of a slider. All ends of sliders have to be short.
+"Lightest" = "Leve"
+"Hardest" = "Firme"
+"So light that a resting finger may click by accident." = "Você pode clicar sem querer só de apoiar o dedo."
+"You need to push on purpose." = "É preciso pressionar com firmeza para clicar."
+"Lower if clicks tire your finger, higher if they happen by accident." = "Diminua se o dedo cansar ao clicar. Aumente se você clicar sem querer."
+# Buzz: the short vibration of the trackpad that you feel as a click. Used everywhere in this file.
+"Buzz strength" = "Força da vibração"
+# Left end of the slider Buzz strength: no buzz. Do not translate what is behind the |, it is only a note.
+"Off|buzz" = "Desligada"
+"Strongest" = "Máxima"
+"Off. Clicks still work, but you will not feel them." = "Desligada. Os cliques continuam funcionando, mas você não vai senti-los."
+# {strength} is Gentle, Medium, Strong or Very strong, about the buzz.
+"{strength}. The bump you feel in a click." = "{strength}. É a vibração que você sente ao clicar."
+# Noun: a normal click. Drawn in a narrow column too, at most about 11 letters.
+"Click" = "Clique"
+"A normal press." = "Pressione normalmente."
+# Noun, Apple's name for pressing deeper after a click. Use the name Apple uses in your language if people know it. Drawn in a narrow column, at most about 12 letters.
+"Force click" = "Clique forte"
+"How much harder than a click" = "Pressão extra após o clique"
+"A little" = "Pouca"
+"A lot" = "Muita"
+"Too deep to reach. The pad can feel up to 253 and this needs {needs}." = "O clique forte exige uma pressão de {needs}, mas o trackpad só detecta até 253."
+"Very close to a click, so it may happen by accident." = "A pressão é quase a mesma do clique comum. Você pode dar um clique forte sem querer."
+"Lower if they are hard to reach, higher if they happen by accident." = "Diminua se for difícil dar um clique forte. Aumente se você clicar forte sem querer."
+"Off. Force clicks still work." = "Desligada. O clique forte continua funcionando."
+"{strength}. A second bump." = "{strength}. É a segunda vibração."
+"Same as click" = "Igual à do clique"
+"Push deeper for a second action." = "Pressione mais para executar uma segunda ação."
+# The moment a click ends while the finger lifts.
+"When a click lets go" = "Quando o clique termina"
+# End of a slider: lets go right away.
+"Right away" = "Na hora"
+# End of a slider: lets go well below the pressure where the click started.
+"Well below" = "Bem abaixo"
+"A click starts at {start} and ends at {end}. Raise it if clicks repeat, or if you drop things while dragging." = "O clique começa em {start} e termina em {end}. Aumente se o clique se repetir ou se você soltar itens sem querer ao arrastar."
+"Every touchpad measures pressure its own way. Set this a bit deeper than a resting finger gets." = "Cada touchpad mede a pressão de um jeito. Use um valor um pouco acima da pressão do dedo apoiado."
+"The bump you feel when a click happens. Force clicks use it too." = "É a vibração que você sente ao clicar. Vale também para o clique forte."
+"How hard to push" = "Pressão do clique forte"
+# End of a slider.
+"Just past a click" = "Logo após o clique"
+"Lower it if force clicks are hard to reach. Raise it if they happen by accident." = "Diminua se for difícil dar um clique forte. Aumente se você clicar forte sem querer."
+# End of a slider: lets go when the finger is almost lifted.
+"Almost lifted" = "Quase sem pressão"
+"A click starts at {start} and ends at {end}. Lower it if clicks repeat, or if you drop things while dragging." = "O clique começa em {start} e termina em {end}. Diminua se o clique se repetir ou se você soltar itens sem querer ao arrastar."
+"This touchpad clicks with its own switch. It also senses pressure, so it can click by pressure instead." = "Este touchpad usa um botão mecânico para clicar. Como também detecta a pressão do dedo, você pode optar pelo clique por pressão."
+"This touchpad clicks with its own switch and does not say how hard you press. So there is no firmness, force click or buzz to set." = "Este touchpad usa um botão mecânico e não informa a pressão do dedo. Por isso, não dá para ajustar a pressão do clique, o clique forte nem a vibração."
+"What you can change" = "O que você pode ajustar"
+"What clicks, resting fingers and five-finger gestures do, and how the pointer moves." = "Você pode definir o que acontece ao clicar, apoiar os dedos ou fazer gestos com cinco dedos e ajustar o movimento do ponteiro."
+# Button that opens the page Actions.
+"Open Actions" = "Abrir Ações"
+"Click by pressure" = "Clique por pressão"
+"Starts with a guess. Press the pad and move the lines in the picture until it feels right." = "O valor inicial é uma estimativa. Pressione o touchpad e ajuste as linhas na imagem até o clique ficar confortável."
+# Gentle, Medium, Strong, Very strong: of the buzz.
+"Gentle" = "Leve"
+"Medium" = "Média"
+"Strong" = "Forte"
+"Very strong" = "Muito forte"
+"Pressing and buzz" = "Pressão e vibração"
+# Soft and Crisp: two styles of the buzz.
+"Soft" = "Suave"
+"Crisp" = "Seca"
+"Buzz style" = "Tipo de vibração"
+"What happens as you lift your finger." = "O que acontece quando você levanta o dedo."
+# Title: what happens as you lift your finger.
+"Letting go" = "Ao soltar"
+# A choice for: When a force click ends.
+"Back to the click" = "Voltar ao clique"
+"It stays held until you lift" = "O clique continua até você levantar o dedo"
+# The other choice for: When a force click ends.
+"End the click too" = "Encerrar o clique também"
+"Everything lets go at once" = "Os dois cliques terminam juntos"
+"When a force click ends" = "Quando o clique forte termina"
+# Three choices for: Buzz after a force click. Once if quick, Always once, Always twice.
+"Once if quick" = "Uma se soltar logo"
+"Twice only if you pause before you lift" = "Duas só se você demorar para levantar o dedo"
+"Always twice" = "Sempre duas"
+"When the force click ends, and when you lift" = "Ao terminar o clique forte e ao levantar o dedo"
+"Always once" = "Sempre uma"
+"The click ends together with the force click" = "O clique termina junto com o clique forte"
+"Buzz after a force click" = "Vibração após o clique forte"
+"Time to lift" = "Tempo para levantar o dedo"
+# End of the slider Time to lift.
+"Quick" = "Rápido"
+# Other end of the slider Time to lift. Do not translate what is behind the |, it is only a note.
+"Slow|time" = "Devagar"
+"Lift within {time} ms after the force click ends to feel one buzz. Raise it if you feel two by accident." = "Levante o dedo em até {time} ms após o clique forte terminar para sentir uma só vibração. Aumente o tempo se sentir duas sem querer."
+"Trackpad to press. Hold Space, and use the arrow keys to push harder." = "Trackpad para teste. Mantenha a barra de espaço pressionada e use as setas para aumentar a pressão."
+"The pad's own switch" = "Botão mecânico"
+"Replay My Press" = "Rever meu teste"
+"Play Example" = "Ver exemplo"
+"Playing…" = "Reproduzindo…"
+"Watch the line and the marks for each buzz." = "Acompanhe a linha e as marcas de cada vibração."
+# {action} is the name of an action, like Left click or Move window.
+"{action} is held." = "Ação mantida: {action}."
+# State: it was let go.
+"Let go" = "Clique encerrado"
+"The click ended with the force click." = "O clique terminou junto com o clique forte."
+# State: the finger rests on the pad without pressing. Drawn in a narrow column, at most about 11 letters.
+"Resting" = "Sem pressão"
+"Nothing is pressed yet." = "Você ainda não pressionou nada."
+"Pressure {now} of {max}." = "Pressão: {now} de {max}."
+# Two sentences after each other. Leave out the space if your language has none there.
+"{one} {two}" = "{one} {two}"
+"That was a force click." = "Foi um clique forte."
+"That was a click." = "Foi um clique."
+"Too light to click." = "Faltou pressão para clicar."
+# Title in front of: That was a click. The line on the left shows it.
+"Your press." = "Seu teste."
+"The line on the left shows it." = "A linha à esquerda mostra como você pressionou."
+"Slide down while holding to push harder. The line on the left shows an example press." = "Deslize para baixo sem soltar para pressionar mais. A linha à esquerda mostra um exemplo."
+"The line on the left follows your finger. Now it shows an example press." = "A linha à esquerda acompanha seu dedo. Por enquanto, mostra um exemplo."
+"Press your trackpad." = "Pressione o trackpad."
+"Hold the pad on the right." = "Mantenha o trackpad à direita pressionado."
+
+## Drawn in the picture on the Feel page
+
+# Small text below Resting. At most about 20 letters.
+"Moves the pointer" = "Move o ponteiro"
+"Surface of the pad" = "Superfície do trackpad"
+# Label of a line.
+"Click lets go here" = "O clique termina aqui"
+# Mark in the picture: a force click ends, the click is still held. Short.
+"Eases off" = "Volta ao clique"
+# Mark in the picture: the click ends. Short.
+"Lets go" = "Fim do clique"
+
+## The Actions page: what each number of fingers does
+
+"This touchpad does not say how hard you press, so it has no force click." = "Este touchpad não tem clique forte porque não informa a pressão do dedo."
+"How far to pinch" = "Distância do gesto de pinça"
+"Tiny move" = "Curta"
+"Big move" = "Longa"
+"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "É o quanto os dedos precisam se mover para o gesto de pinça ser reconhecido. A imagem está em escala."
+"How quick a tap must be" = "Duração máxima do toque"
+"Very quick" = "Bem rápido"
+"Slow is fine" = "Mais demorado"
+"Raise it if your taps are missed. Lower it if resting your hand counts as a tap." = "Aumente se os toques não forem reconhecidos. Diminua se apoiar a mão contar como um toque."
+"Pause between key and click" = "Pausa entre a tecla e o clique"
+# End of a slider: no pause. Do not translate what is behind the |, it is only a note.
+"None|pause" = "Nenhuma"
+"Half a second" = "Meio segundo"
+# Use the same name for Move window as below.
+"For actions that hold a key and then click, like Move window. Raise it if your desktop misses the key." = "Para ações como Mover janela, que mantêm uma tecla pressionada ao clicar. Aumente a pausa se o sistema não reconhecer a tecla."
+"Replace the click" = "Substituir o clique"
+"Let go of the click, then start the force action" = "Encerra o clique antes de iniciar a ação do clique forte"
+"Add to the click" = "Combinar ações"
+"Keep the click held and add the force action" = "Mantém o clique e inicia a ação do clique forte"
+"When a click becomes a force click" = "Quando um clique vira um clique forte"
+"For every action" = "Para todas as ações"
+"Lift before the ring closes. Shown at half speed." = "Levante os dedos antes que o círculo se feche. Exemplo à metade da velocidade normal."
+"It counts when your fingers reach the blue ring." = "O gesto é reconhecido quando os dedos chegam ao círculo azul."
+"Press your trackpad to see what it does." = "Pressione o trackpad para ver o que acontece."
+"Hold to try. Slide down to push harder." = "Segure para testar. Deslize para baixo para pressionar mais."
+"Pick how many fingers, then choose what each kind of touch does." = "Escolha quantos dedos usar e o que cada tipo de toque faz."
+"Press the trackpad with some fingers or pick how many, then choose what each kind of touch does." = "Pressione o trackpad com um ou mais dedos ou escolha a quantidade. Depois, defina o que cada tipo de toque faz."
+"What your fingers do" = "Ações dos dedos"
+# Mark on a setting that this trackpad has a value of its own for. Very short.
+"Only here" = "Só aqui"
+"On the pad, without pressing" = "Apoie sem pressionar"
+"Press until the pad clicks" = "Pressione até o touchpad clicar"
+"Press until you feel the click" = "Pressione até sentir o clique"
+"Turned off on the Feel page" = "Desativado na aba Cliques"
+"Push harder, past the click" = "Pressione mais após o clique"
+# {text} is one of the texts above, like: Push harder, past the click
+"{text}. Linux sees 1 finger" = "{text}. O Linux detecta 1 dedo"
+"{text}. Linux sees {count} fingers" = "{text}. O Linux detecta {count} dedos"
+"Touch with all five and lift" = "Toque com os cinco dedos e levante-os"
+"Bring all five together" = "Junte os cinco dedos"
+"Move all five apart" = "Separe os cinco dedos"
+"Tap" = "Toque"
+
+## The dialog to choose an action
+
+# For example: Three fingers, force click
+"{fingers}, {touch}" = "{fingers}, {touch}"
+# Name of a tab in the dialog.
+"Common Actions" = "Ações comuns"
+# Name of a tab in the dialog: a keyboard shortcut.
+"Your Own Shortcut" = "Atalho personalizado"
+"No action" = "Nenhuma ação"
+"Click the keys to press together. Click one again to take it out." = "Clique nas teclas que quer pressionar juntas. Clique de novo para remover uma tecla."
+# Button: press the shortcut on the keyboard instead of clicking its keys.
+"Type It Instead" = "Usar o teclado"
+"Cancel" = "Cancelar"
+"Press the shortcut on your keyboard now. If your desktop reacts to it, cancel and click the keys." = "Pressione o atalho no teclado agora. Se o sistema executar o atalho, cancele e clique nas teclas."
+"The driver cannot send that key. Try another one." = "O driver não consegue enviar essa tecla. Tente outra."
+"The driver cannot send this key" = "O driver não consegue enviar esta tecla"
+"Mouse button" = "Botão do mouse"
+"More keys, like media keys" = "Mais teclas, como as de mídia"
+# In a list of keys: no key. Do not translate what is behind the |, it is only a note.
+"None|key" = "Nenhuma"
+# Button: use the value that all trackpads share.
+"Use Shared" = "Usar valor compartilhado"
+"Pause in milliseconds" = "Pausa em milissegundos"
+"Only for this action." = "Só para esta ação."
+"The pause from the Actions page. Change it here for this action only." = "A pausa vem da aba Ações. Mude o valor aqui para ajustar só esta ação."
+# Below a number of fingers: do not change the number.
+"As it is" = "Quantidade real"
+"Also use the action of that number of fingers" = "Usar também a ação desse número de dedos"
+"Applies to every action. Off is best for most people." = "Vale para todas as ações. Em geral, é melhor deixar esta opção desativada."
+"Your desktop has its own gestures. Pretend to use a different number of fingers to trigger them, or to avoid them." = "O sistema tem gestos próprios. Simule outro número de dedos para acionar ou evitar esses gestos."
+# The driver can tell Linux another number of fingers than there are.
+"How many fingers should Linux see?" = "Quantos dedos o Linux deve detectar?"
+"{count}, as it is" = "{count}, quantidade real"
+# Numbers of fingers.
+"{count} instead of {real}" = "{count} em vez de {real}"
+
+## Names of actions, keys, touches, settings and values
+
+# Action: does nothing.
+"Nothing" = "Nada"
+# Action: the trackpad buzzes and nothing else happens.
+"Only a buzz" = "Só vibrar"
+# Names of actions, as desktops and browsers in your language call them. Shown on buttons, so short.
+"Move window" = "Mover janela"
+"Window menu" = "Menu da janela"
+"Close window" = "Fechar janela"
+"Show desktop" = "Mostrar área de trabalho"
+"Open overview" = "Abrir visão geral"
+"Copy" = "Copiar"
+"Paste" = "Colar"
+# To the clipboard.
+"Cut" = "Recortar"
+"New tab" = "Nova aba"
+"Close tab" = "Fechar aba"
+"Reopen tab" = "Reabrir aba"
+"Next tab" = "Próxima aba"
+"Left click" = "Clique esquerdo"
+"Right click" = "Clique direito"
+"Middle click" = "Clique do meio"
+# Mouse button: go back.
+"Back" = "Voltar"
+# Mouse button: go forward.
+"Forward" = "Avançar"
+"Right Ctrl" = "Ctrl direito"
+"Right Super" = "Super direito"
+"Right Shift" = "Shift direito"
+# Key. Use the usual name of the key in your language.
+"Page up" = "Page Up"
+"Page down" = "Page Down"
+"Volume down" = "Diminuir volume"
+"Volume up" = "Aumentar volume"
+"Mute microphone" = "Silenciar microfone"
+"Play or pause" = "Reproduzir ou pausar"
+"Previous track" = "Faixa anterior"
+"Next track" = "Próxima faixa"
+"Open browser" = "Abrir navegador"
+# Key of a browser: previous page.
+"Page back" = "Página anterior"
+"Page forward" = "Próxima página"
+"Calculator" = "Calculadora"
+"Lock screen" = "Bloquear tela"
+# Key that opens the file manager.
+"Files" = "Arquivos"
+"One finger" = "Um dedo"
+"Two fingers" = "Dois dedos"
+"Three fingers" = "Três dedos"
+"Four fingers" = "Quatro dedos"
+"Five fingers" = "Cinco dedos"
+# Noun: a finger that touches the pad and does not press it. One of the three kinds of touch: Rest, Click, Force click.
+"Rest" = "Sem pressão"
+# Gesture: all five fingers together.
+"Pinch in" = "Juntar os dedos"
+# Gesture: all five fingers apart.
+"Spread out" = "Separar os dedos"
+# From here: names of settings, in the list of changes. The same words as on the pages.
+"Trackpad features" = "Recursos do trackpad"
+"Log detail" = "Nível de detalhe do registro"
+"Pointer speed" = "Velocidade do ponteiro"
+"Smoothing" = "Suavização"
+"Click pressure" = "Pressão do clique"
+"Click buzz" = "Vibração do clique"
+"Click buzz style" = "Tipo de vibração do clique"
+"Force click buzz" = "Vibração do clique forte"
+"Force click buzz style" = "Tipo de vibração do clique forte"
+"Time to lift after a force click" = "Tempo para levantar o dedo após o clique forte"
+"Force click pressure" = "Pressão do clique forte"
+"Tap time" = "Duração máxima do toque"
+"Pinch distance" = "Distância do gesto de pinça"
+"Use the action of the number Linux sees" = "Usar a ação do número de dedos que o Linux detecta"
+"Built-in touchpad" = "Touchpad integrado"
+# For example: Three fingers, click: fingers Linux sees
+"{fingers}, {touch}: fingers Linux sees" = "{fingers}, {touch}: dedos que o Linux detecta"
+# From here: values of settings, in the list of changes, like: Click buzz style: crisp → soft
+"crisp" = "seca"
+"soft" = "suave"
+# How often it buzzes.
+"twice" = "duas vezes"
+"once" = "uma vez"
+# Value of any setting that can be on or off, so it should fit every one of them.
+"off" = "não"
+"on" = "sim"
+# The number of fingers.
+"as they are" = "quantidade real"
+# The built-in touchpad.
+"the only one there is" = "o único disponível"
+"handled by Linux" = "controlado pelo Linux"
+"automatic" = "automática"
+# Values of: When a click becomes a force click. Replace or add to the click.
+"replace" = "substituir"
+"add" = "combinar"
+"same as click" = "igual à do clique"
+"back to the click" = "voltar ao clique"
+"end the click too" = "encerrar o clique também"
+
+## The Pointer page: speed and smoothing
+
+"Your finger on the trackpad, and the pointer following it on the screen" = "Seu dedo no trackpad e o ponteiro acompanhando o movimento na tela"
+# Ends of the slider Pointer speed.
+"Slow" = "Lento"
+"Fast" = "Rápido"
+"The pointer moves exactly as far as your desktop settings say." = "O ponteiro percorre a distância definida nas configurações do sistema."
+"The pointer moves {times} times as far for the same finger movement." = "Com o mesmo movimento do dedo, o ponteiro percorre {times} vezes a distância normal."
+"The pointer moves {percent}% as far for the same finger movement." = "Com o mesmo movimento do dedo, o ponteiro percorre {percent}% da distância normal."
+"Automatic" = "Automática"
+# Automatic, Off and Choose are three choices for Smoothing.
+"Off" = "Desativada"
+# Choice for Smoothing: choose a number yourself.
+"Choose" = "Manual"
+"Positions per second" = "Posições por segundo"
+# Ends of the slider Positions per second.
+"Fewer" = "Menos"
+"More" = "Mais"
+"Twice your screen's refresh rate is a good choice." = "Uma boa opção é usar o dobro da taxa de atualização da tela."
+"The pointer moves only when the trackpad reports. No added delay." = "O ponteiro só se move quando o trackpad envia uma posição, sem atraso extra."
+"Always fills in movement at this rate." = "Sempre calcula posições intermediárias nessa frequência."
+"Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it." = "Entre uma atualização do trackpad e outra, o driver calcula posições para acompanhar a tela. Toque no trackpad para começar."
+"Off for now: this driver version smooths only when your screen is faster than the trackpad." = "Desativada por enquanto. Nesta versão do driver, a suavização só funciona se a tela for mais rápida que o trackpad."
+"Your trackpad reports about {reports} times a second. Fills in the movement in between, {positions} positions a second to match your screen. Adds a tiny delay." = "O trackpad envia cerca de {reports} posições por segundo. O driver calcula posições intermediárias para acompanhar a tela e chegar a {positions} por segundo. Isso gera um pequeno atraso."
+"Pointer movement" = "Movimento do ponteiro"
+"Move over the pad in the picture. The screen shows how the pointer follows." = "Passe o ponteiro sobre o trackpad da imagem e acompanhe o movimento na tela."
+
+## Drawn in the picture on the Pointer page
+
+"Your finger" = "Seu dedo"
+"Your screen" = "Sua tela"
+
+## The Trackpad page: what this trackpad is and can do
+
+"Clicks with its own switch" = "Usa um botão mecânico para clicar"
+"Senses pressure" = "Detecta a pressão"
+"Senses pressure and can buzz" = "Detecta a pressão e vibra"
+"Use trackpad features" = "Usar recursos do trackpad"
+"Use your settings on this touchpad" = "Usar suas configurações neste touchpad"
+"Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept." = "Se você desativar esta opção, o Linux vai controlar todos os trackpads. Seus ajustes de clique, vibração e ações ficarão salvos, mas sem efeito."
+"Off means Linux handles it by itself. Only one built-in touchpad can be on." = "Se você desativar esta opção, o Linux vai controlar o touchpad. Só um touchpad integrado pode ficar ativo por vez."
+"Find this trackpad" = "Localizar este trackpad"
+# Button: makes the trackpad buzz, to find out which one it is.
+"Buzz It" = "Vibrar"
+"Works once the driver handles it" = "Disponível quando o driver assumir o controle"
+"The click buzz is off on the Feel page" = "A vibração do clique está desligada na aba Cliques"
+"Buzzes it three times" = "Faz o trackpad vibrar três vezes"
+"The driver is getting it ready." = "O driver está preparando o dispositivo."
+"What It Can Do" = "O que este trackpad pode fazer"
+"A second action when you push harder" = "Execute uma segunda ação ao pressionar mais"
+"Choose how hard to press" = "Escolha a força necessária para clicar"
+# Noun: an ability of the trackpad.
+"Buzz" = "Vibração"
+"Feel a bump when you click" = "Sinta uma vibração ao clicar"
+"Five-finger gestures" = "Gestos com cinco dedos"
+"Tap, pinch and spread" = "Tocar, juntar e separar os dedos"
+"Not on this trackpad" = "Não disponível"
+# Read by screen readers: the trackpad can do this.
+"Yes" = "Sim"
+"Only on This Trackpad" = "Só neste trackpad"
+"These differ from the settings your trackpads share." = "Estas configurações são diferentes das que seus trackpads compartilham."
+# Button: give up all values of its own and use the shared ones.
+"Share All Again" = "Usar todos os valores compartilhados"
+"Your trackpad reports this color. You can pick another." = "Esta é a cor informada pelo trackpad. Você pode escolher outra."
+# {color} is a color below, in lower case.
+"You picked this color. Your trackpad reports {color}." = "Você escolheu esta cor. O trackpad indica que é {color}."
+"Your trackpad reports color number {number}, which this app does not know yet, so pick it here." = "O trackpad informou o código de cor {number}. O app ainda não reconhece esse código. Escolha a cor aqui."
+"Your trackpad did not say which color it has, so pick it here." = "O trackpad não informou a cor. Escolha uma aqui."
+
+## Used on every page
+
+"Linux Handles {trackpad}" = "O Linux controla o {trackpad}"
+"The driver cannot use this touchpad. {reason}" = "O driver não consegue usar este touchpad. {reason}"
+# Button.
+"Turn On" = "Ativar"
+"Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads." = "Ative para usar suas configurações de clique, ações e ponteiro. Isso ativa todos os seus Magic Trackpads."
+"Turn it on to use your clicks, actions and pointer settings on it." = "Ative para usar suas configurações de clique, ações e ponteiro neste dispositivo."
+"This trackpad has its own value. Press to use the shared one." = "Este trackpad usa um valor próprio. Clique para usar o valor compartilhado."
+"Reset to the default" = "Restaurar padrão"
+# Read by screen readers. {setting} is the name of a slider.
+"{setting}, exact value" = "{setting}, valor exato"
+# Button: plays the buzz on the trackpad. Short.
+"Feel It" = "Testar"
+
+## Below a page's title
+
+"Changes here apply only to {trackpad}." = "As alterações aqui valem só para o {trackpad}."
+"Changes here apply to all your trackpads." = "As alterações aqui valem para todos os seus trackpads."
+# {trackpads} is one name or a list.
+"Changes here apply to {trackpads} and {last}." = "As alterações aqui valem para {trackpads} e {last}."
+
+## Shown when there is a problem with the driver or a file
+
+"The driver did not take this change. {reason}" = "O driver não aceitou a alteração. {reason}"
+"The system settings file has a mistake. The driver still uses the settings from before it." = "Há um erro no arquivo de configuração do sistema. O driver continua usando as configurações anteriores."
+"Could not read your settings: {reason}" = "Não foi possível ler suas configurações: {reason}"
+"Your settings file was changed outside this app, so it was loaded again." = "Seu arquivo de configuração foi recarregado após uma alteração feita fora do app."
+"Saved, but the driver has not used it yet." = "Alteração salva, mas ainda não aplicada pelo driver."
+"Could not save your choice: {reason}" = "Não foi possível salvar sua escolha: {reason}"
+"Connecting…" = "Conectando…"
+"Lost the connection to the driver." = "A conexão com o driver foi perdida."
+"This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:" = "Este app configura o linux-trackpad-driver, que não está em execução. Para iniciá-lo agora e sempre que o computador for ligado:"
+"Start the Driver First" = "Inicie o driver primeiro"
+"Update the Driver" = "Atualize o driver"
+"The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update." = "A versão do driver em execução é antiga demais para este app. Atualize para a versão 0.1.6 ou mais recente e reinicie o driver."
+"The Driver Does Not Answer" = "O driver não responde"
+"It only talks to the user in front of this computer. It says: {reason}." = "O driver só responde a quem está usando este computador localmente. Mensagem do driver: {reason}."
+"An Old Service File Is in Use" = "Um arquivo de serviço antigo está em uso"
+"{file} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:" = "O arquivo {file} foi copiado manualmente e substitui o do pacote. Ele faz o driver usar um arquivo de configuração próprio e ignorar o seu. Para remover a cópia e usar o arquivo do pacote:"
+# Title: they cannot be changed. (Not: repaired.)
+"Settings Are Fixed" = "Não é possível alterar as configurações"
+"The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app." = "O driver foi iniciado com um arquivo de configuração próprio e não usa o seu. Para usar este app, inicie o driver sem -c e sem LTD_CONFIG."
+"Connect a Trackpad" = "Conecte um trackpad"
+"Plug in your trackpad or turn it on. It shows up here by itself." = "Conecte o trackpad pelo cabo ou ligue-o. Ele aparecerá aqui automaticamente."
+"Your Settings File Has a Mistake" = "Erro no seu arquivo de configuração"
+"Fix it in {file}, or start over." = "Corrija o erro em {file} ou restaure os padrões."
+"The System Settings File Has a Mistake" = "Erro no arquivo de configuração do sistema"
+"An administrator has to fix it first." = "Um administrador precisa corrigir o erro primeiro."
+"Cannot Read the System Settings" = "Não foi possível ler as configurações do sistema"
+"This app needs them to know which settings are in use. {reason}." = "O app precisa delas para saber quais configurações estão em uso. {reason}."
+"To let every user read them:" = "Para permitir que todos os usuários leiam as configurações:"
+"Start Over…" = "Restaurar padrões…"
+# Button.
+"Look Around with Example Trackpads" = "Explorar com trackpads de exemplo"
+"Your own settings go back to the defaults. The file is kept as {file}." = "Suas configurações voltarão aos valores padrão. O arquivo será mantido como {file}."
+"Start Over?" = "Restaurar padrões?"
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Cancel" = "_Cancelar"
+# Dialog button: start with the default settings.
+"_Start Over" = "_Restaurar padrões"
+"Could not move the file: {reason}" = "Não foi possível mover o arquivo: {reason}"
+
+## Problems with saving
+
+"Could not save your settings: {reason}" = "Não foi possível salvar suas configurações: {reason}"
+# In front of a problem, a line in a file.
+"line {line}: " = "linha {line}: "
+"The settings file is written in a way the app cannot change." = "O app não consegue alterar o arquivo de configuração no formato atual."
+
+## Keys, colors, groups and kinds of trackpad
+
+# Keys, as they are called in your language. The ones on the keyboard picture have little space. Alt, Alt Gr, Ctrl, Super, Tab and Esc usually stay.
+"Alt" = "Alt"
+"Alt Gr" = "Alt Gr"
+# Key.
+"Backspace" = "Backspace"
+# Color of a trackpad.
+"Black" = "Preto"
+"Bluetooth" = "Bluetooth"
+# Key.
+"Bookmarks" = "Marcadores"
+# Title of a group of actions: for a web browser.
+"Browser" = "Navegador"
+# How a touchpad is connected: it is part of the laptop.
+"Built in" = "Integrado"
+"Ctrl" = "Ctrl"
+# Short name of the key Delete, as printed on keyboards.
+"Del" = "Del"
+"Delete" = "Delete"
+# Title of a group of actions: copy, paste, undo.
+"Editing" = "Edição"
+# Key.
+"End" = "End"
+# Key.
+"Enter" = "Enter"
+"Esc" = "Esc"
+"Favorites" = "Favoritos"
+# Example trackpad: one that can buzz.
+"Haptic touchpad" = "Touchpad com vibração"
+# Key: start of the line.
+"Home" = "Home"
+# Key.
+"Homepage" = "Página inicial"
+# Short name of the key Insert, as printed on keyboards.
+"Ins" = "Ins"
+"Insert" = "Insert"
+"Laptop touchpad" = "Touchpad do notebook"
+"MacBook trackpad" = "Trackpad do MacBook"
+# Key.
+"Mail" = "E-mail"
+# Title of a group of actions: mouse buttons.
+"Mouse" = "Mouse"
+# Key.
+"Mute" = "Silenciar"
+# Key.
+"Pause" = "Pause"
+# Media key: pause.
+"Pausecd" = "Pausar"
+# Media key: play.
+"Playcd" = "Reproduzir"
+# Key that opens the media player.
+"Player" = "Reprodutor"
+# Example trackpad: one that senses pressure.
+"Pressure touchpad" = "Touchpad sensível à pressão"
+# Key: Print Screen.
+"Print" = "Print Screen"
+# Key: reload the page.
+"Refresh" = "Atualizar"
+# Key.
+"Search" = "Pesquisar"
+"Shift" = "Shift"
+# Title of a group of actions: sound and media.
+"Sound" = "Som"
+# Key: the space bar.
+"Space" = "Espaço"
+# Color of a trackpad: Apple's Space Gray.
+"Space gray" = "Cinza-espacial"
+# Key: stop playing.
+"Stop" = "Parar"
+"Super" = "Super"
+"Tab" = "Tab"
+"USB" = "USB"
+# Color of a trackpad.
+"White" = "Branco"
+# Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
+"Windows" = "Janelas"

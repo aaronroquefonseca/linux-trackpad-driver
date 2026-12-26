@@ -1,6 +1,7 @@
 //! What the app knows about a trackpad. It comes from the driver, or from
 //! `demo.rs`.
 
+use crate::lang::tr;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,6 +19,7 @@ pub enum Finish {
 }
 
 impl Finish {
+    /// In English, also for the file.
     pub fn name(self) -> &'static str {
         match self {
             Finish::White => "White",
@@ -84,7 +86,10 @@ pub struct Trackpad {
     pub ids: Vec<String>,
     /// What the driver calls it while it is connected.
     pub node: String,
+    /// In English. `title` is the one to show.
     pub name: String,
+    /// Another one has the same name.
+    pub has_twin: bool,
     /// The name it reports itself.
     pub kernel_name: String,
     pub model: Model,
@@ -115,6 +120,22 @@ pub struct Native {
 impl Trackpad {
     pub fn supports(&self, key: &str) -> bool {
         self.used.contains(key)
+    }
+
+    /// Its name where something else says how it is connected.
+    pub fn short_title(&self) -> &str {
+        // The others have the name their owner gave them.
+        match self.model {
+            Model::Laptop => tr(&self.name),
+            _ => &self.name,
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self.has_twin {
+            true => format!("{} ({})", self.short_title(), tr(self.connection)),
+            false => self.short_title().into(),
+        }
     }
 
     pub fn is_unsupported(&self) -> bool {

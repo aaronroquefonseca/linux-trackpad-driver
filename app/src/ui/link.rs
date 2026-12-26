@@ -4,6 +4,7 @@ use super::Ctx;
 use crate::demo;
 use crate::driver::{self, Live, Message};
 use crate::file;
+use crate::lang;
 use crate::press::Event;
 use crate::session::{describe, News, Session, Want, CONFIRM, QUIET};
 use crate::settings::{Catalog, Layers, Settings};
@@ -40,9 +41,12 @@ pub struct Link {
     slowed: Cell<u32>,
     /// The window is only waiting for the driver to accept the last change.
     closing: Cell<bool>,
+    /// Why the window shows no pages.
+    missing: RefCell<Option<Missing>>,
 }
 
 /// Why there is nothing to set up.
+#[derive(Clone, PartialEq)]
 enum Missing {
     Connection,
     Service,
@@ -63,6 +67,18 @@ fn config_path() -> PathBuf {
 /// The app's own choices. The driver has no use for them.
 fn app_path() -> PathBuf {
     config_path().with_file_name("app.toml")
+}
+
+fn app_file() -> toml_edit::DocumentMut {
+    let text = file::load(&app_path()).unwrap_or_default();
+    text.parse().unwrap_or_default()
+}
+
+/// The language the user picked, or the system's.
+pub fn language() -> String {
+    let doc = app_file();
+    let choice = doc.get("language").and_then(|l| l.as_str());
+    choice.unwrap_or(lang::SYSTEM).into()
 }
 
 const FINISHES: [Finish; 3] = [Finish::White, Finish::Black, Finish::SpaceGray];
@@ -181,7 +197,10 @@ impl Ctx {
                 glib::timeout_add_local_once(wait, move || ctx.save(false));
             }
             Some(News::Refused(why)) => {
-                self.say(&format!("The driver did not take this change. {why}"));
+                self.say(&tr!(
+                    "The driver did not take this change. {reason}",
+                    reason = why
+                ));
                 if self.read(|s| !s.settings.showing_before()) {
                     self.revert();
                 }
@@ -257,7 +276,7 @@ impl Ctx {
                 let why = system.problems.first().map_or(String::new(), describe);
                 return Some(Missing::ValidSystemFile(why));
             }
-            self.say("The system settings file has a mistake. The driver still uses the settings from before it.");
+            self.say(tr!("The system settings file has a mistake. The driver still uses the settings from before it."));
         } else {
             let text = match file::load(system.path.as_ref()) {
                 Ok(text) => text,
@@ -296,7 +315,9 @@ impl Ctx {
         let text = self.with_session(|s| s.reload().map(|()| s.text.clone()));
         let text = match text {
             Some(Ok(text)) => text,
-            Some(Err(e)) => return self.say(&format!("Could not read your settings: {e}")),
+            Some(Err(e)) => {
+                return self.say(&tr!("Could not read your settings: {reason}", reason = e))
+            }
             None => return,
         };
         let changed = {
@@ -313,7 +334,9 @@ impl Ctx {
             changed
         };
         if changed && !is_first {
-            self.say("Your settings file was changed outside this app, so it was loaded again.");
+            self.say(tr!(
+                "Your settings file was changed outside this app, so it was loaded again."
+            ));
         }
         self.sync();
     }
@@ -386,7 +409,7 @@ impl Ctx {
         let ctx = self.clone();
         glib::timeout_add_local_once(CONFIRM + QUIET, move || {
             if ctx.with_session(|s| s.is_overdue()) == Some(true) {
-                ctx.say("Saved, but the driver has not used it yet.");
+                ctx.say(tr!("Saved, but the driver has not used it yet."));
             }
         });
     }
@@ -483,8 +506,7 @@ impl Ctx {
 
     /// The colors the user picked, from last time.
     pub fn load_finishes(&self) {
-        let text = file::load(&app_path()).unwrap_or_default();
-        let doc: toml_edit::DocumentMut = text.parse().unwrap_or_default();
+        let doc = app_file();
         let colors = doc.get("colors").and_then(|c| c.as_table_like());
         let mut s = self.state.borrow_mut();
         for (id, name) in colors.iter().flat_map(|c| c.iter()) {
@@ -499,62 +521,90 @@ impl Ctx {
         if self.demo {
             return;
         }
-        let mut doc = toml_edit::DocumentMut::new();
+        let mut doc = app_file();
         self.read(|s| {
             for (id, finish) in s.finishes() {
                 doc["colors"][id] = toml_edit::value(finish.name());
             }
         });
+        self.save_app_file(&doc);
+    }
+
+    pub fn save_language(&self, choice: &str) {
+        let mut doc = app_file();
+        doc["language"] = toml_edit::value(choice);
+        self.save_app_file(&doc);
+    }
+
+    fn save_app_file(&self, doc: &toml_edit::DocumentMut) {
         if let Err(e) = file::save(&app_path(), &doc.to_string(), None) {
-            self.say(&format!("Could not save the color: {e}"));
+            self.say(&tr!("Could not save your choice: {reason}", reason = e));
         }
     }
 
+    /// In the language that is chosen now.
+    pub fn show_missing_again(&self) {
+        let missing = self.link.missing.take();
+        if self.is_missing_shown() {
+            missing.into_iter().for_each(|m| self.show_missing(m));
+        }
+    }
+
+    fn is_missing_shown(&self) -> bool {
+        self.views.visible_child_name().as_deref() == Some("missing")
+    }
+
     fn show_missing(&self, missing: Missing) {
+        let before = self.link.missing.replace(Some(missing.clone()));
+        // Each attempt to connect comes here. New widgets would take the
+        // focus, also from an open menu.
+        if before.as_ref() == Some(&missing) && self.is_missing_shown() {
+            return;
+        }
         let mut command: Option<String> = None;
         let mut can_reset = false;
         let mut has_demo = true;
         let (title, text) = match missing {
-            Missing::Connection => ("Connecting…", "Lost the connection to the driver.".into()),
+            Missing::Connection => (tr!("Connecting…"), tr!("Lost the connection to the driver.").into()),
             Missing::Service => {
                 command = Some("sudo systemctl enable --now linux-trackpad-driver.service".into());
-                let text = "This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:";
-                ("Start the Driver First", text.to_string())
+                let text = tr!("This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:");
+                (tr!("Start the Driver First"), text.to_string())
             }
             Missing::NewerDriver => (
-                "Update the Driver",
-                "The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update.".into(),
+                tr!("Update the Driver"),
+                tr!("The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update.").into(),
             ),
             Missing::Permission(why) => (
-                "The Driver Does Not Answer",
-                format!("It only talks to the user in front of this computer. It says: {why}."),
+                tr!("The Driver Does Not Answer"),
+                tr!("It only talks to the user in front of this computer. It says: {reason}.", reason = why),
             ),
             Missing::UserFiles if has_old_service() => {
                 command = Some(OLD_SERVICE_FIX.into());
-                ("An Old Service File Is in Use", format!("{OLD_SERVICE} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:"))
+                (tr!("An Old Service File Is in Use"), tr!("{file} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:", file = OLD_SERVICE))
             }
             Missing::UserFiles => (
-                "Settings Are Fixed",
-                "The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app.".into(),
+                tr!("Settings Are Fixed"),
+                tr!("The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app.").into(),
             ),
             Missing::Trackpad => (
-                "Connect a Trackpad",
-                "Plug in your trackpad or turn it on. It shows up here by itself.".into(),
+                tr!("Connect a Trackpad"),
+                tr!("Plug in your trackpad or turn it on. It shows up here by itself.").into(),
             ),
             Missing::ValidFile(why) => {
                 (can_reset, has_demo) = (true, false);
                 let path = config_path();
-                ("Your Settings File Has a Mistake", format!("Fix it in {}, or start over.\n\n{why}", path.display()))
+                (tr!("Your Settings File Has a Mistake"), format!("{}\n\n{why}", tr!("Fix it in {file}, or start over.", file = path.display())))
             }
             Missing::ValidSystemFile(why) => {
                 has_demo = false;
-                ("The System Settings File Has a Mistake", format!("An administrator has to fix it first.\n\n{why}"))
+                (tr!("The System Settings File Has a Mistake"), format!("{}\n\n{why}", tr!("An administrator has to fix it first.")))
             }
             Missing::ReadableSystemFile { path, why } => {
                 let folder = Path::new(&path).parent().unwrap_or(Path::new("/"));
                 let [folder, file] = [folder, path.as_ref()].map(|p| glib::shell_quote(p).display().to_string());
                 command = Some(format!("sudo chmod a+rX {folder} {file}"));
-                ("Cannot Read the System Settings", format!("This app needs them to know which settings are in use. {why}.\n\nTo let every user read them:"))
+                (tr!("Cannot Read the System Settings"), format!("{}\n\n{}", tr!("This app needs them to know which settings are in use. {reason}.", reason = why), tr!("To let every user read them:")))
             }
         };
         let content = gtk::Box::builder()
@@ -582,11 +632,11 @@ impl Ctx {
         };
         if can_reset {
             let ctx = self.clone();
-            button("Start Over…").connect_clicked(move |_| ctx.ask_to_reset());
+            button(tr!("Start Over…")).connect_clicked(move |_| ctx.ask_to_reset());
         }
         if has_demo {
             let ctx = self.clone();
-            button("Look Around with Example Trackpads").connect_clicked(move |_| {
+            button(tr!("Look Around with Example Trackpads")).connect_clicked(move |_| {
                 let app = ctx.window.application().and_downcast();
                 app.iter().for_each(|app| super::window(app, true));
             });
@@ -617,18 +667,18 @@ impl Ctx {
             .map(|n| path.with_file_name(format!("config.old-{n}.toml")))
             .find(|p| !p.exists())
             .unwrap_or_default();
-        let body = format!(
-            "Your own settings go back to the defaults. The file is kept as {}.",
-            kept.file_name().unwrap_or_default().to_string_lossy()
+        let body = tr!(
+            "Your own settings go back to the defaults. The file is kept as {file}.",
+            file = kept.file_name().unwrap_or_default().to_string_lossy()
         );
-        let dialog = adw::AlertDialog::new(Some("Start Over?"), Some(&body));
-        dialog.add_responses(&[("cancel", "_Cancel"), ("reset", "_Start Over")]);
+        let dialog = adw::AlertDialog::new(Some(tr!("Start Over?")), Some(&body));
+        dialog.add_responses(&[("cancel", tr!("_Cancel")), ("reset", tr!("_Start Over"))]);
         dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
         dialog.set_close_response("cancel");
         let ctx = self.clone();
         dialog.connect_response(Some("reset"), move |_, _| {
             if let Err(e) = std::fs::rename(&path, &kept) {
-                ctx.say(&format!("Could not move the file: {e}"));
+                ctx.say(&tr!("Could not move the file: {reason}", reason = e));
             }
         });
         dialog.present(Some(&self.window));

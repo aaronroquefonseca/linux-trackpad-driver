@@ -1,5 +1,6 @@
 //! Plain names for settings, actions and keys.
 
+use crate::lang::tr;
 use crate::settings::{Catalog, Value};
 
 pub const BUTTONS: [&str; 5] = ["left", "right", "middle", "back", "forward"];
@@ -126,60 +127,61 @@ pub const KEYBOARD: [&[(&str, &str, i32)]; 6] = [
 
 fn phrase(keys: &str) -> Option<&'static str> {
     Some(match keys {
-        "none" => "Nothing",
-        "empty" => "Only a buzz",
-        "super+left" => "Move window",
-        "super+right" => "Window menu",
-        "alt+f4" => "Close window",
-        "super+d" => "Show desktop",
-        "super" => "Open overview",
-        "ctrl+c" => "Copy",
-        "ctrl+v" => "Paste",
-        "ctrl+x" => "Cut",
-        "ctrl+z" => "Undo",
-        "ctrl+t" => "New tab",
-        "ctrl+w" => "Close tab",
-        "ctrl+shift+t" => "Reopen tab",
-        "ctrl+tab" => "Next tab",
-        "ctrl+shift+z" => "Redo",
+        "none" => tr!("Nothing"),
+        "empty" => tr!("Only a buzz"),
+        "super+left" => tr!("Move window"),
+        "super+right" => tr!("Window menu"),
+        "alt+f4" => tr!("Close window"),
+        "super+d" => tr!("Show desktop"),
+        "super" => tr!("Open overview"),
+        "ctrl+c" => tr!("Copy"),
+        "ctrl+v" => tr!("Paste"),
+        "ctrl+x" => tr!("Cut"),
+        "ctrl+z" => tr!("Undo"),
+        "ctrl+t" => tr!("New tab"),
+        "ctrl+w" => tr!("Close tab"),
+        "ctrl+shift+t" => tr!("Reopen tab"),
+        "ctrl+tab" => tr!("Next tab"),
+        "ctrl+shift+z" => tr!("Redo"),
         _ => return None,
     })
 }
 
 pub fn key_name(key: &str) -> String {
     let name = match key {
-        "left" => "Left click",
-        "right" => "Right click",
-        "middle" => "Middle click",
-        "back" => "Back",
-        "forward" => "Forward",
-        "rctrl" => "Right Ctrl",
-        "rmeta" => "Right Super",
+        "left" => tr!("Left click"),
+        "right" => tr!("Right click"),
+        "middle" => tr!("Middle click"),
+        "back" => tr!("Back"),
+        "forward" => tr!("Forward"),
+        "rctrl" => tr!("Right Ctrl"),
+        "rmeta" => tr!("Right Super"),
         "ralt" => "Alt Gr",
-        "rshift" => "Right Shift",
+        "rshift" => tr!("Right Shift"),
         "esc" => "Esc",
-        "pageup" => "Page up",
-        "pagedown" => "Page down",
+        "pageup" => tr!("Page up"),
+        "pagedown" => tr!("Page down"),
         "left_arrow" => "←",
         "right_arrow" => "→",
         "up" => "↑",
         "down" => "↓",
-        "volumedown" => "Volume down",
-        "volumeup" => "Volume up",
-        "micmute" => "Mute microphone",
-        "playpause" => "Play or pause",
-        "previous" => "Previous track",
-        "next" => "Next track",
-        "www" => "Open browser",
-        "browserback" => "Page back",
-        "browserforward" => "Page forward",
-        "calc" => "Calculator",
-        "lock" => "Lock screen",
-        "computer" => "Files",
+        "volumedown" => tr!("Volume down"),
+        "volumeup" => tr!("Volume up"),
+        "micmute" => tr!("Mute microphone"),
+        "playpause" => tr!("Play or pause"),
+        "previous" => tr!("Previous track"),
+        "next" => tr!("Next track"),
+        "www" => tr!("Open browser"),
+        "browserback" => tr!("Page back"),
+        "browserforward" => tr!("Page forward"),
+        "calc" => tr!("Calculator"),
+        "lock" => tr!("Lock screen"),
+        "computer" => tr!("Files"),
         _ => {
             let mut chars = key.chars();
             let first = chars.next().map(|c| c.to_uppercase().to_string());
-            return first.unwrap_or_default() + &chars.as_str().replace('_', " ");
+            let name = first.unwrap_or_default() + &chars.as_str().replace('_', " ");
+            return tr(&name).to_string();
         }
     };
     name.to_string()
@@ -289,47 +291,47 @@ pub fn key_for_code(code: u32, catalog: &Catalog) -> Option<String> {
 pub fn finger_name(n: u8) -> &'static str {
     [
         "",
-        "One finger",
-        "Two fingers",
-        "Three fingers",
-        "Four fingers",
-        "Five fingers",
+        tr!("One finger"),
+        tr!("Two fingers"),
+        tr!("Three fingers"),
+        tr!("Four fingers"),
+        tr!("Five fingers"),
     ][n as usize]
 }
 
 pub fn level_name(level: &str) -> &'static str {
     match level {
-        "slide" => "Rest",
-        "click" => "Click",
-        "force" => "Force click",
-        "tap_5" => "Tap",
-        "pinch_in_5" => "Pinch in",
-        _ => "Spread out",
+        "slide" => tr!("Rest"),
+        "click" => tr!("Click"),
+        "force" => tr!("Force click"),
+        "tap_5" => tr!("Tap"),
+        "pinch_in_5" => tr!("Pinch in"),
+        _ => tr!("Spread out"),
     }
 }
 
 pub fn setting_name(key: &str) -> String {
     let name = match key {
-        "enhanced_clicks" => "Trackpad features",
-        "log_level" => "Log detail",
-        "pointer.speed" => "Pointer speed",
-        "pointer.output_rate_hz" => "Smoothing",
-        "click.sensitivity" | "touchpad.press_pressure" => "Click pressure",
-        "click.margin" | "touchpad.release_pressure" => "Letting go",
-        "haptics.haptic" | "touchpad.haptic_strength" => "Click buzz",
-        "haptics.quiet_click" => "Click buzz style",
-        "haptics.force_haptic" => "Force click buzz",
-        "haptics.force_quiet_click" => "Force click buzz style",
-        "haptics.single_release_haptic" => "Buzz after a force click",
-        "haptics.single_release_ms" => "Time to lift after a force click",
-        "force.release_mode" => "When a force click ends",
-        "force.force_offset" | "touchpad.force_pressure" => "Force click pressure",
-        "force.transition_mode" => "When a click becomes a force click",
-        "force.combo_stagger_ms" => "Pause between key and click",
-        "gesture.tap_time_ms" => "Tap time",
-        "gesture.pinch_distance_mm" => "Pinch distance",
-        "spoof.actions_follow_spoof" => "Use the action of the number Linux sees",
-        "touchpad.device" => "Built-in touchpad",
+        "enhanced_clicks" => tr!("Trackpad features"),
+        "log_level" => tr!("Log detail"),
+        "pointer.speed" => tr!("Pointer speed"),
+        "pointer.output_rate_hz" => tr!("Smoothing"),
+        "click.sensitivity" | "touchpad.press_pressure" => tr!("Click pressure"),
+        "click.margin" | "touchpad.release_pressure" => tr!("Letting go"),
+        "haptics.haptic" | "touchpad.haptic_strength" => tr!("Click buzz"),
+        "haptics.quiet_click" => tr!("Click buzz style"),
+        "haptics.force_haptic" => tr!("Force click buzz"),
+        "haptics.force_quiet_click" => tr!("Force click buzz style"),
+        "haptics.single_release_haptic" => tr!("Buzz after a force click"),
+        "haptics.single_release_ms" => tr!("Time to lift after a force click"),
+        "force.release_mode" => tr!("When a force click ends"),
+        "force.force_offset" | "touchpad.force_pressure" => tr!("Force click pressure"),
+        "force.transition_mode" => tr!("When a click becomes a force click"),
+        "force.combo_stagger_ms" => tr!("Pause between key and click"),
+        "gesture.tap_time_ms" => tr!("Tap time"),
+        "gesture.pinch_distance_mm" => tr!("Pinch distance"),
+        "spoof.actions_follow_spoof" => tr!("Use the action of the number Linux sees"),
+        "touchpad.device" => tr!("Built-in touchpad"),
         _ => {
             let n = key.chars().last().and_then(|c| c.to_digit(10));
             let fingers = finger_name(n.unwrap_or(0) as u8);
@@ -337,10 +339,17 @@ pub fn setting_name(key: &str) -> String {
             return match table {
                 "spoof" => {
                     let level = level_name(rest.split('.').next().unwrap_or(""));
-                    format!("{fingers}, {}: fingers Linux sees", level.to_lowercase())
+                    tr!(
+                        "{fingers}, {touch}: fingers Linux sees",
+                        fingers = fingers,
+                        touch = level.to_lowercase()
+                    )
                 }
-                "gesture" => format!("{fingers}, {}", level_name(rest).to_lowercase()),
-                _ => format!("{fingers}, {}", level_name(table).to_lowercase()),
+                _ => {
+                    let touch = if table == "gesture" { rest } else { table };
+                    let touch = level_name(touch).to_lowercase();
+                    tr!("{fingers}, {touch}", fingers = fingers, touch = touch)
+                }
             };
         }
     };
@@ -351,22 +360,26 @@ pub fn value_name(key: &str, value: &Value) -> String {
     match value {
         Value::Action(keys, None) => action_name(keys),
         Value::Action(keys, Some(ms)) => format!("{}, {ms} ms", action_name(keys)),
-        Value::Bool(on) if key.contains("quiet") => ["crisp", "soft"][*on as usize].into(),
-        Value::Bool(on) if key.contains("single") => ["twice", "once"][*on as usize].into(),
-        Value::Bool(on) => ["off", "on"][*on as usize].into(),
-        Value::Int(0) if key.starts_with("spoof") => "as they are".into(),
-        Value::Int(0) => "off".into(),
+        Value::Bool(on) if key.contains("quiet") => {
+            [tr!("crisp"), tr!("soft")][*on as usize].into()
+        }
+        Value::Bool(on) if key.contains("single") => {
+            [tr!("twice"), tr!("once")][*on as usize].into()
+        }
+        Value::Bool(on) => [tr!("off"), tr!("on")][*on as usize].into(),
+        Value::Int(0) if key.starts_with("spoof") => tr!("as they are").into(),
+        Value::Int(0) => tr!("off").into(),
         Value::Int(v) if key == "pointer.speed" => format!("{v}%"),
         Value::Int(v) => v.to_string(),
         Value::Text(t) => match (key, t.as_str()) {
-            ("touchpad.device", "auto") => "the only one there is".into(),
-            ("touchpad.device", "") => "handled by Linux".into(),
-            (_, "auto") => "automatic".into(),
-            (_, "cut") => "replace".into(),
-            (_, "continuous") => "add".into(),
-            (_, "click") => "same as click".into(),
-            (_, "step") => "back to the click".into(),
-            (_, "all") => "end the click too".into(),
+            ("touchpad.device", "auto") => tr!("the only one there is").into(),
+            ("touchpad.device", "") => tr!("handled by Linux").into(),
+            (_, "auto") => tr!("automatic").into(),
+            (_, "cut") => tr!("replace").into(),
+            (_, "continuous") => tr!("add").into(),
+            (_, "click") => tr!("same as click").into(),
+            (_, "step") => tr!("back to the click").into(),
+            (_, "all") => tr!("end the click too").into(),
             (_, other) => other.into(),
         },
     }

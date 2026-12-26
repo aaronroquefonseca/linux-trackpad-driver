@@ -11,9 +11,11 @@ mod widgets;
 use crate::actions::{setting_name, value_name};
 use crate::demo;
 use crate::draw::{pad, stage::Shake, stage::SHAKE_MS, Palette, Rect};
+use crate::lang::{self, tr};
 use crate::press::Event;
 use crate::settings::{Layers, Scope, Settings, Value};
 use crate::state::State;
+use crate::trackpad::Trackpad;
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::{Cell, RefCell};
@@ -59,6 +61,8 @@ pub struct Inner {
     asking: Cell<bool>,
     /// The toast about other trackpads, and the setting it is about.
     told: RefCell<Option<(String, adw::Toast)>>,
+    /// Write the texts that are outside of the parts.
+    texts: RefCell<Vec<Box<dyn Fn()>>>,
 }
 
 #[derive(Clone)]
@@ -103,7 +107,7 @@ impl Ctx {
         let mut lost = self.read(State::without_left_click);
         lost.retain(|p| before.iter().all(|b| b.id != p.id));
         if let Some(pad) = lost.first().filter(|_| !self.asking.get()) {
-            self.ask_to_keep(&pad.name, was);
+            self.ask_to_keep(pad.title(), was);
         }
         self.push();
     }
@@ -141,11 +145,14 @@ impl Ctx {
         if holders.is_empty() {
             return;
         }
-        let names: Vec<_> = holders.iter().map(|p| p.name.as_str()).collect();
+        let names: Vec<_> = holders.iter().map(Trackpad::title).collect();
         let toast = adw::Toast::builder()
-            .title(format!("{} keeps its own value", names.join(", ")))
+            .title(tr!(
+                "{trackpads} keeps its own value",
+                trackpads = names.join(tr!(", "))
+            ))
             .use_markup(false)
-            .button_label("Change It Too")
+            .button_label(tr!("Change It Too"))
             .build();
         let ctx = self.clone();
         let keys: Vec<_> = keys.iter().map(|key| key.to_string()).collect();
@@ -200,6 +207,21 @@ impl Ctx {
         }
         self.syncing.set(false);
         self.wake();
+    }
+
+    /// Runs now and whenever the language changes.
+    fn on_language(&self, write: impl Fn() + 'static) {
+        write();
+        self.texts.borrow_mut().push(Box::new(write));
+    }
+
+    fn translate(&self) {
+        self.texts.borrow().iter().for_each(|write| write());
+        for part in &self.parts {
+            part.built.take();
+        }
+        self.show_missing_again();
+        self.sync();
     }
 
     /// Builds a part's widgets, replacing its hooks.
@@ -321,31 +343,28 @@ impl Ctx {
     }
 
     /// A change that may leave no way to click undoes itself.
-    fn ask_to_keep(&self, name: &str, was: Layers) {
+    fn ask_to_keep(&self, name: String, was: Layers) {
         self.asking.set(true);
-        let dialog = adw::AlertDialog::new(Some("Can you still click?"), None);
-        dialog.add_responses(&[("back", "_Go Back"), ("keep", "_Keep It")]);
+        let dialog = adw::AlertDialog::new(Some(tr!("Can you still click?")), None);
+        dialog.add_responses(&[("back", tr!("_Go Back")), ("keep", tr!("_Keep It"))]);
         dialog.set_default_response(Some("back"));
         dialog.set_close_response("back");
-        let text = |left: u32| {
-            format!("Nothing does a left click on {name} now. This goes back by itself in {left} seconds.")
+        let text = move |left: u32| {
+            tr!("Nothing does a left click on {trackpad} now. This goes back by itself in {seconds} seconds.", trackpad = name, seconds = left)
         };
         dialog.set_body(&text(10));
         let timer = {
             let (dialog, left) = (dialog.downgrade(), Cell::new(10));
-            let text = move |left| dialog.upgrade().map(|d| (d, left));
             glib::timeout_add_seconds_local(1, move || {
                 left.set(left.get() - 1);
-                let Some((dialog, left)) = text(left.get()) else {
+                let Some(dialog) = dialog.upgrade() else {
                     return glib::ControlFlow::Break;
                 };
-                if left == 0 {
+                if left.get() == 0 {
                     dialog.close();
                     return glib::ControlFlow::Break;
                 }
-                let body = dialog.body();
-                let body = body.rsplit_once(" in ").map_or("", |b| b.0);
-                dialog.set_body(&format!("{body} in {left} seconds."));
+                dialog.set_body(&text(left.get()));
                 glib::ControlFlow::Continue
             })
         };
@@ -448,11 +467,8 @@ fn strip(ctx: &Ctx) -> gtk::Widget {
         });
         let text = gtk::Box::new(gtk::Orientation::Vertical, 0);
         text.set_valign(gtk::Align::Center);
-        // The line below says how it is connected.
-        let connection = format!(" ({})", trackpad.connection);
-        let name = trackpad.name.trim_end_matches(&connection);
         let name = gtk::Label::builder()
-            .label(name)
+            .label(trackpad.short_title())
             .xalign(0.)
             .width_chars(10)
             .max_width_chars(24)
@@ -498,18 +514,18 @@ fn strip(ctx: &Ctx) -> gtk::Widget {
             thumb.queue_draw();
             let own = s.settings.own_keys(&trackpad).len();
             sub.set_label(&match own {
-                _ if !s.is_on(&trackpad) => "Handled by Linux".to_string(),
+                _ if !s.is_on(&trackpad) => tr!("Handled by Linux").to_string(),
                 // What it was when this was built may be old.
                 _ if s
                     .pads
                     .iter()
                     .any(|p| p.id == trackpad.id && p.native.is_some()) =>
                 {
-                    "Not ready yet".to_string()
+                    tr!("Not ready yet").to_string()
                 }
-                0 => trackpad.connection.to_string(),
-                1 => "1 setting of its own".to_string(),
-                n => format!("{n} settings of its own"),
+                0 => tr(trackpad.connection).to_string(),
+                1 => tr!("1 setting of its own").to_string(),
+                n => tr!("{count} settings of its own", count = n),
             });
         });
         row.append(&button);
@@ -527,14 +543,14 @@ fn strip(ctx: &Ctx) -> gtk::Widget {
     bar.append(&scroll);
     if many {
         let label = gtk::Label::builder()
-            .label("Change")
+            .label(tr!("Change"))
             .css_classes(["dim-label"])
             .build();
         let scopes = widgets::segments(
             ctx,
             &[
-                ("All trackpads", Scope::All),
-                ("Only this one", Scope::ThisOne),
+                (tr!("All trackpads"), Scope::All),
+                (tr!("Only this one"), Scope::ThisOne),
             ],
             |s| s.scope,
             |ctx, scope| ctx.change(|s| s.scope = scope),
@@ -558,7 +574,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         .build();
     let compare = widgets::segments(
         ctx,
-        &[("Before", true), ("Now", false)],
+        &[(tr!("Before"), true), (tr!("Now"), false)],
         |s| s.settings.showing_before(),
         |ctx, before| {
             ctx.change(|s| {
@@ -596,12 +612,12 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         .direction(gtk::ArrowType::Up)
         .build();
     right.append(&count);
-    let undo_all = gtk::Button::with_label("Undo All");
+    let undo_all = gtk::Button::with_label(tr!("Undo All"));
     let c = ctx.clone();
     undo_all.connect_clicked(move |_| c.change(|s| s.settings.undo_all()));
     right.append(&undo_all);
     let done = gtk::Button::builder()
-        .label("Looks Good")
+        .label(tr!("Looks Good"))
         .css_classes(["suggested-action"])
         .build();
     let c = ctx.clone();
@@ -617,29 +633,36 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         let changes = s.settings.changes(&s.pads);
         reveal.set_reveal_child(!changes.is_empty());
         row.set_orientation(across(s.narrow));
-        right.set_homogeneous(s.narrow);
+        // Not all as wide as the longest: that is too much in some languages.
+        for button in [
+            count.upcast_ref::<gtk::Widget>(),
+            undo_all.upcast_ref(),
+            done.upcast_ref(),
+        ] {
+            button.set_hexpand(s.narrow);
+        }
         status.set_label(if s.settings.showing_before() {
-            "You are using your old settings."
+            tr!("You are using your old settings.")
         } else {
-            "Your changes are on."
+            tr!("Your changes are on.")
         });
         count.set_label(&match changes.len() {
-            1 => "1 change".to_string(),
-            n => format!("{n} changes"),
+            1 => tr!("1 change").to_string(),
+            n => tr!("{count} changes", count = n),
         });
         list.remove_all();
         for change in changes {
             let only = change.only.as_ref().map_or(String::new(), |ids| {
                 let pad = s.pads.iter().find(|p| ids.contains(&p.ids[0]));
-                let name = pad.map_or("another trackpad", |p| p.name.as_str());
-                format!("Only {name}: ")
+                let name = pad.map_or(tr!("another trackpad").into(), Trackpad::title);
+                tr!("Only {trackpad}: ", trackpad = name)
             });
             let name = |value: &Value| {
                 // The driver knows a built-in touchpad by its kernel name.
                 let named = s.pads.iter().find(|p| {
                     change.key == "touchpad.device" && *value == Value::text(&p.kernel_name)
                 });
-                named.map_or_else(|| value_name(&change.key, value), |p| p.name.clone())
+                named.map_or_else(|| value_name(&change.key, value), |p| p.title())
             };
             let (from, to) = (name(&change.from), name(&change.to));
             let line = adw::ActionRow::builder()
@@ -647,7 +670,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
                 .subtitle(glib::markup_escape_text(&format!("{only}{from} → {to}")))
                 .build();
             let undo = gtk::Button::builder()
-                .label("Undo")
+                .label(tr!("Undo"))
                 .valign(gtk::Align::Center)
                 .build();
             let c = c.clone();
@@ -661,9 +684,9 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
 
 /// Lets the user see the app with other trackpads.
 fn choose_demo_pads(ctx: &Ctx) {
-    ctx.dialog("Example Trackpads", |ctx, _| {
+    ctx.dialog(tr!("Example Trackpads"), |ctx, _| {
         let group = adw::PreferencesGroup::builder()
-            .description("See how the app looks with other trackpads connected.")
+            .description(tr!("See how the app looks with other trackpads connected."))
             .margin_top(12)
             .margin_bottom(24)
             .margin_start(18)
@@ -671,7 +694,7 @@ fn choose_demo_pads(ctx: &Ctx) {
             .build();
         for pad in ctx.read(|s| s.pads.clone()) {
             let row = adw::SwitchRow::builder()
-                .title(&pad.name)
+                .title(pad.title())
                 .subtitle(trackpad::summary(&pad))
                 .build();
             let (c, id) = (ctx.clone(), pad.id.clone());
@@ -720,6 +743,45 @@ fn how(s: &State) -> String {
     )
 }
 
+/// Starts in the language the user picked, or the system's. Runs before GTK.
+pub fn start_language(app: &adw::Application) {
+    let choice = link::language();
+    lang::start(&choice);
+    let kind = String::static_variant_type();
+    let action = gtk::gio::SimpleAction::new_stateful("language", Some(&kind), &choice.into());
+    action.connect_change_state(|action, choice| {
+        let code = choice.and_then(|c| c.str());
+        if let (Some(choice), Some(code)) = (choice, code) {
+            lang::choose(code);
+            action.set_state(choice);
+        }
+    });
+    app.add_action(&action);
+}
+
+fn menu(ctx: &Ctx) -> gtk::MenuButton {
+    let button = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .primary(true)
+        .build();
+    let b = button.clone();
+    ctx.on_language(move || {
+        let languages = gtk::gio::Menu::new();
+        let system = (lang::SYSTEM, tr!("Same as the system"));
+        let all = lang::LANGUAGES.iter().map(|l| (l.code, l.name));
+        for (code, name) in std::iter::once(system).chain(all) {
+            let item = gtk::gio::MenuItem::new(Some(name), None);
+            item.set_action_and_target_value(Some("app.language"), Some(&code.into()));
+            languages.append_item(&item);
+        }
+        let menu = gtk::gio::Menu::new();
+        menu.append_section(Some(tr!("Language")), &languages);
+        b.set_menu_model(Some(&menu));
+        b.set_tooltip_text(Some(tr!("Main Menu")));
+    });
+    button
+}
+
 pub fn window(app: &adw::Application, demo: bool) {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(include_str!("style.css"));
@@ -727,11 +789,6 @@ pub fn window(app: &adw::Application, demo: bool) {
     let toasts = adw::ToastOverlay::new();
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title(if demo {
-            "Trackpad Studio (Demo)"
-        } else {
-            "Trackpad Studio"
-        })
         .default_width(1000)
         .default_height(900)
         .width_request(410)
@@ -780,15 +837,24 @@ pub fn window(app: &adw::Application, demo: bool) {
         shake: Cell::new(None),
         asking: Cell::new(false),
         told: RefCell::default(),
+        texts: RefCell::default(),
     }));
 
-    let titles = [
-        ("Feel", "power-profile-performance-symbolic"),
-        ("Actions", "input-keyboard-symbolic"),
-        ("Pointer", "input-mouse-symbolic"),
-        ("Trackpad", "input-touchpad-symbolic"),
+    let w = window.clone();
+    ctx.on_language(move || {
+        w.set_title(Some(match demo {
+            true => tr!("Trackpad Studio (Demo)"),
+            false => "Trackpad Studio",
+        }))
+    });
+
+    let icons = [
+        "power-profile-performance-symbolic",
+        "input-keyboard-symbolic",
+        "input-mouse-symbolic",
+        "input-touchpad-symbolic",
     ];
-    for (i, (title, icon)) in titles.into_iter().enumerate() {
+    for (i, icon) in icons.into_iter().enumerate() {
         let clamp = adw::Clamp::builder()
             .maximum_size(920)
             .tightening_threshold(880)
@@ -798,7 +864,11 @@ pub fn window(app: &adw::Application, demo: bool) {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&clamp)
             .build();
-        stack.add_titled_with_icon(&scroll, Some(PAGES[i]), title, icon);
+        let page = stack.add_titled_with_icon(&scroll, Some(PAGES[i]), "", icon);
+        ctx.on_language(move || {
+            let titles = [tr!("Feel"), tr!("Actions"), tr!("Pointer"), tr!("Trackpad")];
+            page.set_title(Some(titles[i]));
+        });
     }
     let c = ctx.clone();
     stack.connect_visible_child_notify(move |_| {
@@ -813,19 +883,25 @@ pub fn window(app: &adw::Application, demo: bool) {
         .build();
     header.set_title_widget(Some(&switcher));
     let undo = gtk::Button::from_icon_name("edit-undo-symbolic");
-    undo.set_tooltip_text(Some("Undo"));
     undo.set_action_name(Some("win.undo"));
     let redo = gtk::Button::from_icon_name("edit-redo-symbolic");
-    redo.set_tooltip_text(Some("Redo"));
     redo.set_action_name(Some("win.redo"));
     header.pack_start(&undo);
     header.pack_start(&redo);
+    header.pack_end(&menu(&ctx));
+    ctx.on_language(move || {
+        undo.set_tooltip_text(Some(tr!("Undo")));
+        redo.set_tooltip_text(Some(tr!("Redo")));
+    });
 
-    let banner = adw::Banner::builder()
-        .title("Demo with example trackpads. Your real trackpad does not change.")
-        .button_label("Choose Trackpads")
-        .revealed(demo)
-        .build();
+    let banner = adw::Banner::builder().revealed(demo).build();
+    let b = banner.clone();
+    ctx.on_language(move || {
+        b.set_title(tr!(
+            "Demo with example trackpads. Your real trackpad does not change."
+        ));
+        b.set_button_label(Some(tr!("Choose Trackpads")));
+    });
     let c = ctx.clone();
     banner.connect_button_clicked(move |_| choose_demo_pads(&c));
 
@@ -842,7 +918,9 @@ pub fn window(app: &adw::Application, demo: bool) {
     let narrow_switcher = adw::ViewSwitcherBar::builder().stack(&stack).build();
     view.add_bottom_bar(&narrow_switcher);
     let off = adw::ToolbarView::new();
-    off.add_top_bar(&adw::HeaderBar::new());
+    let off_header = adw::HeaderBar::new();
+    off_header.pack_end(&menu(&ctx));
+    off.add_top_bar(&off_header);
     off.set_content(Some(&missing));
     views.add_named(&off, Some("missing"));
     views.add_named(&view, Some("main"));
@@ -851,7 +929,7 @@ pub fn window(app: &adw::Application, demo: bool) {
 
     let narrow = adw::BreakpointCondition::new_length(
         adw::BreakpointConditionLengthType::MaxWidth,
-        680.,
+        760.,
         adw::LengthUnit::Sp,
     );
     let narrow = adw::Breakpoint::new(narrow);
@@ -873,6 +951,18 @@ pub fn window(app: &adw::Application, demo: bool) {
     window.add_breakpoint(narrow);
 
     actions_and_keys(app, &ctx);
+    if let Some(action) = app.lookup_action("language") {
+        let inner = Rc::downgrade(&ctx.0);
+        action.connect_notify_local(Some("state"), move |action, _| {
+            let choice = action.property::<Option<glib::Variant>>("state");
+            let choice = choice.and_then(|c| c.get::<String>());
+            if let Some((inner, choice)) = inner.upgrade().zip(choice) {
+                let ctx = Ctx(inner);
+                ctx.translate();
+                ctx.save_language(&choice);
+            }
+        });
+    }
     let c = ctx.clone();
     adw::StyleManager::default().connect_dark_notify(move |_| c.sync());
     let c = ctx.clone();

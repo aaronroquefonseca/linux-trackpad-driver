@@ -120,19 +120,22 @@ pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
     }
     let status = adw::StatusPage::builder()
         .icon_name("input-touchpad-symbolic")
-        .title(glib::markup_escape_text(&format!(
-            "Linux Handles {}",
-            trackpad.name
+        .title(glib::markup_escape_text(&tr!(
+            "Linux Handles {trackpad}",
+            trackpad = trackpad.title()
         )))
         .vexpand(true)
         .build();
     if let Some(native) = trackpad.native.filter(|n| n.unsupported) {
-        let text = format!("The driver cannot use this touchpad. {}", native.detail);
+        let text = tr!(
+            "The driver cannot use this touchpad. {reason}",
+            reason = native.detail
+        );
         status.set_description(Some(&glib::markup_escape_text(&text)));
         return status.upcast();
     }
     let button = gtk::Button::builder()
-        .label("Turn On")
+        .label(tr!("Turn On"))
         .halign(gtk::Align::Center)
         .css_classes(["pill", "suggested-action"])
         .build();
@@ -141,9 +144,9 @@ pub fn if_on(ctx: &Ctx, page: fn(&Ctx) -> gtk::Widget) -> gtk::Widget {
     // One switch for all of them. If it is on, only this touchpad is off.
     let is_shared = !ctx.read(|s| s.settings.bool(s.pad(), "enhanced_clicks"));
     status.set_description(Some(if is_shared {
-        "Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads."
+        tr!("Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads.")
     } else {
-        "Turn it on to use your clicks, actions and pointer settings on it."
+        tr!("Turn it on to use your clicks, actions and pointer settings on it.")
     }));
     status.set_child(Some(&button));
     status.upcast()
@@ -223,8 +226,10 @@ fn origin(ctx: &Ctx, keys: Vec<&'static str>, reset: Vec<(&'static str, Value)>)
         .valign(gtk::Align::Center)
         .build();
     let own = gtk::Button::builder()
-        .label("Only here")
-        .tooltip_text("This trackpad has its own value. Press to use the shared one.")
+        .label(tr!("Only here"))
+        .tooltip_text(tr!(
+            "This trackpad has its own value. Press to use the shared one."
+        ))
         .valign(gtk::Align::Center)
         .css_classes(["flat", "own"])
         .build();
@@ -239,7 +244,7 @@ fn origin(ctx: &Ctx, keys: Vec<&'static str>, reset: Vec<(&'static str, Value)>)
     row.append(&own);
     let back = gtk::Button::builder()
         .icon_name("edit-undo-symbolic")
-        .tooltip_text("Reset to the default")
+        .tooltip_text(tr!("Reset to the default"))
         .valign(gtk::Align::Center)
         .css_classes(["flat", "circular", "small"])
         .build();
@@ -352,7 +357,7 @@ impl Slider {
         exact.set_valign(gtk::Align::Center);
         exact.set_width_chars(4);
         exact.add_css_class("exact");
-        let name = format!("{}, exact value", self.title);
+        let name = tr!("{setting}, exact value", setting = self.title);
         exact.update_property(&[gtk::accessible::Property::Label(&name)]);
         top.append(&exact);
         if !self.unit.is_empty() {
@@ -360,7 +365,7 @@ impl Slider {
         }
         if let Some(event) = self.play {
             let play = gtk::Button::builder()
-                .label("Feel It")
+                .label(tr!("Feel It"))
                 .valign(gtk::Align::Center)
                 .build();
             let c = ctx.clone();
