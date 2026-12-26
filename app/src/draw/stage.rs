@@ -3,7 +3,7 @@
 
 use super::pad::{look, LAPTOP_CASE, LAPTOP_PAD};
 use super::*;
-use crate::press::{Event, Feel, Level, Press, WINDOW_MS};
+use crate::press::{Event, Feel, Press, WINDOW_MS};
 use crate::trackpad::{Finish, Trackpad};
 use std::f64::consts::PI;
 
@@ -252,7 +252,10 @@ impl Stage<'_> {
                     let _ = cr.fill();
                 };
                 fill(TOP, pal.soft.alpha(0.24));
-                fill(y.0, pal.click.alpha(0.75));
+                within(cr, None, || {
+                    self.while_clicked(cr, x_at);
+                    fill(y.0, pal.click.alpha(0.75));
+                });
                 if let Some(y) = y.1 {
                     fill(y, pal.force);
                 }
@@ -262,10 +265,34 @@ impl Stage<'_> {
         });
     }
 
+    /// Leaves out the part of the line where the click has already ended.
+    fn while_clicked(&self, cr: &Context, x_at: &dyn Fn(f64) -> f64) {
+        let mut level = self.press.before;
+        let mut from = (!level.ended).then_some(0.);
+        let until = |from: f64, to: f64| cr.rectangle(from, 0., to - from, HEIGHT);
+        cr.new_path();
+        for sample in &self.press.trace {
+            level.step(*sample, self.feel);
+            let x = x_at(sample.0);
+            match from {
+                Some(start) if level.ended => {
+                    until(start, x);
+                    from = None;
+                }
+                None if !level.ended => from = Some(x),
+                _ => {}
+            }
+        }
+        if let Some(start) = from {
+            until(start, x_at(self.press.time) + 2.);
+        }
+        cr.clip();
+    }
+
     /// Marks each moment something happens, and how the buzz feels.
     fn marks(&self, cr: &Context, l: &Layout, x_at: &dyn Fn(f64) -> f64) {
         let (pal, feel) = (&self.pal, self.feel);
-        let mut level = Level::default();
+        let mut level = self.press.before;
         cr.set_line_cap(gtk::cairo::LineCap::Round);
         for (t, p) in &self.press.trace {
             for (event, buzz) in level.step((*t, *p), feel) {

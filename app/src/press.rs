@@ -136,7 +136,7 @@ pub struct Level {
     /// When the buzz for easing off a force click played.
     eased_at: Option<f64>,
     /// The click ended with the force click, but the finger still presses.
-    ended: bool,
+    pub ended: bool,
 }
 
 impl Level {
@@ -197,6 +197,8 @@ pub struct Press {
     pub pressure: f64,
     pub level: Level,
     pub trace: Vec<Sample>,
+    /// The level just before the trace, which only reaches back so far.
+    pub before: Level,
     pub time: f64,
     pub peak: f64,
     /// The line is the user's own press, not the example.
@@ -223,7 +225,7 @@ impl Press {
         if !self.mine || self.idle >= TAIL_MS || self.replay.is_some() {
             self.trace.clear();
             self.time = 0.;
-            self.level = Level::default();
+            (self.level, self.before) = Default::default();
             self.pressure = 0.;
         }
         self.replay = None;
@@ -336,7 +338,7 @@ impl Press {
         self.time = 0.;
         self.pressure = 0.;
         self.peak = 0.;
-        self.level = Level::default();
+        (self.level, self.before) = Default::default();
     }
 
     /// Advances by `dt` ms. None when nothing moves.
@@ -368,7 +370,10 @@ impl Press {
         self.time += dt;
         self.trace.push((self.time, self.pressure));
         let start = self.time - WINDOW_MS - 300.;
-        self.trace.retain(|s| s.0 >= start);
+        let old = self.trace.iter().take_while(|s| s.0 < start).count();
+        for sample in self.trace.drain(..old) {
+            self.before.step(sample, feel);
+        }
         self.peak = self.peak.max(self.pressure);
         let events = self.level.step((self.time, self.pressure), feel);
         self.tapped &= !self.level.click && self.target >= feel.click;
@@ -490,6 +495,24 @@ mod tests {
             expected[i].1 = false;
         }
         assert_eq!(events(&Feel::of(&pads[0], &s), &path), expected);
+    }
+
+    #[test]
+    fn a_long_press_still_knows_that_its_click_ended() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let all = [("force.release_mode", Value::text("all"))];
+        s.set(&pads[0], Scope::All, &all).unwrap();
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        for (pressure, pressed, steps) in [
+            (200., Some("force"), 20),
+            (100., None, 2 * WINDOW_MS as usize / 10),
+        ] {
+            press.touch(1, Some(pressure), pressed, &feel);
+            (0..steps).for_each(|_| drop(press.advance(10., &feel)));
+        }
+        assert!(press.level.ended && press.before.ended);
+        assert!(press.trace.iter().all(|s| s.1 == 100.));
     }
 
     #[test]

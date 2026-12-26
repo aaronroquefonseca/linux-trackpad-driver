@@ -659,6 +659,8 @@ fn describe(s: &State, feel: &Feel) -> String {
             ("Force click", held("force"))
         } else if press.level.click {
             ("Click", held("click"))
+        } else if press.level.ended {
+            ("Let go", "The click ended with the force click.".into())
         } else {
             ("Resting", "Nothing is pressed yet.".into())
         };
