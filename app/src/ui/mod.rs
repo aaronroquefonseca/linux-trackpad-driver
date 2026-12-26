@@ -47,7 +47,7 @@ pub struct Inner {
     link: link::Link,
     /// The pages, or why there are none.
     views: gtk::Stack,
-    missing: adw::Bin,
+    missing: adw::ToastOverlay,
     window: adw::ApplicationWindow,
     stack: adw::ViewStack,
     toasts: adw::ToastOverlay,
@@ -59,6 +59,8 @@ pub struct Inner {
     last_frame: Cell<i64>,
     shake: Cell<Option<(Instant, f64, f64)>>,
     asking: Cell<bool>,
+    /// How deep a force click was before it was turned off.
+    last_force: Cell<i64>,
     /// The toast about other trackpads, and the setting it is about.
     told: RefCell<Option<(String, adw::Toast)>>,
     /// Write the texts that are outside of the parts.
@@ -730,7 +732,7 @@ fn part(build: fn(&Ctx) -> gtk::Widget, shape: fn(&State) -> String) -> Part {
 fn what(s: &State) -> String {
     let p = s.pad();
     let can = (p.size_mm, p.fingers, p.pressure, p.buzz, p.is_unsupported());
-    format!("{} {} {can:?} {}", p.id, p.name, s.is_demo())
+    format!("{} {} {can:?} {}", p.id, p.title(), s.is_demo())
 }
 
 fn how(s: &State) -> String {
@@ -808,7 +810,7 @@ pub fn window(app: &adw::Application, demo: bool) {
         ),
     };
     let views = gtk::Stack::new();
-    let missing = adw::Bin::new();
+    let missing = adw::ToastOverlay::new();
     let ctx = Ctx(Rc::new(Inner {
         state: RefCell::new(state),
         demo,
@@ -836,6 +838,7 @@ pub fn window(app: &adw::Application, demo: bool) {
         last_frame: Cell::new(0),
         shake: Cell::new(None),
         asking: Cell::new(false),
+        last_force: Cell::new(130),
         told: RefCell::default(),
         texts: RefCell::default(),
     }));

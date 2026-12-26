@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike};
 
-fn read_doc(text: &str) -> Result<DocumentMut, String> {
+pub fn read_doc(text: &str) -> Result<DocumentMut, String> {
     text.parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())
 }

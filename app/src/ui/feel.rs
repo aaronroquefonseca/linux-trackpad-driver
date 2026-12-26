@@ -102,7 +102,6 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
 
     let force_on = gtk::Switch::new();
     label(&force_on, tr!("Force click"));
-    let last = std::cell::Cell::new(130);
     let c = ctx.clone();
     force_on.connect_active_notify(move |switch| {
         if c.syncing.get() {
@@ -110,11 +109,15 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         }
         let now = c.read(|s| s.settings.int(s.pad(), "force.force_offset"));
         if now > 0 {
-            last.set(now);
+            c.last_force.set(now);
         }
         c.set(
             "force.force_offset",
-            Value::Int(if switch.is_active() { last.get() } else { 0 }),
+            Value::Int(if switch.is_active() {
+                c.last_force.get()
+            } else {
+                0
+            }),
         );
     });
     let mut deeper = Slider::new(

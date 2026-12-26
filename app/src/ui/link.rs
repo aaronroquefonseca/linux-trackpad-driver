@@ -69,14 +69,13 @@ fn app_path() -> PathBuf {
     config_path().with_file_name("app.toml")
 }
 
-fn app_file() -> toml_edit::DocumentMut {
-    let text = file::load(&app_path()).unwrap_or_default();
-    text.parse().unwrap_or_default()
+fn app_file() -> Result<toml_edit::DocumentMut, String> {
+    file::read_doc(&file::load(&app_path()).map_err(|e| e.to_string())?)
 }
 
 /// The language the user picked, or the system's.
 pub fn language() -> String {
-    let doc = app_file();
+    let doc = app_file().unwrap_or_default();
     let choice = doc.get("language").and_then(|l| l.as_str());
     choice.unwrap_or(lang::SYSTEM).into()
 }
@@ -215,7 +214,11 @@ impl Ctx {
 
     fn say(&self, text: &str) {
         let toast = adw::Toast::builder().title(text).use_markup(false).build();
-        self.toasts.add_toast(toast);
+        let place = match self.is_missing_shown() {
+            true => &self.missing,
+            false => &self.toasts,
+        };
+        place.add_toast(toast);
     }
 
     fn stop_looking(&self) {
@@ -506,7 +509,7 @@ impl Ctx {
 
     /// The colors the user picked, from last time.
     pub fn load_finishes(&self) {
-        let doc = app_file();
+        let doc = app_file().unwrap_or_default();
         let colors = doc.get("colors").and_then(|c| c.as_table_like());
         let mut s = self.state.borrow_mut();
         for (id, name) in colors.iter().flat_map(|c| c.iter()) {
@@ -518,26 +521,29 @@ impl Ctx {
     }
 
     pub fn save_finishes(&self) {
-        if self.demo {
-            return;
-        }
-        let mut doc = app_file();
-        self.read(|s| {
-            for (id, finish) in s.finishes() {
-                doc["colors"][id] = toml_edit::value(finish.name());
-            }
+        self.change_app_file(|doc| {
+            self.read(|s| {
+                for (id, finish) in s.finishes() {
+                    doc["colors"][id] = toml_edit::value(finish.name());
+                }
+            })
         });
-        self.save_app_file(&doc);
     }
 
     pub fn save_language(&self, choice: &str) {
-        let mut doc = app_file();
-        doc["language"] = toml_edit::value(choice);
-        self.save_app_file(&doc);
+        self.change_app_file(|doc| doc["language"] = toml_edit::value(choice));
     }
 
-    fn save_app_file(&self, doc: &toml_edit::DocumentMut) {
-        if let Err(e) = file::save(&app_path(), &doc.to_string(), None) {
+    fn change_app_file(&self, change: impl FnOnce(&mut toml_edit::DocumentMut)) {
+        if self.demo {
+            return;
+        }
+        // Without what the file has now, saving would lose the other choices.
+        let saved = app_file().and_then(|mut doc| {
+            change(&mut doc);
+            file::save(&app_path(), &doc.to_string(), None).map_err(|e| e.to_string())
+        });
+        if let Err(e) = saved {
             self.say(&tr!("Could not save your choice: {reason}", reason = e));
         }
     }

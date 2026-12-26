@@ -83,8 +83,9 @@ After a change in the menu, the few texts of GTK follow when the app starts agai
 To correct a text, edit its file in `lang/`: the English text is on the left, the
 translation on the right. Keep `{names}` in braces. To add a language, copy one of
 the files, translate it and add it to `LANGUAGES` in `src/lang.rs`, then add the
-menu entry and the text for software centers in `data/`. `cargo test lang` tells
-what is missing.
+menu entry and the text for software centers in `data/`. A code with a region,
+like `pt_BR`, also needs a line in `detect`, which looks for the language alone.
+`cargo test lang` tells what is missing.
 
 ## Several trackpads
 
