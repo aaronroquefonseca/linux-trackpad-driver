@@ -68,6 +68,66 @@ fn check_config_with(
     }
 }
 
+/// The files a package installs that a copy of the same name in `/etc` hides:
+/// folder in `/etc`, folder of the package, name.
+const PACKAGED: [(&str, &str, &str); 4] = [
+    (UNITS_ETC, UNITS_LIB, "linux-trackpad-driver.service"),
+    (
+        UNITS_ETC,
+        UNITS_LIB,
+        "linux-trackpad-driver-reconnect@.service",
+    ),
+    (UNITS_ETC, UNITS_LIB, "linux-trackpad-driver-resume.service"),
+    (
+        "etc/udev/rules.d",
+        "usr/lib/udev/rules.d",
+        "99-linux-trackpad-driver.rules",
+    ),
+];
+const UNITS_ETC: &str = "etc/systemd/system";
+const UNITS_LIB: &str = "usr/lib/systemd/system";
+
+/// Warn about copies in `/etc`, as the manual install made them up to 0.1.7.
+/// Updates never reach them. `root` is `/` outside of tests.
+pub fn hidden_files_report(root: &Path) -> String {
+    let hidden: Vec<_> = PACKAGED
+        .iter()
+        .filter(|(etc, lib, name)| {
+            let [copy, packaged] = [etc, lib].map(|dir| root.join(dir).join(name));
+            // Not a mask, which links to /dev/null, or a link to the same file.
+            copy.is_file()
+                && packaged.is_file()
+                && copy.canonicalize().ok() != packaged.canonicalize().ok()
+        })
+        .collect();
+    if hidden.is_empty() {
+        return String::new();
+    }
+    let mut report = String::new();
+    let mut remove = "sudo rm".to_string();
+    for (etc, lib, name) in &hidden {
+        report.push_str(&format!(
+            "[warn] /{etc}/{name} is used instead of the one in /{lib}, so updates do not change it\n"
+        ));
+        remove.push_str(&format!(" /{etc}/{name}"));
+    }
+    report.push_str(&format!(
+        "       unless you want your own version, remove it:\n         {remove}\n"
+    ));
+    let is_hidden = |dir| hidden.iter().any(|file| file.0 == dir);
+    if is_hidden(UNITS_ETC) {
+        report.push_str("         sudo systemctl daemon-reload\n");
+    }
+    if hidden.contains(&&PACKAGED[0]) {
+        report.push_str("         sudo systemctl reenable linux-trackpad-driver.service\n");
+        report.push_str("         sudo systemctl restart linux-trackpad-driver.service\n");
+    }
+    if is_hidden(PACKAGED[3].0) {
+        report.push_str("         sudo udevadm control --reload-rules\n");
+    }
+    report
+}
+
 /// Report the per-user file: which one applies, whether it is valid, and
 /// warnings about the settings it produces together with the system file.
 /// An ordinary user checks their own file; root checks the active user's.
@@ -265,6 +325,54 @@ fn listening_in_table(path: &str, table: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_that_hide_packaged_files_are_reported() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let put = |path: String| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        };
+        // Installed by hand only, then packaged only.
+        for file in &PACKAGED {
+            put(format!("{}/{}", file.0, file.2));
+        }
+        assert_eq!(hidden_files_report(root), "");
+        std::fs::remove_dir_all(root.join("etc")).unwrap();
+        for file in &PACKAGED {
+            put(format!("{}/{}", file.1, file.2));
+        }
+        assert_eq!(hidden_files_report(root), "");
+
+        // A mask and a link to the packaged file are no copies.
+        let units = root.join(UNITS_ETC);
+        std::fs::create_dir_all(&units).unwrap();
+        let main = units.join(PACKAGED[0].2);
+        for target in ["/dev/null".into(), root.join(UNITS_LIB).join(PACKAGED[0].2)] {
+            std::os::unix::fs::symlink(target, &main).unwrap();
+            assert_eq!(hidden_files_report(root), "");
+            std::fs::remove_file(&main).unwrap();
+        }
+
+        put(format!("{UNITS_ETC}/{}", PACKAGED[1].2));
+        let report = hidden_files_report(root);
+        assert_eq!(report.matches("[warn]").count(), 1);
+        assert!(report.contains("daemon-reload") && !report.contains("restart"));
+        put(format!("{UNITS_ETC}/{}", PACKAGED[0].2));
+        put(format!("{}/{}", PACKAGED[3].0, PACKAGED[3].2));
+        let report = hidden_files_report(root);
+        assert_eq!(report.matches("[warn]").count(), 3);
+        assert!(report.contains(
+            "sudo rm /etc/systemd/system/linux-trackpad-driver.service \
+             /etc/systemd/system/linux-trackpad-driver-reconnect@.service \
+             /etc/udev/rules.d/99-linux-trackpad-driver.rules\n"
+        ));
+        for command in ["reenable", "restart", "--reload-rules"] {
+            assert!(report.contains(command), "{command}");
+        }
+    }
 
     #[test]
     fn trackpads_are_listed_with_their_ids_and_sections() {
