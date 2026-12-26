@@ -121,7 +121,7 @@ impl State {
         let mut taken: Vec<String> = vec![];
         for pad in &mut all {
             if names.iter().filter(|n| **n == pad.name).count() > 1 {
-                pad.name = format!("{} ({})", pad.name, pad.connection);
+                pad.has_twin = true;
             }
             if taken.contains(&pad.id) {
                 pad.id = format!("{} {}", pad.id, pad.node);
@@ -168,6 +168,7 @@ impl Pad {
             node: self.node,
             name,
             kernel_name: self.name,
+            has_twin: false,
             model,
             color: Told::from_number(self.color),
             connection: match self.connection.as_str() {
@@ -241,7 +242,7 @@ pub mod tests {
         let state: State = serde_json::from_value(state(Json::Null, all)).unwrap();
         assert!(state.files.user.is_none());
         let pads = state.trackpads();
-        let names: Vec<_> = pads.iter().map(|p| p.name.as_str()).collect();
+        let names: Vec<_> = pads.iter().map(Trackpad::title).collect();
         assert_eq!(
             names,
             [

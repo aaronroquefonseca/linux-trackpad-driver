@@ -1,0 +1,585 @@
+## The window, the strip of trackpads at the top, and the bar at the bottom that appears after a change
+
+"{trackpads} keeps its own value" = "{trackpads} 仍沿用自己的設定"
+# Between the items of a list. {names} are put between with this.
+", " = "、"
+"Change It Too" = "一併更改"
+"Can you still click?" = "還能點按嗎？"
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Go Back" = "回復原設定(_G)"
+# Dialog button, keeps the change that was made.
+"_Keep It" = "保留變更(_K)"
+"Nothing does a left click on {trackpad} now. This goes back by itself in {seconds} seconds." = "目前，{trackpad} 上沒有任何動作能觸發「按左鍵」。{seconds} 秒後會自動回復原設定。"
+"Handled by Linux" = "由 Linux 管理"
+"Not ready yet" = "尚未就緒"
+"1 setting of its own" = "1 項個別設定"
+"{count} settings of its own" = "{count} 項個別設定"
+# Label in front of a switch: Change [All trackpads | Only this one]. It says what a change of a setting is for.
+"Change" = "套用至"
+"All trackpads" = "所有觸控板"
+"Only this one" = "僅此觸控板"
+# Switch between the settings before the changes and the ones now: Before | Now
+"Before" = "變更前"
+"Now" = "現在"
+"Undo All" = "全部復原"
+# Button that accepts the changes.
+"Looks Good" = "保留變更"
+"You are using your old settings." = "目前使用原本的設定。"
+"Your changes are on." = "變更已生效。"
+"1 change" = "1 項變更"
+"{count} changes" = "{count} 項變更"
+# Used as {trackpad} in the text below.
+"another trackpad" = "另一個觸控板"
+# In front of a change that is for one trackpad only. Ends with a space, if your language uses one.
+"Only {trackpad}: " = "僅限 {trackpad}："
+"Undo" = "復原"
+"Example Trackpads" = "範例觸控板"
+"See how the app looks with other trackpads connected." = "預覽連接其他觸控板時的畫面。"
+"Same as the system" = "與系統相同"
+"Language" = "語言"
+"Main Menu" = "主選單"
+# Trackpad Studio is the name of the app. Do not translate it.
+"Trackpad Studio (Demo)" = "Trackpad Studio（示範）"
+# Name of a page: how clicks feel. Shown in a tab, so at most about 11 letters.
+"Feel" = "手感"
+# Name of a page. Tab, at most about 11 letters.
+"Actions" = "動作"
+# Name of a page: the mouse pointer. Tab, at most about 11 letters.
+"Pointer" = "游標"
+# Name of a page: about the trackpad itself. Tab.
+"Trackpad" = "觸控板"
+"Redo" = "重做"
+"Demo with example trackpads. Your real trackpad does not change." = "目前使用範例觸控板示範，不會影響你的觸控板。"
+"Choose Trackpads" = "選擇觸控板"
+
+## The Feel page: how hard to press, and how a click buzzes (vibrates)
+
+"Press the pad to try your settings. Everything you change works right away." = "按一下觸控板，試試手感。所有變更都會立即生效。"
+# Label in front of three ready-made choices, the next three texts. Keep those short.
+"Quick start" = "快速設定"
+"Light and quiet" = "輕柔安靜"
+"Firm and crisp" = "紮實俐落"
+"Silent" = "靜音"
+"How hard to press" = "點按力道"
+# Left end of a slider. All ends of sliders have to be short.
+"Lightest" = "最輕"
+"Hardest" = "最重"
+"So light that a resting finger may click by accident." = "力道很輕，手指輕放在觸控板上就可能誤觸。"
+"You need to push on purpose." = "要刻意用力按才會觸發。"
+"Lower if clicks tire your finger, higher if they happen by accident." = "點按太費力就調低，容易誤觸就調高。"
+# Buzz: the short vibration of the trackpad that you feel as a click. Used everywhere in this file.
+"Buzz strength" = "震動強度"
+# Left end of the slider Buzz strength: no buzz. Do not translate what is behind the |, it is only a note.
+"Off|buzz" = "關"
+"Strongest" = "最強"
+"Off. Clicks still work, but you will not feel them." = "震動已關閉。仍可點按，但感覺不到震動。"
+# {strength} is Gentle, Medium, Strong or Very strong, about the buzz.
+"{strength}. The bump you feel in a click." = "{strength}。點按時會感覺到這樣的震動。"
+# Noun: a normal click. Drawn in a narrow column too, at most about 11 letters.
+"Click" = "點按"
+"A normal press." = "用平常的力道按下。"
+# Noun, Apple's name for pressing deeper after a click. Use the name Apple uses in your language if people know it. Drawn in a narrow column, at most about 12 letters.
+"Force click" = "用力長按"
+"How much harder than a click" = "點按後要加重多少力道"
+"A little" = "一點"
+"A lot" = "很多"
+"Too deep to reach. The pad can feel up to 253 and this needs {needs}." = "需要的力道太大，無法觸發。觸控板最多只能感測到 253，這裡需要 {needs}。"
+"Very close to a click, so it may happen by accident." = "和點按的力道太接近，容易誤觸。"
+"Lower if they are hard to reach, higher if they happen by accident." = "不容易觸發就調低，容易誤觸就調高。"
+"Off. Force clicks still work." = "震動已關閉。仍可用力長按。"
+"{strength}. A second bump." = "{strength}。這是第二次震動。"
+"Same as click" = "與點按相同"
+"Push deeper for a second action." = "點按後再加重力道，就能觸發第二個動作。"
+# The moment a click ends while the finger lifts.
+"When a click lets go" = "點按後何時算放開"
+# End of a slider: lets go right away.
+"Right away" = "立即"
+# End of a slider: lets go well below the pressure where the click started.
+"Well below" = "明顯減輕後"
+"A click starts at {start} and ends at {end}. Raise it if clicks repeat, or if you drop things while dragging." = "力道達到 {start} 時按下，降到 {end} 時放開。如果按一下卻觸發好幾次，或拖移時容易中途放開，請調高這個值。"
+"Every touchpad measures pressure its own way. Set this a bit deeper than a resting finger gets." = "每個觸控板測量力道的方式不同。建議將點按力道設得比手指輕放時稍重一些。"
+"The bump you feel when a click happens. Force clicks use it too." = "點按時感覺到的震動。用力長按也會使用這項設定。"
+"How hard to push" = "用力長按力道"
+# End of a slider.
+"Just past a click" = "比點按稍重"
+"Lower it if force clicks are hard to reach. Raise it if they happen by accident." = "如果很難觸發用力長按，請調低。容易誤觸就調高。"
+# End of a slider: lets go when the finger is almost lifted.
+"Almost lifted" = "快抬起時"
+"A click starts at {start} and ends at {end}. Lower it if clicks repeat, or if you drop things while dragging." = "力道達到 {start} 時按下，降到 {end} 時放開。如果按一下卻觸發好幾次，或拖移時容易中途放開，請調低這個值。"
+"This touchpad clicks with its own switch. It also senses pressure, so it can click by pressure instead." = "這個觸控板透過內建開關偵測點按。它也能感測力道，所以可以改用力道來判斷是否點按。"
+"This touchpad clicks with its own switch and does not say how hard you press. So there is no firmness, force click or buzz to set." = "這個觸控板透過內建開關偵測點按，不提供力道資訊，因此無法設定點按力道、用力長按或震動。"
+"What you can change" = "可調整的設定"
+"What clicks, resting fingers and five-finger gestures do, and how the pointer moves." = "你可以設定點按、輕放手指和五指手勢對應的動作，以及游標的移動方式。"
+# Button that opens the page Actions.
+"Open Actions" = "開啟「動作」"
+"Click by pressure" = "依力道判斷點按"
+"Starts with a guess. Press the pad and move the lines in the picture until it feels right." = "初始值是估算出來的。按下觸控板，拖移圖中的線條，調到手感合適為止。"
+# Gentle, Medium, Strong, Very strong: of the buzz.
+"Gentle" = "輕微"
+"Medium" = "適中"
+"Strong" = "強"
+"Very strong" = "很強"
+"Pressing and buzz" = "按壓與震動"
+# Soft and Crisp: two styles of the buzz.
+"Soft" = "柔和"
+"Crisp" = "俐落"
+"Buzz style" = "震動方式"
+"What happens as you lift your finger." = "設定抬起手指時的反應。"
+# Title: what happens as you lift your finger.
+"Letting go" = "放開"
+# A choice for: When a force click ends.
+"Back to the click" = "回到點按"
+"It stays held until you lift" = "維持按下的狀態，直到抬起手指"
+# The other choice for: When a force click ends.
+"End the click too" = "一併結束點按"
+"Everything lets go at once" = "全部同時放開"
+"When a force click ends" = "用力長按結束時"
+# Three choices for: Buzz after a force click. Once if quick, Always once, Always twice.
+"Once if quick" = "快速抬起時震動一次"
+"Twice only if you pause before you lift" = "停一下再抬起，才會震動兩次"
+"Always twice" = "一律震動兩次"
+"When the force click ends, and when you lift" = "用力長按結束時和抬起手指時各震動一次"
+"Always once" = "一律震動一次"
+"The click ends together with the force click" = "點按和用力長按同時結束"
+"Buzz after a force click" = "用力長按後的震動"
+"Time to lift" = "抬起手指的時限"
+# End of the slider Time to lift.
+"Quick" = "快"
+# Other end of the slider Time to lift. Do not translate what is behind the |, it is only a note.
+"Slow|time" = "慢"
+"Lift within {time} ms after the force click ends to feel one buzz. Raise it if you feel two by accident." = "用力長按結束後，在 {time} 毫秒內抬起手指就只會震動一次。如果常常多震動一次，請調高這個值。"
+"Trackpad to press. Hold Space, and use the arrow keys to push harder." = "模擬觸控板。按住空白鍵，用方向鍵加重力道。"
+"The pad's own switch" = "觸控板內建開關"
+"Replay My Press" = "重播剛才的按壓"
+"Play Example" = "播放範例"
+"Playing…" = "播放中…"
+"Watch the line and the marks for each buzz." = "請留意曲線和每次震動的標記。"
+# {action} is the name of an action, like Left click or Move window.
+"{action} is held." = "「{action}」仍維持按下的狀態。"
+# State: it was let go.
+"Let go" = "已放開"
+"The click ended with the force click." = "點按和用力長按已同時結束。"
+# State: the finger rests on the pad without pressing. Drawn in a narrow column, at most about 11 letters.
+"Resting" = "輕放"
+"Nothing is pressed yet." = "尚未按下。"
+"Pressure {now} of {max}." = "目前力道為 {now}，最大為 {max}。"
+# Two sentences after each other. Leave out the space if your language has none there.
+"{one} {two}" = "{one}{two}"
+"That was a force click." = "剛才是用力長按。"
+"That was a click." = "剛才是點按。"
+"Too light to click." = "力道太輕，未觸發點按。"
+# Title in front of: That was a click. The line on the left shows it.
+"Your press." = "按壓結果"
+"The line on the left shows it." = "左側曲線顯示按壓過程。"
+"Slide down while holding to push harder. The line on the left shows an example press." = "按住並往下滑可加重力道。左側曲線示範按壓時的力道變化。"
+"The line on the left follows your finger. Now it shows an example press." = "左側曲線會隨手指的力道變化。目前顯示的是範例。"
+"Press your trackpad." = "按下觸控板。"
+"Hold the pad on the right." = "按住右側的觸控板。"
+
+## Drawn in the picture on the Feel page
+
+# Small text below Resting. At most about 20 letters.
+"Moves the pointer" = "移動游標"
+"Surface of the pad" = "觸控板表面"
+# Label of a line.
+"Click lets go here" = "點按在這裡結束"
+# Mark in the picture: a force click ends, the click is still held. Short.
+"Eases off" = "回到點按"
+# Mark in the picture: the click ends. Short.
+"Lets go" = "放開"
+
+## The Actions page: what each number of fingers does
+
+"This touchpad does not say how hard you press, so it has no force click." = "這個觸控板不提供力道資訊，因此不支援用力長按。"
+"How far to pinch" = "靠攏距離"
+"Tiny move" = "很短"
+"Big move" = "很長"
+"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "手指移動多遠才算靠攏？圖示依比例繪製。"
+"How quick a tap must be" = "輕點時限"
+"Very quick" = "要很快"
+"Slow is fine" = "慢一點也可以"
+"Raise it if your taps are missed. Lower it if resting your hand counts as a tap." = "輕點沒反應就調高，輕放手指也算輕點就調低。"
+"Pause between key and click" = "按鍵與點按的間隔"
+# End of a slider: no pause. Do not translate what is behind the |, it is only a note.
+"None|pause" = "無"
+"Half a second" = "半秒"
+# Use the same name for Move window as below.
+"For actions that hold a key and then click, like Move window. Raise it if your desktop misses the key." = "「移動視窗」等動作需要先按住按鍵再點按。若桌面環境沒偵測到按鍵，請調高這個值。"
+"Replace the click" = "取代點按動作"
+"Let go of the click, then start the force action" = "先結束點按，再執行用力長按的動作"
+"Add to the click" = "疊加動作"
+"Keep the click held and add the force action" = "維持點按，同時執行用力長按的動作"
+"When a click becomes a force click" = "點按轉為用力長按時"
+"For every action" = "套用至所有動作"
+"Lift before the ring closes. Shown at half speed." = "在圓環合起來之前抬起手指。示範以半速播放。"
+"It counts when your fingers reach the blue ring." = "手指移到藍色圓環上就會觸發手勢。"
+"Press your trackpad to see what it does." = "按下觸控板，看看會執行什麼動作。"
+"Hold to try. Slide down to push harder." = "按住試試看。往下滑可加重力道。"
+"Pick how many fingers, then choose what each kind of touch does." = "先選擇手指數量，再為每種觸控方式選擇動作。"
+"Press the trackpad with some fingers or pick how many, then choose what each kind of touch does." = "按下觸控板來選定手指數量，也可以直接選取。接著為每種觸控方式選擇動作。"
+"What your fingers do" = "手勢動作"
+# Mark on a setting that this trackpad has a value of its own for. Very short.
+"Only here" = "個別設定"
+"On the pad, without pressing" = "手指放在觸控板上，不往下按"
+"Press until the pad clicks" = "按到觸控板發出喀噠聲"
+"Press until you feel the click" = "按到感覺有回饋為止"
+"Turned off on the Feel page" = "已在「手感」頁面關閉"
+"Push harder, past the click" = "點按後再加重力道"
+# {text} is one of the texts above, like: Push harder, past the click
+"{text}. Linux sees 1 finger" = "{text}。Linux 會判定為 1 根手指"
+"{text}. Linux sees {count} fingers" = "{text}。Linux 會判定為 {count} 根手指"
+"Touch with all five and lift" = "五指同時輕觸後抬起"
+"Bring all five together" = "五指向內靠攏"
+"Move all five apart" = "五指向外分開"
+"Tap" = "輕點"
+
+## The dialog to choose an action
+
+# For example: Three fingers, force click
+"{fingers}, {touch}" = "{fingers}{touch}"
+# Name of a tab in the dialog.
+"Common Actions" = "常用動作"
+# Name of a tab in the dialog: a keyboard shortcut.
+"Your Own Shortcut" = "自訂快速鍵"
+"No action" = "無動作"
+"Click the keys to press together. Click one again to take it out." = "點選要同時按下的按鍵。再點一下即可取消選取。"
+# Button: press the shortcut on the keyboard instead of clicking its keys.
+"Type It Instead" = "改用鍵盤輸入"
+"Cancel" = "取消"
+"Press the shortcut on your keyboard now. If your desktop reacts to it, cancel and click the keys." = "請在鍵盤上按下快速鍵。如果觸發了桌面動作，請取消，改用滑鼠點選畫面上的按鍵。"
+"The driver cannot send that key. Try another one." = "驅動程式無法模擬這個按鍵。請換個鍵試試。"
+"The driver cannot send this key" = "驅動程式無法模擬這個按鍵"
+"Mouse button" = "滑鼠按鍵"
+"More keys, like media keys" = "更多按鍵（如多媒體鍵）"
+# In a list of keys: no key. Do not translate what is behind the |, it is only a note.
+"None|key" = "無"
+# Button: use the value that all trackpads share.
+"Use Shared" = "使用共用設定"
+"Pause in milliseconds" = "間隔（毫秒）"
+"Only for this action." = "僅套用至此動作。"
+"The pause from the Actions page. Change it here for this action only." = "目前使用「動作」頁面設定的間隔。在這裡變更只會影響這個動作。"
+# Below a number of fingers: do not change the number.
+"As it is" = "不變"
+"Also use the action of that number of fingers" = "動作也依模擬的手指數量執行"
+"Applies to every action. Off is best for most people." = "這項設定會影響所有動作。建議大多數使用者保持關閉。"
+"Your desktop has its own gestures. Pretend to use a different number of fingers to trigger them, or to avoid them." = "桌面環境有內建手勢。你可以模擬不同的手指數量，觸發或避開這些手勢。"
+# The driver can tell Linux another number of fingers than there are.
+"How many fingers should Linux see?" = "要讓 Linux 判定為幾根手指？"
+"{count}, as it is" = "{count} 根（實際數量）"
+# Numbers of fingers.
+"{count} instead of {real}" = "{count} 根（實際為 {real} 根）"
+
+## Names of actions, keys, touches, settings and values
+
+# Action: does nothing.
+"Nothing" = "不執行動作"
+# Action: the trackpad buzzes and nothing else happens.
+"Only a buzz" = "只震動"
+# Names of actions, as desktops and browsers in your language call them. Shown on buttons, so short.
+"Move window" = "移動視窗"
+"Window menu" = "視窗選單"
+"Close window" = "關閉視窗"
+"Show desktop" = "顯示桌面"
+"Open overview" = "開啟概覽"
+"Copy" = "複製"
+"Paste" = "貼上"
+# To the clipboard.
+"Cut" = "剪下"
+"New tab" = "新增分頁"
+"Close tab" = "關閉分頁"
+"Reopen tab" = "重新開啟分頁"
+"Next tab" = "下一個分頁"
+"Left click" = "按左鍵"
+"Right click" = "按右鍵"
+"Middle click" = "按中鍵"
+# Mouse button: go back.
+"Back" = "上一頁"
+# Mouse button: go forward.
+"Forward" = "下一頁"
+"Right Ctrl" = "右 Ctrl"
+"Right Super" = "右 Super"
+"Right Shift" = "右 Shift"
+# Key. Use the usual name of the key in your language.
+"Page up" = "Page Up"
+"Page down" = "Page Down"
+"Volume down" = "降低音量"
+"Volume up" = "提高音量"
+"Mute microphone" = "麥克風靜音"
+"Play or pause" = "播放或暫停"
+"Previous track" = "上一首"
+"Next track" = "下一首"
+"Open browser" = "開啟瀏覽器"
+# Key of a browser: previous page.
+"Page back" = "回到上一頁"
+"Page forward" = "前往下一頁"
+"Calculator" = "計算機"
+"Lock screen" = "鎖定螢幕"
+# Key that opens the file manager.
+"Files" = "檔案管理員"
+"One finger" = "單指"
+"Two fingers" = "兩指"
+"Three fingers" = "三指"
+"Four fingers" = "四指"
+"Five fingers" = "五指"
+# Noun: a finger that touches the pad and does not press it. One of the three kinds of touch: Rest, Click, Force click.
+"Rest" = "輕放"
+# Gesture: all five fingers together.
+"Pinch in" = "靠攏"
+# Gesture: all five fingers apart.
+"Spread out" = "分開"
+# From here: names of settings, in the list of changes. The same words as on the pages.
+"Trackpad features" = "觸控板功能"
+"Log detail" = "紀錄詳細程度"
+"Pointer speed" = "游標速度"
+"Smoothing" = "平滑處理"
+"Click pressure" = "點按力道"
+"Click buzz" = "點按震動"
+"Click buzz style" = "點按震動方式"
+"Force click buzz" = "用力長按震動"
+"Force click buzz style" = "用力長按震動方式"
+"Time to lift after a force click" = "用力長按後抬起手指的時限"
+"Force click pressure" = "用力長按力道"
+"Tap time" = "輕點時限"
+"Pinch distance" = "靠攏距離"
+"Use the action of the number Linux sees" = "依 Linux 判定的手指數量執行動作"
+"Built-in touchpad" = "內建觸控板"
+# For example: Three fingers, click: fingers Linux sees
+"{fingers}, {touch}: fingers Linux sees" = "{fingers}{touch}：Linux 判定的手指數量"
+# From here: values of settings, in the list of changes, like: Click buzz style: crisp → soft
+"crisp" = "俐落"
+"soft" = "柔和"
+# How often it buzzes.
+"twice" = "兩次"
+"once" = "一次"
+# Value of any setting that can be on or off, so it should fit every one of them.
+"off" = "關"
+"on" = "開"
+# The number of fingers.
+"as they are" = "不變"
+# The built-in touchpad.
+"the only one there is" = "唯一的內建觸控板"
+"handled by Linux" = "由 Linux 管理"
+"automatic" = "自動"
+# Values of: When a click becomes a force click. Replace or add to the click.
+"replace" = "取代"
+"add" = "疊加"
+"same as click" = "與點按相同"
+"back to the click" = "回到點按"
+"end the click too" = "一併結束點按"
+
+## The Pointer page: speed and smoothing
+
+"Your finger on the trackpad, and the pointer following it on the screen" = "手指在觸控板上移動，螢幕上的游標會跟著移動"
+# Ends of the slider Pointer speed.
+"Slow" = "慢"
+"Fast" = "快"
+"The pointer moves exactly as far as your desktop settings say." = "游標移動的距離完全由桌面設定決定。"
+"The pointer moves {times} times as far for the same finger movement." = "手指移動相同距離時，游標移動的距離是原本的 {times} 倍。"
+"The pointer moves {percent}% as far for the same finger movement." = "手指移動相同距離時，游標移動的距離是原本的 {percent}%。"
+"Automatic" = "自動"
+# Automatic, Off and Choose are three choices for Smoothing.
+"Off" = "關閉"
+# Choice for Smoothing: choose a number yourself.
+"Choose" = "自訂"
+"Positions per second" = "每秒位置更新次數"
+# Ends of the slider Positions per second.
+"Fewer" = "少"
+"More" = "多"
+"Twice your screen's refresh rate is a good choice." = "建議設為螢幕更新頻率的兩倍。"
+"The pointer moves only when the trackpad reports. No added delay." = "游標只在觸控板回報位置時移動，不會增加延遲。"
+"Always fills in movement at this rate." = "一律依照這個頻率補上中間的游標位置。"
+"Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it." = "配合螢幕更新頻率，在觸控板兩次回報之間補上游標位置。輕觸觸控板即可開始。"
+"Off for now: this driver version smooths only when your screen is faster than the trackpad." = "目前未啟用。只有螢幕更新頻率高於觸控板回報頻率時，這個版本的驅動程式才會啟用平滑處理。"
+"Your trackpad reports about {reports} times a second. Fills in the movement in between, {positions} positions a second to match your screen. Adds a tiny delay." = "觸控板每秒約回報 {reports} 次位置。為了配合螢幕更新頻率，驅動程式會補上中間的游標位置，讓游標每秒更新 {positions} 次。這會稍微增加延遲。"
+"Pointer movement" = "游標移動"
+"Move over the pad in the picture. The screen shows how the pointer follows." = "在圖中的觸控板上滑動，看看螢幕上的游標如何跟著移動。"
+
+## Drawn in the picture on the Pointer page
+
+"Your finger" = "手指"
+"Your screen" = "螢幕"
+
+## The Trackpad page: what this trackpad is and can do
+
+"Clicks with its own switch" = "透過內建開關偵測點按"
+"Senses pressure" = "可感測力道"
+"Senses pressure and can buzz" = "可感測力道並提供震動"
+"Use trackpad features" = "啟用觸控板功能"
+"Use your settings on this touchpad" = "在此觸控板上使用你的設定"
+"Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept." = "關閉後，所有觸控板都由 Linux 直接管理。你設定的點按、震動和動作會保留，但不會生效。"
+"Off means Linux handles it by itself. Only one built-in touchpad can be on." = "關閉後，這個觸控板由 Linux 直接管理。一次只能為一個內建觸控板啟用這項功能。"
+"Find this trackpad" = "尋找此觸控板"
+# Button: makes the trackpad buzz, to find out which one it is.
+"Buzz It" = "震動"
+"Works once the driver handles it" = "驅動程式開始管理這個觸控板後即可使用"
+"The click buzz is off on the Feel page" = "已在「手感」頁面關閉點按震動"
+"Buzzes it three times" = "讓這個觸控板震動三次"
+"The driver is getting it ready." = "驅動程式正在為這個觸控板做準備。"
+"What It Can Do" = "支援的功能"
+"A second action when you push harder" = "加重力道可觸發第二個動作"
+"Choose how hard to press" = "調整點按所需的力道"
+# Noun: an ability of the trackpad.
+"Buzz" = "震動"
+"Feel a bump when you click" = "點按時能感覺到震動"
+"Five-finger gestures" = "五指手勢"
+"Tap, pinch and spread" = "輕點、靠攏和分開"
+"Not on this trackpad" = "此觸控板不支援"
+# Read by screen readers: the trackpad can do this.
+"Yes" = "支援"
+"Only on This Trackpad" = "此觸控板的個別設定"
+"These differ from the settings your trackpads share." = "以下設定與共用設定不同。"
+# Button: give up all values of its own and use the shared ones.
+"Share All Again" = "全部改用共用設定"
+"Your trackpad reports this color. You can pick another." = "這是觸控板回報的顏色。你也可以選擇其他顏色。"
+# {color} is a color below, in lower case.
+"You picked this color. Your trackpad reports {color}." = "這是你選的顏色。觸控板回報的顏色是{color}。"
+"Your trackpad reports color number {number}, which this app does not know yet, so pick it here." = "程式目前無法辨識觸控板回報的顏色編號 {number}，請在這裡選擇顏色。"
+"Your trackpad did not say which color it has, so pick it here." = "觸控板沒有回報顏色，請在這裡選擇顏色。"
+
+## Used on every page
+
+"Linux Handles {trackpad}" = "{trackpad} 由 Linux 管理"
+"The driver cannot use this touchpad. {reason}" = "驅動程式無法使用此觸控板。{reason}"
+# Button.
+"Turn On" = "啟用"
+"Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads." = "啟用後，你的點按、動作和游標設定就會生效。所有 Magic Trackpad 都會一併啟用。"
+"Turn it on to use your clicks, actions and pointer settings on it." = "啟用後，這個觸控板就會使用你的點按、動作和游標設定。"
+"This trackpad has its own value. Press to use the shared one." = "這個觸控板使用個別設定。按一下可改用共用設定。"
+"Reset to the default" = "回復預設值"
+# Read by screen readers. {setting} is the name of a slider.
+"{setting}, exact value" = "{setting}的精確值"
+# Button: plays the buzz on the trackpad. Short.
+"Feel It" = "試試看"
+
+## Below a page's title
+
+"Changes here apply only to {trackpad}." = "這裡的變更只會套用至 {trackpad}。"
+"Changes here apply to all your trackpads." = "這裡的變更會套用至所有觸控板。"
+# {trackpads} is one name or a list.
+"Changes here apply to {trackpads} and {last}." = "這裡的變更會套用至 {trackpads} 和 {last}。"
+
+## Shown when there is a problem with the driver or a file
+
+"The driver did not take this change. {reason}" = "驅動程式未接受這次變更。{reason}"
+"The system settings file has a mistake. The driver still uses the settings from before it." = "系統設定檔有誤。驅動程式仍在使用先前的設定。"
+"Could not read your settings: {reason}" = "無法讀取你的設定：{reason}"
+"Your settings file was changed outside this app, so it was loaded again." = "你的設定檔已在其他地方變更，程式已重新載入。"
+"Saved, but the driver has not used it yet." = "已儲存，驅動程式尚未套用這些設定。"
+"Could not save your choice: {reason}" = "無法儲存你的選擇：{reason}"
+"Connecting…" = "連線中…"
+"Lost the connection to the driver." = "與驅動程式的連線已中斷。"
+"This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:" = "本程式可變更 linux-trackpad-driver 的設定。驅動程式尚未執行。若要立即啟動並在每次開機時自動啟動，請執行以下指令："
+"Start the Driver First" = "請先啟動驅動程式"
+"Update the Driver" = "更新驅動程式"
+"The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update." = "目前執行的驅動程式版本太舊。請更新至 0.1.6 或後續版本，然後重新啟動驅動程式。"
+"The Driver Does Not Answer" = "驅動程式沒有回應"
+"It only talks to the user in front of this computer. It says: {reason}." = "驅動程式只會回應在這台電腦前操作的使用者。驅動程式回報：{reason}。"
+"An Old Service File Is in Use" = "正在使用舊版服務檔"
+"{file} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:" = "手動複製的 {file} 取代了套件隨附的服務檔。這個服務檔另外指定了驅動程式要用的設定檔，因此你的設定檔不會生效。若要移除這個服務檔，改用套件隨附的版本，請執行以下指令："
+# Title: they cannot be changed. (Not: repaired.)
+"Settings Are Fixed" = "無法變更設定"
+"The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app." = "驅動程式啟動時已指定設定檔，因此不會使用你的設定檔。若要使用本程式，請在啟動驅動程式時移除 -c 選項和 LTD_CONFIG 環境變數。"
+"Connect a Trackpad" = "連接觸控板"
+"Plug in your trackpad or turn it on. It shows up here by itself." = "接上觸控板或打開電源，觸控板就會自動顯示在這裡。"
+"Your Settings File Has a Mistake" = "你的設定檔有誤"
+"Fix it in {file}, or start over." = "請修正 {file} 中的錯誤，或回復預設值。"
+"The System Settings File Has a Mistake" = "系統設定檔有誤"
+"An administrator has to fix it first." = "需要先由管理員修正。"
+"Cannot Read the System Settings" = "無法讀取系統設定"
+"This app needs them to know which settings are in use. {reason}." = "本程式需要讀取系統設定，才能判斷哪些設定正在生效。{reason}。"
+"To let every user read them:" = "若要讓所有使用者都能讀取系統設定，請執行以下指令："
+"Start Over…" = "回復預設值…"
+# Button.
+"Look Around with Example Trackpads" = "試用範例觸控板"
+"Your own settings go back to the defaults. The file is kept as {file}." = "你的個人設定將回復為預設值。原設定檔會另存為 {file}。"
+"Start Over?" = "要回復預設值嗎？"
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Cancel" = "取消(_C)"
+# Dialog button: start with the default settings.
+"_Start Over" = "回復預設值(_S)"
+"Could not move the file: {reason}" = "無法移動檔案：{reason}"
+
+## Problems with saving
+
+"Could not save your settings: {reason}" = "無法儲存你的設定：{reason}"
+# In front of a problem, a line in a file.
+"line {line}: " = "第 {line} 行："
+"The settings file is written in a way the app cannot change." = "本程式無法修改這種格式的設定檔。"
+
+## Keys, colors, groups and kinds of trackpad
+
+# Keys, as they are called in your language. The ones on the keyboard picture have little space. Alt, Alt Gr, Ctrl, Super, Tab and Esc usually stay.
+"Alt" = "Alt"
+"Alt Gr" = "Alt Gr"
+# Key.
+"Backspace" = "Backspace"
+# Color of a trackpad.
+"Black" = "黑色"
+"Bluetooth" = "藍牙"
+# Key.
+"Bookmarks" = "書籤"
+# Title of a group of actions: for a web browser.
+"Browser" = "瀏覽器"
+# How a touchpad is connected: it is part of the laptop.
+"Built in" = "內建"
+"Ctrl" = "Ctrl"
+# Short name of the key Delete, as printed on keyboards.
+"Del" = "Del"
+"Delete" = "刪除"
+# Title of a group of actions: copy, paste, undo.
+"Editing" = "編輯"
+# Key.
+"End" = "End"
+# Key.
+"Enter" = "Enter"
+"Esc" = "Esc"
+"Favorites" = "我的最愛"
+# Example trackpad: one that can buzz.
+"Haptic touchpad" = "震動回饋觸控板"
+# Key: start of the line.
+"Home" = "Home"
+# Key.
+"Homepage" = "首頁"
+# Short name of the key Insert, as printed on keyboards.
+"Ins" = "Ins"
+"Insert" = "插入"
+"Laptop touchpad" = "筆電觸控板"
+"MacBook trackpad" = "MacBook 觸控板"
+# Key.
+"Mail" = "郵件"
+# Title of a group of actions: mouse buttons.
+"Mouse" = "滑鼠"
+# Key.
+"Mute" = "靜音"
+# Key.
+"Pause" = "Pause"
+# Media key: pause.
+"Pausecd" = "暫停"
+# Media key: play.
+"Playcd" = "播放"
+# Key that opens the media player.
+"Player" = "播放器"
+# Example trackpad: one that senses pressure.
+"Pressure touchpad" = "感壓觸控板"
+# Key: Print Screen.
+"Print" = "PrtSc"
+# Key: reload the page.
+"Refresh" = "重新整理"
+# Key.
+"Search" = "搜尋"
+"Shift" = "Shift"
+# Title of a group of actions: sound and media.
+"Sound" = "音效"
+# Key: the space bar.
+"Space" = "空白鍵"
+# Color of a trackpad: Apple's Space Gray.
+"Space gray" = "太空灰色"
+# Key: stop playing.
+"Stop" = "停止"
+"Super" = "Super"
+"Tab" = "Tab"
+"USB" = "USB"
+# Color of a trackpad.
+"White" = "白色"
+# Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
+"Windows" = "視窗"

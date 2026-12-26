@@ -4,6 +4,7 @@ use super::widgets::*;
 use super::Ctx;
 use crate::actions::{setting_name, value_name};
 use crate::draw::{pad, Rect};
+use crate::lang::tr;
 use crate::press::Event;
 use crate::trackpad::{Finish, Model, Pressure, Told, Trackpad};
 use adw::prelude::*;
@@ -12,9 +13,9 @@ use gtk::glib;
 /// One line about what a trackpad can do.
 pub fn summary(pad: &Trackpad) -> &'static str {
     match (pad.pressure, pad.buzz) {
-        (Pressure::None, _) => "Clicks with its own switch",
-        (_, false) => "Senses pressure",
-        (_, true) => "Senses pressure and can buzz",
+        (Pressure::None, _) => tr!("Clicks with its own switch"),
+        (_, false) => tr!("Senses pressure"),
+        (_, true) => tr!("Senses pressure and can buzz"),
     }
 }
 
@@ -22,7 +23,7 @@ fn model_name(pad: &Trackpad) -> &'static str {
     match pad.model {
         Model::MagicUsbC => "Apple Magic Trackpad (USB-C)",
         Model::MagicLightning => "Apple Magic Trackpad 2 (Lightning)",
-        Model::Laptop => "Built-in touchpad",
+        Model::Laptop => tr!("Built-in touchpad"),
     }
 }
 
@@ -48,7 +49,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         );
     });
     let title = gtk::Label::builder()
-        .label(&trackpad.name)
+        .label(trackpad.title())
         .wrap(true)
         .justify(gtk::Justification::Center)
         .css_classes(["title-2"])
@@ -57,7 +58,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     let about = soft(&format!(
         "{} · {} · {w:.0} × {h:.0} mm",
         model_name(&trackpad),
-        trackpad.connection
+        tr(trackpad.connection)
     ));
     about.set_justify(gtk::Justification::Center);
     about.set_xalign(0.5);
@@ -95,7 +96,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             });
             let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
             content.append(&swatch);
-            content.append(&gtk::Label::new(Some(finish.name())));
+            content.append(&gtk::Label::new(Some(tr(finish.name()))));
             let button = gtk::ToggleButton::builder()
                 .child(&content)
                 .css_classes(["flat", "swatch"])
@@ -130,11 +131,11 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     let main = adw::PreferencesGroup::new();
     let magic = trackpad.model.is_magic();
     let on = adw::SwitchRow::builder()
-        .title(if magic { "Use trackpad features" } else { "Use your settings on this touchpad" })
+        .title(if magic { tr!("Use trackpad features") } else { tr!("Use your settings on this touchpad") })
         .subtitle(if magic {
-            "Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept."
+            tr!("Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept.")
         } else {
-            "Off means Linux handles it by itself. Only one built-in touchpad can be on."
+            tr!("Off means Linux handles it by itself. Only one built-in touchpad can be on.")
         })
         .build();
     let c = ctx.clone();
@@ -147,10 +148,10 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     main.add(&on);
     if trackpad.buzz {
         let find = adw::ActionRow::builder()
-            .title("Find this trackpad")
+            .title(tr!("Find this trackpad"))
             .build();
         let button = gtk::Button::builder()
-            .label("Buzz It")
+            .label(tr!("Buzz It"))
             .valign(gtk::Align::Center)
             .build();
         let c = ctx.clone();
@@ -176,9 +177,9 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
             let on = s.feel().click_buzz.is_some();
             b.set_sensitive(ready && on);
             f.set_subtitle(match (ready, on) {
-                (false, _) => "Works once the driver handles it",
-                (_, false) => "The click buzz is off on the Feel page",
-                _ => "Buzzes it three times",
+                (false, _) => tr!("Works once the driver handles it"),
+                (_, false) => tr!("The click buzz is off on the Feel page"),
+                _ => tr!("Buzzes it three times"),
             });
         });
         find.add_suffix(&button);
@@ -186,7 +187,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
     }
     let o = on.clone();
     let waiting = adw::ActionRow::builder()
-        .title("Not ready yet")
+        .title(tr!("Not ready yet"))
         .use_markup(false)
         .build();
     main.add(&waiting);
@@ -198,25 +199,33 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         waiting.set_visible(native.is_some());
         waiting.set_subtitle(match native {
             Some(n) if !n.detail.is_empty() => &n.detail,
-            _ => "The driver is getting it ready.",
+            _ => tr!("The driver is getting it ready."),
         });
     });
 
     let can = adw::PreferencesGroup::builder()
-        .title("What It Can Do")
+        .title(tr!("What It Can Do"))
         .build();
-    let force = "A second action when you push harder";
+    let force = tr!("A second action when you push harder");
     let abilities = [
         (
-            "Click pressure",
-            "Choose how hard to press",
+            tr!("Click pressure"),
+            tr!("Choose how hard to press"),
             trackpad.pressure != Pressure::None,
         ),
-        ("Force click", force, trackpad.pressure != Pressure::None),
-        ("Buzz", "Feel a bump when you click", trackpad.buzz),
         (
-            "Five-finger gestures",
-            "Tap, pinch and spread",
+            tr!("Force click"),
+            force,
+            trackpad.pressure != Pressure::None,
+        ),
+        (
+            tr!("Buzz"),
+            tr!("Feel a bump when you click"),
+            trackpad.buzz,
+        ),
+        (
+            tr!("Five-finger gestures"),
+            tr!("Tap, pinch and spread"),
             trackpad.fingers >= 5,
         ),
     ];
@@ -228,22 +237,22 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         let mark = if yes {
             gtk::Image::from_icon_name("object-select-symbolic").upcast::<gtk::Widget>()
         } else {
-            soft("Not on this trackpad").upcast()
+            soft(tr!("Not on this trackpad")).upcast()
         };
         mark.set_valign(gtk::Align::Center);
         if yes {
-            mark.update_property(&[gtk::accessible::Property::Label("Yes")]);
+            mark.update_property(&[gtk::accessible::Property::Label(tr!("Yes"))]);
         }
         row.add_suffix(&mark);
         can.add(&row);
     }
 
     let own = adw::PreferencesGroup::builder()
-        .title("Only on This Trackpad")
-        .description("These differ from the settings your trackpads share.")
+        .title(tr!("Only on This Trackpad"))
+        .description(tr!("These differ from the settings your trackpads share."))
         .build();
     let share = gtk::Button::builder()
-        .label("Share All Again")
+        .label(tr!("Share All Again"))
         .valign(gtk::Align::Center)
         .css_classes(["flat"])
         .build();
@@ -272,7 +281,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
                 .subtitle(glib::markup_escape_text(&value))
                 .build();
             let share = gtk::Button::builder()
-                .label("Use Shared")
+                .label(tr!("Use Shared"))
                 .valign(gtk::Align::Center)
                 .build();
             let c = c.clone();
@@ -330,15 +339,16 @@ fn area_shaker(widget: &gtk::Box) -> impl Fn() + 'static {
 fn color_text(told: Told, shown: Finish) -> String {
     match told {
         Told::Known(finish) if finish == shown => {
-            "Your trackpad reports this color. You can pick another.".into()
+            tr!("Your trackpad reports this color. You can pick another.").into()
         }
-        Told::Known(finish) => format!(
-            "You picked this color. Your trackpad reports {}.",
-            finish.name().to_lowercase()
+        Told::Known(finish) => tr!(
+            "You picked this color. Your trackpad reports {color}.",
+            color = tr(finish.name()).to_lowercase()
         ),
-        Told::Unknown(number) => format!(
-            "Your trackpad reports color number {number}, which this app does not know yet, so pick it here."
+        Told::Unknown(number) => tr!(
+            "Your trackpad reports color number {number}, which this app does not know yet, so pick it here.",
+            number = number
         ),
-        Told::Nothing => "Your trackpad did not say which color it has, so pick it here.".into(),
+        Told::Nothing => tr!("Your trackpad did not say which color it has, so pick it here.").into(),
     }
 }

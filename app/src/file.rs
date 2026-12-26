@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, TableLike};
 
-fn read_doc(text: &str) -> Result<DocumentMut, String> {
+pub fn read_doc(text: &str) -> Result<DocumentMut, String> {
     text.parse()
         .map_err(|e: toml_edit::TomlError| e.message().to_string())
 }
@@ -100,7 +100,7 @@ pub fn render(text: &str, to: &Layers, catalog: &Catalog) -> Result<String, Stri
     let out = doc.to_string();
     match parse(&out, catalog) {
         Ok(layers) if layers == *to => Ok(out),
-        _ => Err("The settings file is written in a way the app cannot change.".into()),
+        _ => Err(tr!("The settings file is written in a way the app cannot change.").into()),
     }
 }
 

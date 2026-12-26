@@ -175,7 +175,7 @@ impl Session {
         if !self.accepted.is_some_and(is_due) {
             return Ok(News::Nothing);
         }
-        let failed = |e: std::io::Error| format!("Could not save your settings: {e}");
+        let failed = |e: std::io::Error| tr!("Could not save your settings: {reason}", reason = e);
         if !file::save(&self.path, text, Some(&self.text)).map_err(failed)? {
             return Ok(News::FileChanged);
         }
@@ -233,7 +233,7 @@ impl Session {
 pub fn describe(problem: &Problem) -> String {
     let place = match (&problem.key, problem.line) {
         (Some(key), _) => format!("{key}: "),
-        (None, Some(line)) => format!("line {line}: "),
+        (None, Some(line)) => tr!("line {line}: ", line = line),
         (None, None) => String::new(),
     };
     place + &problem.message

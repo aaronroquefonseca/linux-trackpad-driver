@@ -54,7 +54,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         .content_height(290)
         .content_width(290)
         .build();
-    let name = "Your finger on the trackpad, and the pointer following it on the screen";
+    let name = tr!("Your finger on the trackpad, and the pointer following it on the screen");
     area.update_property(&[gtk::accessible::Property::Label(name)]);
     let (c, m, g) = (ctx.clone(), motion.clone(), glass.clone());
     area.set_draw_func(move |area, cr, w, h| {
@@ -92,21 +92,24 @@ fn build(ctx: &Ctx) -> gtk::Widget {
 
     let mut speed = Slider::new(
         "pointer.speed",
-        "Pointer speed",
+        tr!("Pointer speed"),
         (1, 1000),
-        ("Slow", "Fast"),
+        (tr!("Slow"), tr!("Fast")),
         |_, v| match v {
-            100 => "The pointer moves exactly as far as your desktop settings say.".into(),
-            101.. => format!(
-                "The pointer moves {:.1} times as far for the same finger movement.",
-                v as f64 / 100.
+            100 => tr!("The pointer moves exactly as far as your desktop settings say.").into(),
+            101.. => tr!(
+                "The pointer moves {times} times as far for the same finger movement.",
+                times = format!("{:.1}", v as f64 / 100.)
             ),
-            _ => format!("The pointer moves {v}% as far for the same finger movement."),
+            _ => tr!(
+                "The pointer moves {percent}% as far for the same finger movement.",
+                percent = v
+            ),
         },
     );
     (speed.curve, speed.unit) = (Curve::Times, "%");
 
-    let kinds = [("Automatic", 0u8), ("Off", 1), ("Choose", 2)];
+    let kinds = [(tr!("Automatic"), 0u8), (tr!("Off"), 1), (tr!("Choose"), 2)];
     let kind = segments(
         ctx,
         &kinds,
@@ -128,15 +131,15 @@ fn build(ctx: &Ctx) -> gtk::Widget {
     text.add_css_class("caption");
     let mut rate = Slider::new(
         KEY,
-        "Positions per second",
+        tr!("Positions per second"),
         (60, 500),
-        ("Fewer", "More"),
-        |_, _| "Twice your screen's refresh rate is a good choice.".into(),
+        (tr!("Fewer"), tr!("More")),
+        |_, _| tr!("Twice your screen's refresh rate is a good choice.").into(),
     );
     rate.curve = Curve::Even;
     let rate = rate.build(ctx);
     let smoothing = panel(&[
-        heading("Smoothing").upcast_ref(),
+        heading(tr!("Smoothing")).upcast_ref(),
         kind.upcast_ref(),
         text.upcast_ref(),
         &rate,
@@ -148,18 +151,18 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         rate.set_visible(matches!(value, Value::Int(1..)));
         let reports = report_hz(s);
         text.set_label(&match (value, output_hz(s, screen_hz(&c))) {
-            (Value::Int(0), _) => "The pointer moves only when the trackpad reports. No added delay.".to_string(),
-            (Value::Int(_), _) => "Always fills in movement at this rate.".into(),
-            (_, None) => "Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it.".into(),
+            (Value::Int(0), _) => tr!("The pointer moves only when the trackpad reports. No added delay.").to_string(),
+            (Value::Int(_), _) => tr!("Always fills in movement at this rate.").into(),
+            (_, None) => tr!("Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it.").into(),
             // Driver 0.1.6 smooths only for a screen faster than the trackpad.
-            (_, Some(0.)) => "Off for now: this driver version smooths only when your screen is faster than the trackpad.".into(),
-            (_, Some(hz)) => format!("Your trackpad reports about {reports} times a second. Fills in the movement in between, {hz} positions a second to match your screen. Adds a tiny delay."),
+            (_, Some(0.)) => tr!("Off for now: this driver version smooths only when your screen is faster than the trackpad.").into(),
+            (_, Some(hz)) => tr!("Your trackpad reports about {reports} times a second. Fills in the movement in between, {positions} positions a second to match your screen. Adds a tiny delay.", reports = reports, positions = hz),
         });
     });
     super::widgets::page(
         ctx,
-        "Pointer movement",
-        "Move over the pad in the picture. The screen shows how the pointer follows.",
+        tr!("Pointer movement"),
+        tr!("Move over the pad in the picture. The screen shows how the pointer follows."),
         "pointer.speed",
         &[
             &picture,

@@ -126,13 +126,19 @@ impl Stage<'_> {
                 Text::new(12., pal.soft).draw(cr, 10., mid + 14., sub);
             }
         };
-        name(TOP, y_click, "Resting", "Moves the pointer", pal.ink);
+        name(
+            TOP,
+            y_click,
+            tr!("Resting"),
+            tr!("Moves the pointer"),
+            pal.ink,
+        );
         let click_end = y_force.unwrap_or(bottom);
-        name(y_click, click_end, "Click", &self.names[0], pal.click);
+        name(y_click, click_end, tr!("Click"), &self.names[0], pal.click);
         if let Some(y) = y_force {
-            name(y, bottom, "Force click", &self.names[1], pal.force);
+            name(y, bottom, tr!("Force click"), &self.names[1], pal.force);
         }
-        Text::new(12., pal.soft).draw(cr, 10., TOP - 10., "Surface of the pad");
+        Text::new(12., pal.soft).draw(cr, 10., TOP - 10., tr!("Surface of the pad"));
 
         self.rule(cr, &l, TOP, pal.soft, "top", false);
         if self.highlight == "release" {
@@ -141,7 +147,7 @@ impl Stage<'_> {
             line(cr, &[(l.start, y), (l.graph, y)], 2., pal.ink);
             cr.set_dash(&[], 0.);
             let text = Text::new(12., pal.ink).bold().align(1.).halo(pal.card);
-            text.draw(cr, l.graph - 6., y - 7., "Click lets go here");
+            text.draw(cr, l.graph - 6., y - 7., tr!("Click lets go here"));
         }
         self.marks(cr, &l, &x_at);
         self.layers(cr, &l, y_tip, (y_click, y_force));
@@ -338,10 +344,10 @@ impl Stage<'_> {
                     }
                 }
                 let (label, side) = match event {
-                    Event::Click => ("Click", 1.),
-                    Event::Force => ("Force click", 1.),
-                    Event::Ease => ("Eases off", 0.),
-                    Event::Release => ("Lets go", 0.),
+                    Event::Click => (tr!("Click"), 1.),
+                    Event::Force => (tr!("Force click"), 1.),
+                    Event::Ease => (tr!("Eases off"), 0.),
+                    Event::Release => (tr!("Lets go"), 0.),
                 };
                 if l.wide && (event != Event::Ease || buzz.is_some()) {
                     let text = Text::new(12., pal.ink).bold().align(side).halo(pal.card);
