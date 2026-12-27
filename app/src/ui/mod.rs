@@ -19,6 +19,7 @@ use crate::trackpad::Trackpad;
 use adw::prelude::*;
 use gtk::glib;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -59,8 +60,8 @@ pub struct Inner {
     last_frame: Cell<i64>,
     shake: Cell<Option<(Instant, f64, f64)>>,
     asking: Cell<bool>,
-    /// How deep a force click was before it was turned off.
-    last_force: Cell<i64>,
+    /// How deep a force click was before it was turned off, for each trackpad.
+    last_force: RefCell<HashMap<String, i64>>,
     /// The toast about other trackpads, and the setting it is about.
     told: RefCell<Option<(String, adw::Toast)>>,
     /// Write the texts that are outside of the parts.
@@ -838,7 +839,7 @@ pub fn window(app: &adw::Application, demo: bool) {
         last_frame: Cell::new(0),
         shake: Cell::new(None),
         asking: Cell::new(false),
-        last_force: Cell::new(130),
+        last_force: RefCell::default(),
         told: RefCell::default(),
         texts: RefCell::default(),
     }));

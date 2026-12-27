@@ -522,6 +522,10 @@ impl Ctx {
 
     pub fn save_finishes(&self) {
         self.change_app_file(|doc| {
+            // Indexing panics on anything else, and no color could be read from it.
+            if !doc.get("colors").is_none_or(|c| c.is_table_like()) {
+                doc.remove("colors");
+            }
             self.read(|s| {
                 for (id, finish) in s.finishes() {
                     doc["colors"][id] = toml_edit::value(finish.name());

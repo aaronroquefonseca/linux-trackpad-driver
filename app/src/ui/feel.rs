@@ -107,17 +107,18 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         if c.syncing.get() {
             return;
         }
-        let now = c.read(|s| s.settings.int(s.pad(), "force.force_offset"));
-        if now > 0 {
-            c.last_force.set(now);
-        }
+        let (id, now) = c.read(|s| {
+            let pad = s.pad();
+            (pad.id.clone(), s.settings.int(pad, "force.force_offset"))
+        });
+        let last = match now {
+            0 => c.last_force.borrow().get(&id).copied().unwrap_or(130),
+            _ => now,
+        };
+        c.last_force.borrow_mut().insert(id, last);
         c.set(
             "force.force_offset",
-            Value::Int(if switch.is_active() {
-                c.last_force.get()
-            } else {
-                0
-            }),
+            Value::Int(if switch.is_active() { last } else { 0 }),
         );
     });
     let mut deeper = Slider::new(
