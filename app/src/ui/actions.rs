@@ -131,20 +131,20 @@ fn build(ctx: &Ctx) -> gtk::Widget {
     area.add_controller(click);
     let hint = soft("");
     hint.set_justify(gtk::Justification::Center);
-    hint.set_halign(gtk::Align::Center);
+    hint.set_xalign(0.5);
+    hint.set_yalign(0.);
+    // As wide as the picture and three lines high, so that no text moves it.
+    hint.set_max_width_chars(1);
+    hint.set_height_request(58);
     let left = column(6, &[area.upcast_ref(), hint.upcast_ref()]);
     left.set_valign(gtk::Align::Center);
+    left.set_halign(gtk::Align::Center);
 
     let rows = column(2, &[]);
     rows.set_hexpand(true);
     rows.set_valign(gtk::Align::Center);
     for level in &levels {
         rows.append(&level_row(ctx, level));
-    }
-    if trackpad.supports("gesture.tap_time_ms") {
-        for gesture in GESTURES {
-            rows.append(&gesture_row(ctx, gesture));
-        }
     }
     if !force {
         let none = soft(tr!(
@@ -154,21 +154,30 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         none.set_margin_top(6);
         rows.append(&none);
     }
-    let both = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .max_children_per_line(2)
-        .column_spacing(16)
-        .row_spacing(12)
-        .build();
-    rows.set_size_request(290, -1);
-    for side in [left.upcast_ref::<gtk::Widget>(), rows.upcast_ref()] {
-        both.append(
-            &gtk::FlowBoxChild::builder()
-                .child(side)
-                .focusable(false)
-                .build(),
-        );
+    if trackpad.supports("gesture.tap_time_ms") {
+        let five = column(2, &[]);
+        for gesture in GESTURES {
+            five.append(&gesture_row(ctx, gesture));
+        }
+        // Keeps the room for them, so that nothing moves with other fingers.
+        let stack = gtk::Stack::new();
+        let empty = gtk::Box::default();
+        stack.add_child(&empty);
+        stack.add_child(&five);
+        rows.append(&stack);
+        ctx.on_sync(move |s| {
+            stack.set_vhomogeneous(!s.narrow);
+            match s.fingers {
+                5 => stack.set_visible_child(&five),
+                _ => stack.set_visible_child(&empty),
+            }
+        });
     }
+    let both = gtk::Box::builder().spacing(16).build();
+    both.append(&left);
+    both.append(&rows);
+    let b = both.clone();
+    ctx.on_sync(move |s| b.set_orientation(across(s.narrow)));
     let main = panel(&[both.upcast_ref()]);
 
     let gestures = trackpad.supports("gesture.tap_time_ms").then(|| {
@@ -286,8 +295,6 @@ struct Row {
     button: gtk::Button,
     sub: gtk::Label,
     own: gtk::Label,
-    /// The action's name, and its keys next to it or below it.
-    does: gtk::Box,
     action: gtk::Label,
     keys: gtk::Label,
 }
@@ -299,8 +306,16 @@ fn row(class: &str, title: &str) -> Row {
         .build();
     let sub = soft("");
     sub.add_css_class("caption");
-    sub.set_max_width_chars(24);
-    let words = column(1, &[heading(title).upcast_ref(), sub.upcast_ref()]);
+    sub.set_yalign(0.);
+    // Wraps before it takes the room of the action's name.
+    let narrow = adw::Clamp::builder()
+        .maximum_size(230)
+        .tightening_threshold(230)
+        .halign(gtk::Align::Start)
+        .child(&sub)
+        .build();
+    let words = column(1, &[heading(title).upcast_ref(), narrow.upcast_ref()]);
+    words.set_valign(gtk::Align::Center);
     words.set_hexpand(true);
     let own = gtk::Label::builder()
         .label(tr!("Only here"))
@@ -316,9 +331,8 @@ fn row(class: &str, title: &str) -> Row {
         .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
         .build();
-    let does = gtk::Box::builder().valign(gtk::Align::Center).build();
-    does.append(&action);
-    does.append(&keys);
+    let does = column(4, &[action.upcast_ref(), keys.upcast_ref()]);
+    does.set_valign(gtk::Align::Center);
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     for w in [
         dot.upcast_ref::<gtk::Widget>(),
@@ -336,7 +350,6 @@ fn row(class: &str, title: &str) -> Row {
         button,
         sub,
         own,
-        does,
         action,
         keys,
     }
@@ -351,8 +364,6 @@ impl Row {
         self.action
             .set_css_classes(if keys == "none" { &["dim-label"] } else { &[] });
         let hint = shortcut_hint(keys);
-        self.does.set_orientation(across(s.narrow));
-        self.does.set_spacing(if s.narrow { 4 } else { 10 });
         self.keys.set_visible(hint.is_some());
         self.keys.set_label(&hint.unwrap_or_default());
     }
@@ -413,7 +424,6 @@ fn gesture_row(ctx: &Ctx, gesture: &'static str) -> gtk::Widget {
     points_at(ctx, &row.button, gesture);
     let out = row.button.clone();
     ctx.on_sync(move |s| {
-        row.button.set_visible(s.fingers == 5);
         let sub = match gesture {
             "tap_5" => tr!("Touch with all five and lift"),
             "pinch_in_5" => tr!("Bring all five together"),
