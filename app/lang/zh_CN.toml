@@ -194,7 +194,7 @@
 "How far to pinch" = "捏合距离"
 "Tiny move" = "很短"
 "Big move" = "很长"
-"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "手指移动多远才算捏合？图示按比例绘制。"
+"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "手指移动多远才会触发捏合。图示按比例绘制。"
 "How quick a tap must be" = "轻点时限"
 "Very quick" = "要很快"
 "Slow is fine" = "慢点也行"
@@ -535,7 +535,7 @@
 "Esc" = "Esc"
 "Favorites" = "收藏夹"
 # Example trackpad: one that can buzz.
-"Haptic touchpad" = "振动反馈触控板"
+"Haptic touchpad" = "触感反馈触控板"
 # Key: start of the line.
 "Home" = "Home"
 # Key.

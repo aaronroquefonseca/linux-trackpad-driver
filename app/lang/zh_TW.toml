@@ -191,10 +191,10 @@
 ## The Actions page: what each number of fingers does
 
 "This touchpad does not say how hard you press, so it has no force click." = "這個觸控板不提供力道資訊，因此不支援用力長按。"
-"How far to pinch" = "靠攏距離"
+"How far to pinch" = "捏合距離"
 "Tiny move" = "很短"
 "Big move" = "很長"
-"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "手指移動多遠才算靠攏？圖示依比例繪製。"
+"How far your fingers travel before a pinch counts. The picture is drawn to scale." = "手指移動多遠才會觸發捏合。圖示依比例繪製。"
 "How quick a tap must be" = "輕點時限"
 "Very quick" = "要很快"
 "Slow is fine" = "慢一點也可以"
@@ -229,8 +229,8 @@
 "{text}. Linux sees 1 finger" = "{text}。Linux 會判定為 1 根手指"
 "{text}. Linux sees {count} fingers" = "{text}。Linux 會判定為 {count} 根手指"
 "Touch with all five and lift" = "五指同時輕觸後抬起"
-"Bring all five together" = "五指向內靠攏"
-"Move all five apart" = "五指向外分開"
+"Bring all five together" = "五指向內捏合"
+"Move all five apart" = "五指向外張開"
 "Tap" = "輕點"
 
 ## The dialog to choose an action
@@ -324,9 +324,9 @@
 # Noun: a finger that touches the pad and does not press it. One of the three kinds of touch: Rest, Click, Force click.
 "Rest" = "輕放"
 # Gesture: all five fingers together.
-"Pinch in" = "靠攏"
+"Pinch in" = "捏合"
 # Gesture: all five fingers apart.
-"Spread out" = "分開"
+"Spread out" = "張開"
 # From here: names of settings, in the list of changes. The same words as on the pages.
 "Trackpad features" = "觸控板功能"
 "Log detail" = "紀錄詳細程度"
@@ -340,7 +340,7 @@
 "Time to lift after a force click" = "用力長按後抬起手指的時限"
 "Force click pressure" = "用力長按力道"
 "Tap time" = "輕點時限"
-"Pinch distance" = "靠攏距離"
+"Pinch distance" = "捏合距離"
 "Use the action of the number Linux sees" = "依 Linux 判定的手指數量執行動作"
 "Built-in touchpad" = "內建觸控板"
 # For example: Three fingers, click: fingers Linux sees
@@ -422,7 +422,7 @@
 "Buzz" = "震動"
 "Feel a bump when you click" = "點按時能感覺到震動"
 "Five-finger gestures" = "五指手勢"
-"Tap, pinch and spread" = "輕點、靠攏和分開"
+"Tap, pinch and spread" = "輕點、捏合和張開"
 "Not on this trackpad" = "此觸控板不支援"
 # Read by screen readers: the trackpad can do this.
 "Yes" = "支援"
@@ -535,7 +535,7 @@
 "Esc" = "Esc"
 "Favorites" = "我的最愛"
 # Example trackpad: one that can buzz.
-"Haptic touchpad" = "震動回饋觸控板"
+"Haptic touchpad" = "觸覺回饋觸控板"
 # Key: start of the line.
 "Home" = "Home"
 # Key.
