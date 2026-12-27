@@ -1,7 +1,7 @@
 //! What each number of fingers does.
 
 use super::widgets::*;
-use super::{editor, Ctx};
+use super::{across, editor, Ctx};
 use crate::actions::{action_name, finger_name, level_name, shortcut_hint, LEVELS};
 use crate::draw::{dot, pad, round_rect, Color, Rect, Text};
 use crate::settings::Value;
@@ -109,7 +109,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         .content_width(290)
         .content_height(225)
         .build();
-    let name = "Trackpad to press. Hold Space, and use the arrow keys to push harder.";
+    let name = tr!("Trackpad to press. Hold Space, and use the arrow keys to push harder.");
     area.update_property(&[gtk::accessible::Property::Label(name)]);
     area.set_cursor_from_name(Some("pointer"));
     let c = ctx.clone();
@@ -147,7 +147,9 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         }
     }
     if !force {
-        let none = soft("This touchpad does not say how hard you press, so it has no force click.");
+        let none = soft(tr!(
+            "This touchpad does not say how hard you press, so it has no force click."
+        ));
         none.set_margin_start(30);
         none.set_margin_top(6);
         rows.append(&none);
@@ -172,22 +174,22 @@ fn build(ctx: &Ctx) -> gtk::Widget {
     let gestures = trackpad.supports("gesture.tap_time_ms").then(|| {
         let mut pinch = Slider::new(
             "gesture.pinch_distance_mm",
-            "How far to pinch",
+            tr!("How far to pinch"),
             (3, 30),
-            ("Tiny move", "Big move"),
+            (tr!("Tiny move"), tr!("Big move")),
             |_, _| {
-                "How far your fingers travel before a pinch counts. The picture is drawn to scale."
+                tr!("How far your fingers travel before a pinch counts. The picture is drawn to scale.")
                     .into()
             },
         );
         (pinch.curve, pinch.unit, pinch.part) = (Curve::Even, "mm", "pinch_in_5");
         let mut tap = Slider::new(
             "gesture.tap_time_ms",
-            "How quick a tap must be",
+            tr!("How quick a tap must be"),
             (100, 1000),
-            ("Very quick", "Slow is fine"),
+            (tr!("Very quick"), tr!("Slow is fine")),
             |_, _| {
-                "Raise it if your taps are missed. Lower it if resting your hand counts as a tap."
+                tr!("Raise it if your taps are missed. Lower it if resting your hand counts as a tap.")
                     .into()
             },
         );
@@ -197,11 +199,11 @@ fn build(ctx: &Ctx) -> gtk::Widget {
 
     let mut pause = Slider::new(
         "force.combo_stagger_ms",
-        "Pause between key and click",
+        tr!("Pause between key and click"),
         (0, 500),
-        ("None", "Half a second"),
+        (tr!("None|pause"), tr!("Half a second")),
         |_, _| {
-            "For actions that hold a key and then click, like Move window. Raise it if your desktop misses the key.".into()
+            tr!("For actions that hold a key and then click, like Move window. Raise it if your desktop misses the key.").into()
         },
     );
     (pause.curve, pause.unit) = (Curve::Even, "ms");
@@ -212,21 +214,21 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         let options = vec![
             Choice {
                 values: vec![("force.transition_mode", Value::text("cut"))],
-                title: "Replace the click",
-                text: "Let go of the click, then start the force action",
+                title: tr!("Replace the click"),
+                text: tr!("Let go of the click, then start the force action"),
                 picture: Some(replace),
             },
             Choice {
                 values: vec![("force.transition_mode", Value::text("continuous"))],
-                title: "Add to the click",
-                text: "Keep the click held and add the force action",
+                title: tr!("Add to the click"),
+                text: tr!("Keep the click held and add the force action"),
                 picture: Some(add),
             },
         ];
-        let title = "When a click becomes a force click";
+        let title = tr!("When a click becomes a force click");
         every.insert(0, panel(&[&choices(ctx, title, "", None, options)]));
     }
-    let every_title = heading("For every action");
+    let every_title = heading(tr!("For every action"));
     let every = panels(every);
 
     let shown = gestures.clone();
@@ -234,17 +236,17 @@ fn build(ctx: &Ctx) -> gtk::Widget {
         area.queue_draw();
         let live = !s.is_demo() && s.pad().native.is_none();
         hint.set_label(match s.highlight {
-            "tap_5" if s.fingers == 5 => "Lift before the ring closes. Shown at half speed.",
+            "tap_5" if s.fingers == 5 => tr!("Lift before the ring closes. Shown at half speed."),
             h if s.fingers == 5 && GESTURES.contains(&h) => {
-                "It counts when your fingers reach the blue ring."
+                tr!("It counts when your fingers reach the blue ring.")
             }
             _ if s.press.pressure > 0. => match (s.press.level.force, s.press.level.click) {
-                (true, _) => "Force click",
-                (_, true) => "Click",
-                _ => "Resting",
+                (true, _) => tr!("Force click"),
+                (_, true) => tr!("Click"),
+                _ => tr!("Resting"),
             },
-            _ if live => "Press your trackpad to see what it does.",
-            _ => "Hold to try. Slide down to push harder.",
+            _ if live => tr!("Press your trackpad to see what it does."),
+            _ => tr!("Hold to try. Slide down to push harder."),
         });
     };
     ctx.on_frame(update.clone());
@@ -254,16 +256,16 @@ fn build(ctx: &Ctx) -> gtk::Widget {
     });
 
     let text = if ctx.read(State::is_demo) {
-        "Pick how many fingers, then choose what each kind of touch does."
+        tr!("Pick how many fingers, then choose what each kind of touch does.")
     } else {
-        "Press the trackpad with some fingers or pick how many, then choose what each kind of touch does."
+        tr!("Press the trackpad with some fingers or pick how many, then choose what each kind of touch does.")
     };
     let mut children: Vec<&gtk::Widget> = vec![chooser.upcast_ref(), &main];
     children.extend(gestures.as_ref());
     children.extend([every_title.upcast_ref::<gtk::Widget>(), &every]);
     super::widgets::page(
         ctx,
-        "What your fingers do",
+        tr!("What your fingers do"),
         text,
         "click.click_1",
         &children,
@@ -284,6 +286,8 @@ struct Row {
     button: gtk::Button,
     sub: gtk::Label,
     own: gtk::Label,
+    /// The action's name, and its keys next to it or below it.
+    does: gtk::Box,
     action: gtk::Label,
     keys: gtk::Label,
 }
@@ -299,24 +303,28 @@ fn row(class: &str, title: &str) -> Row {
     let words = column(1, &[heading(title).upcast_ref(), sub.upcast_ref()]);
     words.set_hexpand(true);
     let own = gtk::Label::builder()
-        .label("Only here")
+        .label(tr!("Only here"))
         .css_classes(["own"])
         .valign(gtk::Align::Center)
         .build();
     let action = gtk::Label::builder()
         .ellipsize(gtk::pango::EllipsizeMode::End)
+        .halign(gtk::Align::End)
         .build();
     let keys = gtk::Label::builder()
         .css_classes(["keys"])
+        .halign(gtk::Align::End)
         .valign(gtk::Align::Center)
         .build();
+    let does = gtk::Box::builder().valign(gtk::Align::Center).build();
+    does.append(&action);
+    does.append(&keys);
     let content = gtk::Box::new(gtk::Orientation::Horizontal, 10);
     for w in [
         dot.upcast_ref::<gtk::Widget>(),
         words.upcast_ref(),
         own.upcast_ref(),
-        action.upcast_ref(),
-        keys.upcast_ref(),
+        does.upcast_ref(),
     ] {
         content.append(w);
     }
@@ -328,6 +336,7 @@ fn row(class: &str, title: &str) -> Row {
         button,
         sub,
         own,
+        does,
         action,
         keys,
     }
@@ -342,6 +351,8 @@ impl Row {
         self.action
             .set_css_classes(if keys == "none" { &["dim-label"] } else { &[] });
         let hint = shortcut_hint(keys);
+        self.does.set_orientation(across(s.narrow));
+        self.does.set_spacing(if s.narrow { 4 } else { 10 });
         self.keys.set_visible(hint.is_some());
         self.keys.set_label(&hint.unwrap_or_default());
     }
@@ -375,16 +386,18 @@ fn level_row(ctx: &Ctx, level: &'static str) -> gtk::Widget {
     ctx.on_sync(move |s| {
         let (runs, seen) = s.spoofed(level, s.fingers);
         let sub = match level {
-            "slide" => "On the pad, without pressing",
-            "click" if s.feel().switch => "Press until the pad clicks",
-            "click" => "Press until you feel the click",
-            _ if s.feel().force.is_none() => "Turned off on the Feel page",
-            _ => "Push harder, past the click",
+            "slide" => tr!("On the pad, without pressing"),
+            "click" if s.feel().switch => tr!("Press until the pad clicks"),
+            "click" => tr!("Press until you feel the click"),
+            _ if s.feel().force.is_none() => tr!("Turned off on the Feel page"),
+            _ => tr!("Push harder, past the click"),
         };
         let mut sub = sub.to_string();
         if seen != s.fingers {
-            let many = if seen == 1 { "finger" } else { "fingers" };
-            sub += &format!(". Linux sees {seen} {many}");
+            sub = match seen {
+                1 => tr!("{text}. Linux sees 1 finger", text = sub),
+                n => tr!("{text}. Linux sees {count} fingers", text = sub, count = n),
+            };
         }
         row.show(s, &format!("{level}.{level}_{runs}"), &sub);
         active(s);
@@ -402,9 +415,9 @@ fn gesture_row(ctx: &Ctx, gesture: &'static str) -> gtk::Widget {
     ctx.on_sync(move |s| {
         row.button.set_visible(s.fingers == 5);
         let sub = match gesture {
-            "tap_5" => "Touch with all five and lift",
-            "pinch_in_5" => "Bring all five together",
-            _ => "Move all five apart",
+            "tap_5" => tr!("Touch with all five and lift"),
+            "pinch_in_5" => tr!("Bring all five together"),
+            _ => tr!("Move all five apart"),
         };
         row.show(s, &format!("gesture.{gesture}"), sub);
     });
@@ -508,7 +521,7 @@ fn gesture(
         ring(50. * k, -PI / 2., -PI / 2. + done * TAU, 2.5, blue);
         fingers(32. * k, if up { 0.2 } else { 0.92 });
         if up {
-            say("Tap", blue);
+            say(tr!("Tap"), blue);
         }
         return;
     }

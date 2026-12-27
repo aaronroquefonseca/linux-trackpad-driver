@@ -213,8 +213,8 @@ pub fn draw(cr: &Context, m: &Motion, v: &View, t: f64, w: f64, h: f64) -> Rect 
     let _ = cr.stroke();
 
     let caption = |x: f64, s: &str| Text::new(12., pal.soft).align(0.5).draw(cr, x, h - 6., s);
-    caption(pad.x + pad.w / 2., "Your finger");
-    caption(sx + sw / 2., "Your screen");
+    caption(pad.x + pad.w / 2., tr!("Your finger"));
+    caption(sx + sw / 2., tr!("Your screen"));
     glass.r
 }
 

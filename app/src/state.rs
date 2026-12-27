@@ -189,14 +189,19 @@ impl State {
         if self.connected().count() < 2 {
             return None;
         }
-        let names: Vec<_> = self.reach(key).iter().map(|p| p.name.as_str()).collect();
-        let list = match names.as_slice() {
+        let names: Vec<_> = self.reach(key).iter().map(|p| p.title()).collect();
+        Some(match names.as_slice() {
             [] => return None,
-            [one] => format!("only to {one}"),
-            all if all.len() == self.connected().count() => "to all your trackpads".into(),
-            [first @ .., last] => format!("to {} and {last}", first.join(", ")),
-        };
-        Some(format!("Changes here apply {list}."))
+            [one] => tr!("Changes here apply only to {trackpad}.", trackpad = one),
+            all if all.len() == self.connected().count() => {
+                tr!("Changes here apply to all your trackpads.").into()
+            }
+            [first @ .., last] => tr!(
+                "Changes here apply to {trackpads} and {last}.",
+                trackpads = first.join(tr!(", ")),
+                last = last
+            ),
+        })
     }
 
     /// The trackpads that are on but have no way left to do a left click.

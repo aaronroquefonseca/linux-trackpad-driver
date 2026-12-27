@@ -1,5 +1,9 @@
 //! Desktop app for linux-trackpad-driver: see `README.md`.
 
+// First, so that every other one has its `tr!`.
+#[macro_use]
+mod lang;
+
 mod actions;
 mod demo;
 mod draw;
@@ -24,6 +28,7 @@ fn main() -> gtk::glib::ExitCode {
             false => Default::default(),
         })
         .build();
+    ui::start_language(&app);
     app.connect_activate(move |app| {
         // One that is closing is hidden until its last change is saved.
         match app.windows().iter().find(|w| w.is_visible()) {

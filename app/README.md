@@ -70,6 +70,23 @@ know it. So far that is only black. A color you pick yourself wins, and is kept 
 The app talks to the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
 hard you press, not where your fingers are.
 
+## Languages
+
+The app is in English, Spanish, Brazilian Portuguese, and Simplified and
+Traditional Chinese. It uses the first of your system's languages that it has, or
+English. To pick another one, open the menu at the top right. The choice is kept
+in `app.toml`.
+
+What the driver itself says, such as why it refuses a setting, is in English.
+After a change in the menu, the few texts of GTK follow when the app starts again.
+
+To correct a text, edit its file in `lang/`: the English text is on the left, the
+translation on the right. Keep `{names}` in braces. To add a language, copy one of
+the files, translate it and add it to `LANGUAGES` in `src/lang.rs`, then add the
+menu entry and the text for software centers in `data/`. A code with a region,
+like `pt_BR`, also needs a line in `detect`, which looks for the language alone.
+`cargo test lang` tells what is missing.
+
 ## Several trackpads
 
 The strip at the top picks the trackpad you see. The switch beside it says what
@@ -95,6 +112,7 @@ trackpad does not support.
 | `src/press.rs` | What a press does at each pressure. |
 | `src/state.rs` | Everything the window shows. |
 | `src/demo.rs`, `src/schema.json` | The example trackpads, and a copy of the driver's settings for them. |
+| `src/lang.rs`, `lang/` | The languages, and the texts of each. |
 | `src/draw/` | The pictures. |
 | `src/ui/` | The window and its pages. `link.rs` connects it to the driver. |
 | `data/` | The icon, the menu entry and the text for software centers. |
@@ -109,4 +127,3 @@ After changing the driver's settings, update the copy from the repository root:
   own settings.
 - Two built-in touchpads share one pressure setting although their units differ.
   The driver uses only one built-in touchpad at a time.
-- Translations.

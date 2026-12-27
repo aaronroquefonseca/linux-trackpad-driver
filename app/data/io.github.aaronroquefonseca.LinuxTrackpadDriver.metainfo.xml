@@ -5,18 +5,46 @@
   <project_license>MIT OR Apache-2.0</project_license>
   <name>Trackpad Studio</name>
   <summary>Set how your trackpad clicks and feels</summary>
+  <summary xml:lang="es">Configura el clic y la respuesta táctil de tu trackpad</summary>
+  <summary xml:lang="pt_BR">Ajuste a pressão e a vibração dos cliques do seu trackpad</summary>
+  <summary xml:lang="zh_CN">调整触控板的点按方式和手感</summary>
+  <summary xml:lang="zh_TW">調整觸控板的點按方式和手感</summary>
   <developer id="io.github.aaronroquefonseca">
     <name>Aarón Roque Fonseca</name>
   </developer>
   <description>
     <p>Trackpad Studio changes the settings of linux-trackpad-driver, a driver for the Apple Magic Trackpad.</p>
+    <p xml:lang="es">Trackpad Studio permite cambiar los ajustes de linux-trackpad-driver, un controlador para el Magic Trackpad de Apple.</p>
+    <p xml:lang="pt_BR">O Trackpad Studio permite configurar o linux-trackpad-driver, um driver para o Magic Trackpad da Apple.</p>
+    <p xml:lang="zh_CN">Trackpad Studio 可更改 linux-trackpad-driver 的设置。这是专为 Apple Magic Trackpad 开发的驱动程序。</p>
+    <p xml:lang="zh_TW">Trackpad Studio 可變更 linux-trackpad-driver 的設定。這是專為 Apple Magic Trackpad 設計的驅動程式。</p>
     <ul>
       <li>Set how hard to press for a click and a force click, and how each one feels</li>
+      <li xml:lang="es">Ajusta la presión necesaria para hacer clic y clic fuerte, y la vibración de cada uno</li>
+      <li xml:lang="pt_BR">Ajuste a força necessária para dar um clique ou um clique forte e a vibração de cada um</li>
+      <li xml:lang="zh_CN">设置点按和用力点按所需的力度，分别调整两种点按的手感</li>
+      <li xml:lang="zh_TW">設定點按和用力長按所需的力道，分別調整兩者的手感</li>
       <li>Choose what one to five fingers do</li>
+      <li xml:lang="es">Elige qué hacer con uno, dos, tres, cuatro o cinco dedos</li>
+      <li xml:lang="pt_BR">Escolha as ações para gestos de um a cinco dedos</li>
+      <li xml:lang="zh_CN">为单指到五指手势选择操作</li>
+      <li xml:lang="zh_TW">為單指到五指的手勢選擇動作</li>
       <li>Change pointer speed and smoothing</li>
+      <li xml:lang="es">Cambia la velocidad y el suavizado del puntero</li>
+      <li xml:lang="pt_BR">Ajuste a velocidade e a suavização do ponteiro</li>
+      <li xml:lang="zh_CN">调整指针速度和平滑处理方式</li>
+      <li xml:lang="zh_TW">調整游標速度和平滑處理方式</li>
       <li>Share settings between trackpads, or give one its own</li>
+      <li xml:lang="es">Comparte los ajustes entre tus trackpads o personaliza cada uno por separado</li>
+      <li xml:lang="pt_BR">Compartilhe configurações entre trackpads ou personalize cada um</li>
+      <li xml:lang="zh_CN">让多个触控板共享设置，或为某个触控板单独设置</li>
+      <li xml:lang="zh_TW">讓多個觸控板共用設定，也可以為個別觸控板另做設定</li>
     </ul>
     <p>It needs the driver to be installed and running. The driver works without this app.</p>
+    <p xml:lang="es">Para usar esta app, el controlador debe estar instalado y en ejecución. El controlador funciona también sin la app.</p>
+    <p xml:lang="pt_BR">Para usar o app, o driver precisa estar instalado e em execução. O driver funciona mesmo sem o app.</p>
+    <p xml:lang="zh_CN">使用本应用前，需要安装并启动驱动程序。即使不使用本应用，驱动程序也能独立运行。</p>
+    <p xml:lang="zh_TW">使用本程式前，必須先安裝並啟動驅動程式。即使沒有本程式，驅動程式也能獨立運作。</p>
   </description>
   <launchable type="desktop-id">io.github.aaronroquefonseca.LinuxTrackpadDriver.desktop</launchable>
   <provides>

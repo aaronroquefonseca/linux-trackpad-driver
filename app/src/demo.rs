@@ -9,6 +9,7 @@ pub fn trackpads() -> Vec<Trackpad> {
         ids: vec![],
         node: String::new(),
         name: "Magic Trackpad".into(),
+        has_twin: false,
         kernel_name: String::new(),
         model: Model::MagicUsbC,
         color: Told::from_number(Some(34)),
