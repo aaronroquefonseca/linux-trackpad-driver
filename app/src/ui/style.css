@@ -20,7 +20,8 @@ flowboxchild { padding: 0; background: none; }
 .dot.gesture { background: @accent_bg_color; }
 scale.click highlight { background: #d9634a; }
 scale.force highlight { background: #a8486a; }
-.action-row { padding: 9px 10px; border-radius: 9px; font-weight: normal; }
+/* High enough for two lines of small text, so that no row moves the next. */
+.action-row { padding: 0 10px; min-height: 57px; border-radius: 9px; font-weight: normal; }
 .action-row.on { background: @accent_bg_color; color: @accent_fg_color; }
 .action-row.on .dim-label { opacity: 0.85; }
 .keys { padding: 1px 7px; border-radius: 6px; font-size: 12px; font-weight: 600; box-shadow: 0 0 0 1px alpha(currentColor, 0.2), 0 1px 0 1px alpha(currentColor, 0.15); }
