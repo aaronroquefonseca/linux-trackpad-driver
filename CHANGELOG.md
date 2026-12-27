@@ -1,3 +1,25 @@
+## [0.1.9] - 2026-12-27
+
+### Highlights
+
+- Use Trackpad Studio in Spanish, Brazilian Portuguese, Simplified Chinese or Traditional Chinese. It follows the language of your system, and you can pick another one in the menu at the top right ([#149](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/149)).
+- The app menu entry is translated too, so you can find Trackpad Studio by searching in your language ([#149](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/149)).
+- The Actions page stays in place when you change the number of fingers. Shortcuts are now below the name of their action, so that long names fit ([#150](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/150)).
+- Picking a trackpad color no longer overwrites a damaged `app.toml`. The app tells you what is wrong with the file instead ([#149](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/149)).
+- The driver itself is the same as in 0.1.8, and its own messages stay in English.
+
+### Details
+
+#### Features
+
+- Add Spanish, Portuguese and Chinese ([#149](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/149)) (app) ([adb9340](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/adb934016c8f7dee2f26b3581de586af4f5b1070))
+
+#### Bug Fixes
+
+- Keep the actions page steady when the finger count changes ([#150](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/150)) (app) ([1e1038c](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/1e1038c2fc23f38651a13a5f8cc8b03b65086634))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.8...v0.1.9
+
 ## [0.1.8] - 2026-12-26
 
 ### Highlights

@@ -1,3 +1,10 @@
+linux-trackpad-driver (0.1.9-1) unstable; urgency=medium
+
+  * Trackpad Studio in Spanish, Brazilian Portuguese, and Chinese.
+  * Trackpad Studio: a steady Actions page for every number of fingers.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Sun, 27 Dec 2026 09:00:00 +0000
+
 linux-trackpad-driver (0.1.8-1) unstable; urgency=medium
 
   * Let a force click end the click too, with a single release pulse.
