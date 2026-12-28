@@ -25,7 +25,7 @@
 # Button that accepts the changes.
 "Looks Good" = "保留變更"
 "You are using your old settings." = "目前使用原本的設定。"
-"Your changes are on, but not saved yet." = "變更已生效，但尚未儲存。"
+"Your changes are on, but not saved yet." = "變更已暫時套用，但尚未儲存。"
 "1 change" = "1 項變更"
 "{count} changes" = "{count} 項變更"
 # Used as {trackpad} in the text below.
