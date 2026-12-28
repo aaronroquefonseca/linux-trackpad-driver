@@ -4,6 +4,8 @@ Bug reports, ideas, translations and code are all welcome.
 
 ## Before you start
 
+- **Look first:** [search the issues](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues?q=is%3Aissue),
+  closed ones too. If yours is already there, add what you know in a comment.
 - **Bug or idea:** [open an issue](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/new/choose), one per bug or feature.
 - **New feature you want to build:** open an issue first, so we can agree on how
   it should work before you spend time on it.
