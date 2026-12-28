@@ -3,7 +3,7 @@
 A desktop app (GTK 4, libadwaita) for the driver's settings.
 
 It shows your real trackpads, follows your finger's pressure while you try a
-setting, and saves to your own config file.
+setting, and saves to your own config file once you like it.
 
 ## Install it
 
@@ -65,16 +65,19 @@ the number Linux sees.
 ## How a change is saved
 
 1. The driver tries it at once. If it does not accept it, the app says why and
-   goes back.
-2. After a short pause, the app writes it to
+   goes back to the settings before it.
+2. **Looks Good** writes your changes to
    `~/.config/linux-trackpad-driver/config.toml`. Your comments stay. The app
    never writes the system file.
-3. Settings that leave no way to left click are only tried. They go back by
-   themselves after ten seconds unless you keep them.
+3. Until then, nothing is saved. When you close the window, the app asks what to do
+   with your changes. If it crashes or the computer turns off, the driver goes back
+   to your saved settings by itself.
+4. Settings that leave no way to left click go back by themselves after ten seconds
+   unless you keep them.
 
 If something else changes the file, the app loads it again instead of writing
-over it. If the file has a mistake, the app says where, and can start a new one
-and keep the old one beside it.
+over it. Changes you had not saved come back with Undo. If the file has a mistake,
+the app says where, and can start a new one and keep the old one beside it.
 
 The app shows a Magic Trackpad in the color it reports, if the driver and the app
 know it. So far that is only black. A color you pick yourself wins, and is kept in

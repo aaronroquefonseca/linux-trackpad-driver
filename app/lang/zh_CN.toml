@@ -25,7 +25,7 @@
 # Button that accepts the changes.
 "Looks Good" = "保留更改"
 "You are using your old settings." = "正在使用原来的设置。"
-"Your changes are on." = "更改已生效。"
+"Your changes are on, but not saved yet." = "更改已生效，但尚未保存。"
 "1 change" = "1 项更改"
 "{count} changes" = "{count} 项更改"
 # Used as {trackpad} in the text below.
@@ -468,6 +468,13 @@
 "Could not read your settings: {reason}" = "无法读取你的设置：{reason}"
 "Your settings file was changed outside this app, so it was loaded again." = "你的配置文件在应用外有改动，已重新加载。"
 "Saved, but the driver has not used it yet." = "已保存，驱动程序尚未应用这些设置。"
+# Question when the window closes, with the text below it.
+"Keep your changes?" = "要保留更改吗？"
+"They are not saved yet." = "更改尚未保存。"
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Undo All" = "全部撤销(_U)"
+# Dialog button, saves the changes.
+"_Keep" = "保留(_K)"
 "Could not save your choice: {reason}" = "无法保存你的选择：{reason}"
 "Connecting…" = "正在连接…"
 "Lost the connection to the driver." = "与驱动程序的连接已断开。"

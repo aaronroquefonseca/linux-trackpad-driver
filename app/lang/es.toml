@@ -25,7 +25,7 @@
 # Button that accepts the changes.
 "Looks Good" = "Aceptar"
 "You are using your old settings." = "Estás usando los ajustes anteriores."
-"Your changes are on." = "Estás usando los ajustes nuevos."
+"Your changes are on, but not saved yet." = "Los cambios están activos, pero aún no se han guardado."
 "1 change" = "1 cambio"
 "{count} changes" = "{count} cambios"
 # Used as {trackpad} in the text below.
@@ -468,6 +468,13 @@
 "Could not read your settings: {reason}" = "No se han podido leer tus ajustes: {reason}"
 "Your settings file was changed outside this app, so it was loaded again." = "Tu archivo de configuración se ha modificado fuera de la app y se ha vuelto a cargar."
 "Saved, but the driver has not used it yet." = "Se ha guardado el cambio, pero el controlador aún no lo ha aplicado."
+# Question when the window closes, with the text below it.
+"Keep your changes?" = "¿Mantener los cambios?"
+"They are not saved yet." = "Aún no se han guardado."
+# Dialog button. The _ marks the letter for Alt+letter. Keep exactly one.
+"_Undo All" = "_Deshacer todo"
+# Dialog button, saves the changes.
+"_Keep" = "_Mantener"
 "Could not save your choice: {reason}" = "No se ha podido guardar tu elección: {reason}"
 "Connecting…" = "Conectando…"
 "Lost the connection to the driver." = "Se ha perdido la conexión con el controlador."
