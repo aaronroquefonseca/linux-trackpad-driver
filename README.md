@@ -79,11 +79,15 @@ It speaks English, Spanish, Brazilian Portuguese and Chinese. See
 
 ## Which trackpads work
 
+The Magic Trackpad comes first. The goal is the same control on every haptic
+trackpad that lets Linux play its click.
+
 | Trackpad | Status |
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Not tested by the maintainer, but reported working by users over Bluetooth so far. |
-| Laptop touchpads, MacBooks included | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). Tested on one Dell laptop. |
+| Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). Force click and click strength are built in, but only tried on a simulated touchpad. Needs Linux 6.18 or the Asahi kernel. |
+| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Tested on one Dell laptop. |
 
 Force click needs a trackpad that measures pressure, and haptic settings need one
 that lets the driver play the click. `ltd doctor` tells what yours can do.

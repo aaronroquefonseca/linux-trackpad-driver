@@ -41,7 +41,7 @@
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
       </p>
-      <p class="small-print">Free and open source. Runs as a normal service, with no kernel module.</p>
+      <p class="small-print">Free and open source. Runs as a normal service, with no kernel module. <a href="#trackpads">Other haptic trackpads</a> are on the way.</p>
     </div>
   </section>
 
@@ -116,12 +116,22 @@
   </section>
 
   <section id="trackpads">
-    <div class="head"><h2>Which trackpads work</h2><p>Made for Apple's Magic Trackpad. A laptop's own touchpad can use part of it.</p></div>
+    <div class="head"><h2>Which trackpads work</h2><p>The Magic Trackpad comes first. The goal is the same control on every haptic trackpad that lets Linux play its click.</p></div>
     <ul class="pads">
       <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/></svg><h3>Magic Trackpad (USB-C)</h3><p>Works over USB and Bluetooth. The maintainer uses this one every day.</p></li>
       <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/></svg><h3>Magic Trackpad 2 (Lightning)</h3><p>People use it over Bluetooth and say it works. The maintainer has not tested one. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us</a> how yours does.</p></li>
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="144" height="8" rx="2"/><rect x="8" y="18" width="144" height="8" rx="2"/><rect x="8" y="29" width="144" height="8" rx="2"/></g><rect x="33" y="46" width="94" height="61" rx="4" fill="#b1b3b9"/></svg><h3>Laptop touchpads</h3><p>Experimental and off until you turn it on. Actions, pointer speed and smoothing work. Pressure needs a touchpad that measures it.</p></li>
+      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="144" height="8" rx="2"/><rect x="8" y="18" width="144" height="8" rx="2"/><rect x="8" y="29" width="144" height="8" rx="2"/></g><rect x="33" y="46" width="94" height="61" rx="4" fill="#b1b3b9"/></svg><h3>Haptic laptop touchpads</h3><p>Force click and click strength are built in, but only tried on a simulated touchpad so far. Off until you turn it on.</p></li>
     </ul>
+    <h3 class="sub">What a laptop's touchpad can use</h3>
+    <table class="compare kinds">
+      <thead><tr><th scope="col">Your touchpad</th><th scope="col">What the driver adds</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Lets Linux play its click<small>Haptic Chromebooks, MacBooks with Apple silicon. Needs Linux 6.18 or the Asahi kernel.</small></th><td>Force click, how hard to press, how strong it feels, and everything below</td></tr>
+        <tr><th scope="row">Measures pressure<small>With a normal, mechanical click.</small></th><td>Force click, once you set the pressure for your touchpad, and everything below</td></tr>
+        <tr><th scope="row">Only clicks, or buzzes by itself<small>Most other laptops, and MacBooks with Intel.</small></th><td>Actions, pointer speed and smoothing</td></tr>
+      </tbody>
+    </table>
+    <p class="after">Run <code>ltd doctor</code> to see which kind you have. Got a haptic one? <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us how it goes</a>: real tests are what this needs most.</p>
   </section>
 
   <section id="know">

@@ -121,6 +121,10 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 
 .pads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .pads svg { width: 190px; margin-bottom: 24px; }
+.sub { margin: 48px 0 8px; }
+.kinds tbody th { width: 50%; }
+.kinds td:nth-child(2) { width: auto; color: inherit; }
+.kinds small { display: block; margin-top: 4px; color: var(--muted); font-size: 1rem; font-weight: 400; }
 
 .systems { flex-wrap: wrap; gap: 8px; margin: 0 0 32px; }
 .systems label { flex: 0 1 auto; }
