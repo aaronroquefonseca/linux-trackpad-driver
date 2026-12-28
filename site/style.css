@@ -71,8 +71,8 @@ fieldset { display: flex; margin: 10px 0 0; padding: 0; border: 0; min-width: 0;
 legend { padding: 0 0 8px; }
 fieldset label { position: relative; flex: 1; text-align: center; }
 fieldset span { display: block; padding: 10px; background: var(--card); }
-fieldset label:first-of-type span { border-radius: 10px 0 0 10px; }
-fieldset label:last-of-type span { border-radius: 0 10px 10px 0; }
+.tune fieldset label:first-of-type span { border-radius: 10px 0 0 10px; }
+.tune fieldset label:last-of-type span { border-radius: 0 10px 10px 0; }
 fieldset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 fieldset input:checked + span { background: var(--button); color: var(--on-button); font-weight: 700; }
 fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offset: 2px; }
@@ -82,18 +82,34 @@ fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offs
 .code button { position: absolute; top: 7px; right: 7px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--tile); color: var(--fg); font: 600 .875rem "Schibsted Grotesk", system-ui, sans-serif; cursor: pointer; }
 .code button:hover { background: var(--line); }
 
+/* What it adds */
+.compare { width: 100%; border-collapse: collapse; text-align: left; font-size: 1.125rem; }
+.compare th, .compare td { padding: 16px 28px 16px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+.compare thead th { font-size: 1rem; }
+.compare tbody th { width: 28%; font-weight: 600; }
+.compare td:nth-child(2) { width: 28%; color: var(--muted); }
+.compare thead th:nth-child(2) { color: var(--muted); }
+.compare :is(td, th):nth-child(3) { padding-left: 28px; background: var(--tile); }
+.compare tbody td:nth-child(3) { font-weight: 600; }
+.compare thead th:nth-child(3) { color: var(--click); border-radius: 18px 18px 0 0; }
+.compare tr:last-child > * { border-bottom: 0; }
+.compare tr:last-child > td:last-child { border-radius: 0 0 18px 18px; }
+
 /* Actions */
 .scroll { overflow-x: auto; }
 .map { width: 100%; border-collapse: collapse; text-align: left; font-size: 1.125rem; margin-bottom: 18px; }
 .map th, .map td { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
 .map thead th { color: var(--muted); font-size: 1rem; font-weight: 600; white-space: nowrap; }
-.map tbody th { width: 6em; font-size: 1.5rem; }
+.map tbody th { width: 12em; font-weight: 600; }
+.map tbody th svg { display: inline-block; width: 52px; margin-right: 14px; vertical-align: middle; fill: var(--fg); }
+.map tbody th rect { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .map td:empty::before { content: "–"; color: var(--muted); }
 .dot { display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: var(--muted); }
 .dot.click { background: var(--click); }
 .dot.force { background: var(--force); }
 kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .8125rem/1.6 "Schibsted Grotesk", system-ui, sans-serif; white-space: nowrap; }
-.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }
+.know { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
 .facts p, .pads p, .install p { margin-top: 8px; color: var(--muted); }
 
 /* Trackpad Studio */
@@ -106,10 +122,16 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .pads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .pads svg { width: 190px; margin-bottom: 24px; }
 
-.install { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; }
-.install h4 { margin-top: 20px; font-size: 1rem; }
-.install h4 + p { margin-top: 2px; }
-.install div + h3 { margin-top: 32px; }
+.systems { flex-wrap: wrap; gap: 8px; margin: 0 0 32px; }
+.systems label { flex: 0 1 auto; }
+.systems span { padding: 11px 18px; border-radius: 10px; }
+.steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 56px; }
+.steps > li { counter-increment: step; }
+.steps h3::before { content: counter(step) ". "; color: var(--click); }
+.install:has([value="arch"]:checked) [data-for]:not([data-for="arch"]),
+.install:has([value="deb"]:checked) [data-for]:not([data-for="deb"]),
+.install:has([value="rpm"]:checked) [data-for]:not([data-for="rpm"]),
+.install:has([value="other"]:checked) [data-for]:not([data-for="other"]) { display: none; }
 
 footer { margin-top: clamp(72px, 9vw, 120px); padding-block: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); display: grid; grid-template-columns: 7fr 5fr; gap: 24px 64px; }
 footer p { font-size: .95rem; max-width: 46em; }
@@ -120,10 +142,10 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .hero, .head, footer { grid-template-columns: minmax(0, 1fr); }
   .hero { padding: 40px 0 32px; }
   .try { grid-template-columns: minmax(0, 1fr); }
-  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .know { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main-shot { grid-column: 1 / -1; grid-row: auto; }
-  .install { grid-template-columns: minmax(0, 1fr); }
+  .steps { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) {
   .top nav > a:not(.button) { display: none; }
@@ -135,6 +157,12 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .map thead th { font-size: .875rem; }
   .map .dot { display: block; margin-bottom: 6px; }
   .map th, .map td { padding-right: 10px; }
-  .map tbody th { width: 2.5em; }
+  .map tbody th { width: auto; }
+  .map tbody th svg { width: 40px; margin: 0; }
+  .map tbody th span { position: absolute; left: -9999px; }
+  .code pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .compare, .compare thead th { font-size: 1rem; }
+  .compare :is(th, td) { padding: 12px 12px 12px 0; }
+  .compare :is(td, th):nth-child(3) { padding-left: 14px; }
   .map kbd { display: block; width: fit-content; margin: 4px 0 0; white-space: normal; }
 }
