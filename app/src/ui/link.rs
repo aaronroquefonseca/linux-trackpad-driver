@@ -330,16 +330,27 @@ impl Ctx {
                 return;
             };
             let changed = *s.settings.now() != user;
-            s.settings.adopt(user);
-            let unsaved = self.link.unsaved.take().filter(|(file, _)| *file == text);
-            let unsaved = unsaved.map(|(_, now)| file::parse(&now, &s.settings.catalog));
-            if let Some(Ok(unsaved)) = unsaved {
-                s.settings.restore(unsaved);
+            let unsaved = self.link.unsaved.take().and_then(|(file, now)| {
+                let now = file::parse(&now, &s.settings.catalog).ok()?;
+                Some((file == text, now))
+            });
+            let is_other_file = matches!(unsaved, Some((false, _)));
+            match unsaved {
+                Some((true, unsaved)) => {
+                    s.settings.adopt(user);
+                    s.settings.restore(unsaved);
+                }
+                // The file wins, and an undo brings them back.
+                Some((false, unsaved)) => {
+                    s.settings.restore(unsaved);
+                    s.settings.adopt(user);
+                }
+                None => s.settings.adopt(user),
             }
-            changed
+            is_other_file || changed && !is_first
         };
         self.push();
-        if changed && !is_first {
+        if changed {
             self.say(tr!(
                 "Your settings file was changed outside this app, so it was loaded again."
             ));
@@ -402,8 +413,10 @@ impl Ctx {
         self.with_session(Session::renew);
     }
 
-    /// Saves the changes, once the driver took them.
-    pub fn keep(&self) {
+    /// Saves the changes, once the driver took them. Then closes the window
+    /// if it is `closing`.
+    pub fn keep(&self, closing: bool) {
+        self.link.closing.set(closing);
         // Also tells the driver a change that was still waiting.
         self.change(|s| s.settings.show_before(false));
         if self.demo {
@@ -467,9 +480,9 @@ impl Ctx {
         dialog.set_close_response("cancel");
         let ctx = self.clone();
         dialog.connect_response(None, move |_, response| {
-            ctx.link.closing.set(response == "keep");
+            ctx.link.closing.set(false);
             match response {
-                "keep" => ctx.keep(),
+                "keep" => ctx.keep(true),
                 "undo" => {
                     ctx.change(|s| s.settings.undo_all());
                     ctx.window.close();

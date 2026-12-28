@@ -348,12 +348,10 @@ impl Settings {
         if self.now != user {
             let was = std::mem::replace(&mut self.now, user);
             // Changes that were not saved are nowhere else.
-            let undo = if was == self.before {
-                vec![]
-            } else {
-                vec![was]
-            };
-            (self.undo, self.redo, self.last) = (undo, vec![], None);
+            if was != self.before {
+                self.undo = vec![was];
+            }
+            (self.redo, self.last) = (vec![], None);
         }
         self.accept(self.now.clone());
     }
@@ -775,13 +773,14 @@ mod tests {
         file.shared.insert(KEY.into(), Value::Int(40));
         s.adopt(file.clone());
         assert_eq!((s.int(a, KEY), s.is_changed()), (40, false));
+        // Also when the file changes once more.
+        file.shared.insert(KEY.into(), Value::Int(45));
+        s.adopt(file.clone());
+        assert_eq!((s.int(a, KEY), s.is_changed()), (45, false));
         s.undo();
         assert_eq!((s.int(a, KEY), s.is_changed()), (60, true));
-        // Nothing to bring back when all of it was saved.
-        s.accept(mine.clone());
-        s.adopt(file);
-        assert!(!s.can_undo());
         // After connecting again.
+        s.adopt(file);
         s.restore(mine);
         assert_eq!((s.int(a, KEY), s.changes(&pads).len()), (60, 1));
         s.undo();

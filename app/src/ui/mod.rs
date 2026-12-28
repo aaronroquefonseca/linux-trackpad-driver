@@ -624,7 +624,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         .css_classes(["suggested-action"])
         .build();
     let c = ctx.clone();
-    done.connect_clicked(move |_| c.keep());
+    done.connect_clicked(move |_| c.keep(false));
     right.append(&done);
 
     let revealer = gtk::Revealer::builder()
