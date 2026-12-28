@@ -62,7 +62,8 @@
 //!   Dropping below the force release (`sensitivity + offset - margin`)
 //!   releases force keys only back to the first-level hold; dropping below
 //!   the first release clears all. `force_offset = 0` disables force.
-//! - Level-transition mode (`transition_mode`): `"cut"` (default)
+//! - Level-transition mode (`transition_mode`, overridable by the selected
+//!   force binding's finger count): `"cut"` (default)
 //!   releases ALL level-1/slide wire keys first (with SYN) then presses
 //!   the force combo fresh, so shared codes show up+SYN+down; easing back
 //!   below the force release re-presses the still-latched level-1 keys
@@ -950,7 +951,6 @@ where
                 let was_force = self.machine.force_active().cloned();
                 let released = self.machine.advance_releases_at(now);
                 self.note_force_end(was_force.as_ref(), cfg);
-                let was_force = was_force.is_some();
                 if released {
                     self.report_live(None, Vec::new());
                 }
@@ -959,7 +959,7 @@ where
                     // Releases must win ties with staged key-down deadlines.
                     self.finish_pressure_releases(
                         was_first,
-                        was_force,
+                        was_force.as_ref(),
                         self.physical_left_down,
                         cfg,
                         now,
@@ -1044,7 +1044,6 @@ where
             }
         };
         self.note_force_end(was_force.as_ref(), cfg);
-        let was_force = was_force.is_some();
         if self.feed.is_watched() {
             let edges = [&edges.slide, &edges.first, &edges.force];
             let presses = edges.into_iter().flatten().filter(|press| !press.is_none());
@@ -1158,7 +1157,7 @@ where
                     "proxy: staged same-press force coalesces (no cut-up); holding level-1"
                 );
             }
-            if cfg.is_cut_transition()
+            if cfg.is_cut_transition(ev.finger_count)
                 && !ev.is_none()
                 && !ev.is_empty()
                 && (!self.held_first.is_empty()
@@ -1202,7 +1201,8 @@ where
         }
         // A held slide that vanished without a handoff releases its keys.
         let slide_gone = was_slide.is_some() && self.machine.slide_active().is_none();
-        if !self.finish_pressure_releases(was_first, was_force, phys_down, cfg, now)? && slide_gone
+        if !self.finish_pressure_releases(was_first, was_force.as_ref(), phys_down, cfg, now)?
+            && slide_gone
         {
             self.release_slide_held(phys_down)?;
         }
@@ -1375,15 +1375,15 @@ where
     fn finish_pressure_releases(
         &mut self,
         was_first: bool,
-        was_force: bool,
+        was_force: Option<&ClickEvent>,
         phys_down: bool,
         cfg: &Config,
         now: std::time::Instant,
     ) -> Result<bool> {
         let first_gone = was_first && self.machine.active().is_none();
-        let force_gone = was_force && self.machine.force_active().is_none();
+        let ended_force = was_force.filter(|_| self.machine.force_active().is_none());
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
-        if first_gone || (force_gone && self.click_ended) {
+        if first_gone || (ended_force.is_some() && self.click_ended) {
             // Full release clears both levels. The physical bit rides
             // along so a still-held hardware button suppresses the
             // latch's left-up (no 0-then-1 flutter in one frame).
@@ -1411,7 +1411,7 @@ where
                 haptic_pressure,
                 cfg.haptics.quiet_click,
             );
-        } else if force_gone {
+        } else if let Some(force) = ended_force {
             // Back to the first-level hold: force keys up, first keys stay
             // (continuous). In cut mode the first keys were released at the
             // force edge, so re-press the still-latched level-1 combo (keys
@@ -1423,13 +1423,13 @@ where
                 haptic_pressure,
                 cfg.haptics.force_quiet_click,
             );
-            if cfg.is_cut_transition() {
+            if cfg.is_cut_transition(force.finger_count) {
                 if let Some(ev) = self.machine.active().cloned() {
                     self.repress_keys(&ev, now)?;
                 }
             }
         }
-        Ok(first_gone || force_gone)
+        Ok(first_gone || ended_force.is_some())
     }
 
     /// `BTN_LEFT` from held codes only (either latched action contains `left`)
@@ -9872,7 +9872,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             },
             ..Config::default()
         };
-        assert!(!cfg.is_cut_transition());
+        assert!(!cfg.is_cut_transition(1));
         let t0 = std::time::Instant::now();
         px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
         px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
@@ -9973,6 +9973,64 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         let all = key_values(&sinks.pointer, BTN_LEFT);
         assert_eq!(all, vec![1, 0, 1], "staged cut: {all:?}");
         assert_strict_alternation(&all, "BTN_LEFT");
+    }
+
+    #[test]
+    fn force_transition_follows_the_latched_binding_through_release() {
+        for (fingers, follow_spoof, binding, cut) in [
+            (1, false, 1, false),
+            (2, false, 2, true),
+            (2, true, 1, false),
+        ] {
+            let cfg = Config::parse(&format!(
+                r#"schema_version = 1
+[force]
+force_offset = 100
+force_1 = "right"
+force_2 = "right"
+[force.transitions]
+1 = "continuous"
+[spoof]
+actions_follow_spoof = {follow_spoof}
+[spoof.force]
+2 = 1"#
+            ))
+            .unwrap();
+            let sinks = TestSinks::new();
+            let haptic = Arc::new(FakeHaptic::new());
+            let mut px = drive_ready_proxy(
+                &sinks,
+                &haptic,
+                vec![
+                    slide_report(1, 100, 0),
+                    slide_report(fingers, 200, 0),
+                    slide_report(fingers, 200, 0),
+                    slide_report(1, 100, 0),
+                    Ok(None),
+                    slide_report(0, 0, 0),
+                ],
+            );
+            let t0 = std::time::Instant::now();
+            px.handle_frame_at(&cfg, t0).unwrap();
+            let force = px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap().unwrap();
+            assert_eq!(force.finger_count, binding);
+            let left = || key_values(&sinks.pointer, BTN_LEFT);
+            assert_eq!(left(), if cut { &[1, 0][..] } else { &[1][..] });
+
+            px.handle_frame_at(&cfg, ms_after(t0, 70)).unwrap();
+            assert_eq!(key_values(&sinks.pointer, BTN_RIGHT), [1]);
+            // Easing off with one finger still down uses the original
+            // force binding when the idle poll finishes the release.
+            px.handle_frame_at(&cfg, ms_after(t0, 80)).unwrap();
+            assert!(px.machine.force_active().is_some());
+            px.handle_frame_at(&cfg, ms_after(t0, 100)).unwrap();
+            assert!(px.machine.force_active().is_none());
+            assert_eq!(key_values(&sinks.pointer, BTN_RIGHT), [1, 0]);
+            assert_eq!(left(), if cut { &[1, 0, 1][..] } else { &[1][..] });
+
+            px.handle_frame_at(&cfg, ms_after(t0, 160)).unwrap();
+            assert_eq!(left(), if cut { &[1, 0, 1, 0][..] } else { &[1, 0][..] });
+        }
     }
 
     #[test]
@@ -10803,7 +10861,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             },
             ..Config::default()
         };
-        assert!(!cfg.is_cut_transition());
+        assert!(!cfg.is_cut_transition(1));
         let t0 = std::time::Instant::now();
         px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
         px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();

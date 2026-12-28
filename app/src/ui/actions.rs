@@ -234,7 +234,7 @@ fn build(ctx: &Ctx) -> gtk::Widget {
                 picture: Some(add),
             },
         ];
-        let title = tr!("When a click becomes a force click");
+        let title = tr!("Default force click behavior");
         every.insert(0, panel(&[&choices(ctx, title, "", None, options)]));
     }
     let every_title = heading(tr!("For every action"));
@@ -378,12 +378,12 @@ fn level_row(ctx: &Ctx, level: &'static str) -> gtk::Widget {
     let button = row.button.clone();
     let active = move |s: &State| {
         let now = &s.press.level;
-        let cut = s.settings.keys(s.pad(), "force.transition_mode") == "cut";
+        let cut = now.force && s.force_transition_mode(s.fingers) == "cut";
         let on = s.press.pressure > 0.
             && [0, s.fingers].contains(&s.press.touching)
             && match level {
                 "slide" => !now.click,
-                "click" => now.click && !(now.force && cut),
+                "click" => now.click && !cut,
                 _ => now.force,
             };
         if on {

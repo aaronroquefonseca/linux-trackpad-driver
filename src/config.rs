@@ -366,6 +366,10 @@ pub struct ForceConfig {
     /// (default: release click keys first, then press force keys).
     #[serde(default = "default_transition_mode")]
     pub transition_mode: String,
+    /// Optional overrides keyed by the selected force action's finger count.
+    /// "default" follows transition_mode even if a lower layer sets an override.
+    #[serde(default, deserialize_with = "deserialize_finger_table")]
+    pub transitions: BTreeMap<u8, String>,
     /// What easing off a force press does: `"step"` (default) goes back to
     /// the held click, `"all"` ends the click too, with one release pulse.
     #[serde(default = "default_release_mode")]
@@ -656,6 +660,7 @@ impl Default for ForceConfig {
             force_4: default_action_none(),
             force_5: default_action_none(),
             transition_mode: default_transition_mode(),
+            transitions: BTreeMap::new(),
             release_mode: default_release_mode(),
             combo_stagger_ms: default_combo_stagger_ms(),
         }
@@ -686,16 +691,17 @@ impl Default for GestureConfig {
     }
 }
 
-/// Sparse finger-count spoof table: TOML integer keys (`2 = 3`) arrive
+/// Sparse finger-count table: TOML integer keys (`2 = 3`) arrive
 /// as strings, so this parses them to `u8`. Unknown key shapes fail
 /// here; out-of-range keys/values fail in [`Config::validate`].
-fn deserialize_spoof_table<'de, D>(
+fn deserialize_finger_table<'de, D, T>(
     deserializer: D,
-) -> std::result::Result<BTreeMap<u8, u16>, D::Error>
+) -> std::result::Result<BTreeMap<u8, T>, D::Error>
 where
     D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
 {
-    let raw = BTreeMap::<String, u16>::deserialize(deserializer)?;
+    let raw = BTreeMap::<String, T>::deserialize(deserializer)?;
     raw.into_iter()
         .map(|(k, v)| {
             let count = k.parse::<u8>().map_err(serde::de::Error::custom)?;
@@ -718,13 +724,13 @@ where
 #[serde(deny_unknown_fields, default)]
 pub struct SpoofConfig {
     /// Slide-status map: real count → virtual count.
-    #[serde(default, deserialize_with = "deserialize_spoof_table")]
+    #[serde(default, deserialize_with = "deserialize_finger_table")]
     pub slide: BTreeMap<u8, u16>,
     /// Standard-press map: real count → virtual count.
-    #[serde(default, deserialize_with = "deserialize_spoof_table")]
+    #[serde(default, deserialize_with = "deserialize_finger_table")]
     pub click: BTreeMap<u8, u16>,
     /// Force-level map: real count → virtual count.
-    #[serde(default, deserialize_with = "deserialize_spoof_table")]
+    #[serde(default, deserialize_with = "deserialize_finger_table")]
     pub force: BTreeMap<u8, u16>,
     /// When false (default, recommended), `click_N`/`force_N`/`slide_N`
     /// selection uses the real count while the wire always reports the
@@ -1084,6 +1090,16 @@ impl Config {
                 anyhow::bail!("invalid [force] transition_mode '{other}' (want continuous|cut)")
             }
         }
+        for (fingers, mode) in &self.force.transitions {
+            if !(1..=5).contains(fingers) {
+                anyhow::bail!("invalid [force.transitions].{fingers} (want finger count 1..=5)");
+            }
+            if !matches!(mode.as_str(), "default" | "continuous" | "cut") {
+                anyhow::bail!(
+                    "invalid [force.transitions].{fingers} '{mode}' (want default|continuous|cut)"
+                );
+            }
+        }
         if !matches!(self.force.release_mode.as_str(), "step" | "all") {
             anyhow::bail!(
                 "invalid [force] release_mode '{}' (want step|all)",
@@ -1355,10 +1371,13 @@ impl Config {
         }
     }
 
-    /// True when a force edge cuts level-1/slide keys first (`"cut"`, default);
+    /// True when this force binding cuts level-1/slide keys first (`"cut"`, default);
     /// false is `"continuous"` (force keys join held click keys).
-    pub fn is_cut_transition(&self) -> bool {
-        self.force.transition_mode == "cut"
+    pub fn is_cut_transition(&self, fingers: u8) -> bool {
+        match self.force.transitions.get(&fingers).map(String::as_str) {
+            None | Some("default") => self.force.transition_mode == "cut",
+            Some(mode) => mode == "cut",
+        }
     }
 
     /// True when the end of a force press ends the click under it (`"all"`).
@@ -1770,7 +1789,7 @@ mod tests {
         assert!(c.spoof.force.is_empty());
         assert!(!c.spoof.actions_follow_spoof);
         assert_eq!(c.force.transition_mode, "cut");
-        assert!(c.is_cut_transition());
+        assert!(c.is_cut_transition(1));
         c.validate().unwrap();
         assert!(!c.force_enabled());
         assert_eq!(c.effective_force_haptic(), 2);
@@ -2327,21 +2346,43 @@ mod tests {
     #[test]
     fn transition_mode_validates() {
         let c = Config::default();
-        assert!(c.is_cut_transition());
+        assert!(c.is_cut_transition(1));
         let mut continuous = Config::default();
         continuous.force.transition_mode = "continuous".into();
         assert!(continuous.validate().is_ok());
-        assert!(!continuous.is_cut_transition());
+        assert!(!continuous.is_cut_transition(1));
         let mut cut = Config::default();
         cut.force.transition_mode = "cut".into();
         assert!(cut.validate().is_ok());
-        assert!(cut.is_cut_transition());
+        assert!(cut.is_cut_transition(1));
         let mut bad = Config::default();
         bad.force.transition_mode = "restart".into();
         assert!(bad.validate().is_err());
         let mut bad = Config::default();
         bad.force.transition_mode = "CUT".into();
         assert!(bad.validate().is_err(), "mode is exact lowercase");
+    }
+
+    #[test]
+    fn force_transition_overrides_validate() {
+        let config = |rows| {
+            Config::parse(&format!(
+                "schema_version = 1\n[force]\ntransition_mode = \"continuous\"\n[force.transitions]\n{rows}"
+            ))
+        };
+        let cfg = config("1 = \"cut\"\n5 = \"default\"").unwrap();
+        assert!(cfg.is_cut_transition(1));
+        assert!(!cfg.is_cut_transition(2));
+        assert!(!cfg.is_cut_transition(5));
+        for row in [
+            "0 = \"cut\"",
+            "6 = \"cut\"",
+            "02 = \"cut\"",
+            "2 = \"CUT\"",
+            "2 = true",
+        ] {
+            assert!(config(row).is_err(), "{row}");
+        }
     }
 
     #[test]
@@ -2488,7 +2529,7 @@ actions_follow_spoof = true
         assert_eq!(c.slide.slide_1.action, "left");
         assert_eq!(c.spoofed_count("click", 2), 3);
         assert_eq!(c.select_count("click", 2), 3);
-        assert!(c.is_cut_transition());
+        assert!(c.is_cut_transition(1));
     }
 
     fn binding_sections() -> Vec<(&'static str, &'static str)> {

@@ -72,6 +72,10 @@ release_mode = "step"
 combo_stagger_ms = 50
 # Per-binding timing opt-in:
 # force_1 = { action = "super+left", stagger_ms = 50 }
+# Optional per-force-action overrides for finger counts 1..5.
+# Use "default" to follow transition_mode.
+# [force.transitions]
+# 1 = "continuous"
 
 [slide]
 slide_1 = "none"

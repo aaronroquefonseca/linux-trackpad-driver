@@ -212,7 +212,7 @@ single_release_ms = 150   # 50..1000, how quick
 [force]
 force_offset = 0          # 0 disables; e.g. 130 -> 160 with sensitivity 30
 force_1 = "none"          # force_1..5 + transition_mode + combo_stagger_ms
-transition_mode = "cut"   # continuous|cut
+transition_mode = "cut"   # continuous|cut, overridable in [force.transitions]
 release_mode = "step"     # step|all
 combo_stagger_ms = 50     # 0..500
 [slide]
