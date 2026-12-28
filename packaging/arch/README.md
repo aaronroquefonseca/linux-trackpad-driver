@@ -17,8 +17,9 @@ optional settings app. Only one can be installed. They need a driver package; th
 `optdepends`. Raise the version in all three `depends` (and in `packaging/app/`) when
 the app needs something from a newer driver.
 
-Every driver works with all three. With no driver installed, `-app` and `-app-git`
-pull `linux-trackpad-driver` and `-app-bin` pulls `linux-trackpad-driver-bin`: AUR
+`-app-git` needs the `-git` driver, because the app on `main` may use something no
+release has yet. Every driver works with the other two. With no driver installed,
+`-app` pulls `linux-trackpad-driver` and `-app-bin` pulls `linux-trackpad-driver-bin`: AUR
 helpers take the package with the exact name in `depends`. The source and `-git`
 drivers provide the `-bin` name, so `-app-bin` keeps them if installed (source
 from 0.1.7-3, `-git` from `pkgrel=2` of 0.1.7.r0; older ones need a reinstall).

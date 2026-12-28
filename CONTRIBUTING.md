@@ -18,8 +18,9 @@ A bug may already be fixed on `main`, before the next release.
 
 - **Arch:** `yay -S linux-trackpad-driver-git linux-trackpad-driver-app-git`
   builds the driver and Trackpad Studio from the latest `main` and replaces the
-  released packages. The app is optional. Run it again to update, then restart
-  the driver with `sudo systemctl restart linux-trackpad-driver.service`.
+  released packages. Leave out the second one if you don't want the app. Run it
+  again to update, then restart the driver with
+  `sudo systemctl restart linux-trackpad-driver.service`.
 - **Other systems:** there are no nightly builds yet. Build
   [the driver](README.md#from-source-other-distros) or
   [the app](app/README.md#run-it-from-source) from source.

@@ -78,6 +78,7 @@ for app in linux-trackpad-driver-app-bin linux-trackpad-driver-app-git; do
   grep -q 'provides = linux-trackpad-driver-app=' "/tmp/aur-out/$app/.SRCINFO"
   grep -q 'conflicts = linux-trackpad-driver-app$' "/tmp/aur-out/$app/.SRCINFO"
 done
+grep -q 'depends = linux-trackpad-driver-git>=' /tmp/aur-out/linux-trackpad-driver-app-git/.SRCINFO
 
 # Regression: archive validation must be exact on adversarial inputs.
 RDIR=/tmp/aur-regress
