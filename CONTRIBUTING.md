@@ -12,6 +12,17 @@ Bug reports, ideas, translations and code are all welcome.
 - **Small fix:** you can open a pull request directly.
 - **Security problem:** don't open an issue. Follow [`SECURITY.md`](SECURITY.md).
 
+## Try the latest code
+
+A bug may already be fixed on `main`, before the next release.
+
+- **Driver on Arch:** `yay -S linux-trackpad-driver-git` builds the latest
+  `main` and replaces the released package. Run it again to update, then restart
+  the driver with `sudo systemctl restart linux-trackpad-driver.service`.
+- **Other systems, and Trackpad Studio:** there are no nightly builds yet. Build
+  [the driver](README.md#from-source-other-distros) or
+  [the app](app/README.md#run-it-from-source) from source.
+
 ## Check your change
 
 For the driver, in the main folder:
