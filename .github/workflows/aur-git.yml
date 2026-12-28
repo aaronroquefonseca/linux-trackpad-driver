@@ -1,6 +1,7 @@
 name: AUR git snapshot
 
-# Publishes ONLY linux-trackpad-driver-git (VCS snapshot of main) after
+# Publishes ONLY linux-trackpad-driver-git and linux-trackpad-driver-app-git
+# (Trackpad Studio), VCS snapshots of main, after
 # trusted packaging-relevant main changes, or after an explicit manual retry
 # targeting main. Never bumps versions per driver commit: pkgver() computes
 # at install time, and the static pkgver line is refreshed at release-prep
@@ -11,7 +12,7 @@ name: AUR git snapshot
 # are dry-runs: metadata is generated and uploaded as a workflow artifact,
 # nothing is pushed.
 #
-# The first authenticated push creates the AUR package — no manual repo
+# The first authenticated push creates each AUR package — no manual repo
 # bootstrap needed. No source/bin publication happens here, ever.
 
 on:
@@ -96,11 +97,14 @@ jobs:
           # Workspace only: never chown RUNNER_TEMP/tmp (runner internals).
           chown -R builder:builder "$GITHUB_WORKSPACE"
           # shellcheck disable=SC2016 # $0 expands in the su'd shell, not here.
-          su builder -s /bin/bash -c 'cd "$0" && rm -rf git-out && mkdir -p git-out && \
-            cp packaging/arch/PKGBUILD-git git-out/PKGBUILD && \
-            cp packaging/arch/ltd.install git-out/ltd.install && \
-            ( cd git-out && makepkg --printsrcinfo > .SRCINFO ) && \
-            cat git-out/.SRCINFO' "$GITHUB_WORKSPACE"
+          su builder -s /bin/bash -c 'set -e; cd "$0"; rm -rf git-out
+            mkdir -p git-out/linux-trackpad-driver-git git-out/linux-trackpad-driver-app-git
+            cp packaging/arch/PKGBUILD-git git-out/linux-trackpad-driver-git/PKGBUILD
+            cp packaging/arch/ltd.install git-out/linux-trackpad-driver-git/
+            cp packaging/arch/PKGBUILD-app-git git-out/linux-trackpad-driver-app-git/PKGBUILD
+            for dir in git-out/*/; do
+              ( cd "$dir"; makepkg --printsrcinfo > .SRCINFO; cat .SRCINFO )
+            done' "$GITHUB_WORKSPACE"
           printf '%s' "$SHORT" > git-out/SNAPSHOT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -110,7 +114,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
-      - name: push -git repo (master, append-only)
+      - name: push -git repos (master, append-only)
         # Credentialed step: independently re-enforces main ref, toggle, and
         # the trusted publish signal. A replaced branch helper can neither
         # execute (job skipped off-main) nor self-authorize here.
@@ -132,5 +136,7 @@ jobs:
             || { echo "::error::AUR_SSH_PRIVATE_KEY secret is unset"; exit 1; }
           command -v ssh >/dev/null \
             || { echo "::error::ssh client not found (install openssh)"; exit 1; }
-          ./packaging/release/publish-aur.sh --pkg linux-trackpad-driver-git \
-            --dir git-out --message "git snapshot $SHORT (main $SNAPSHOT)"
+          for pkg in linux-trackpad-driver-git linux-trackpad-driver-app-git; do
+            ./packaging/release/publish-aur.sh --pkg "$pkg" \
+              --dir "git-out/$pkg" --message "git snapshot $SHORT (main $SNAPSHOT)"
+          done

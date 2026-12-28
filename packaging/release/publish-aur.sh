@@ -5,8 +5,8 @@
 #          [--expect-pkgver X.Y.Z] [--remote URL]
 #
 # RENDERED_DIR holds PKGBUILD + .SRCINFO, and ltd.install for the driver
-# packages (render-aur.sh output for stable/bin/app, PKGBUILD-git copy for
-# -git). Only those managed files are ever added; unrelated remote files are preserved. Never force-pushes.
+# packages (render-aur.sh output for stable/bin/app, copies of PKGBUILD-git and
+# PKGBUILD-app-git). Only those managed files are ever added; unrelated remote files are preserved. Never force-pushes.
 #
 # Guards: --expect-pkgver (stable) refuses to push when the remote pkgver is
 # newer (stale release event) and reports a noop when rendered output matches
