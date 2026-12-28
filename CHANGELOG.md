@@ -1,3 +1,21 @@
+## [0.1.10] - 2026-12-28
+
+### Highlights
+
+- In Trackpad Studio, open a finger count’s Force click action to choose Replace the click or Add to the click for that action.
+- Use default follows the shared setting under For every action. Existing configurations keep their behavior.
+- If you set an action to follow the finger count Linux sees, its transition follows the same count.
+- In TOML, set an override under `[force.transitions]`, for example `1 = "continuous"` to add a one-finger force click to the held click.
+- Update both Trackpad Studio and the driver to use the new control. If you downgrade the driver to 0.1.9 or earlier, remove any `[force.transitions]` entries first.
+
+### Details
+
+#### Features
+
+- Configure transitions per finger count ([#153](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/153)) (force) ([b25fdd9](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/b25fdd96fe5d7b25a2c8c4ed1cf6294c85f161a5))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.9...v0.1.10
+
 ## [0.1.9] - 2026-12-27
 
 ### Highlights
