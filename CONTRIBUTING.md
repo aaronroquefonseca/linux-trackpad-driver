@@ -33,9 +33,13 @@ the app with example trackpads and changes nothing.
 To try the driver on your own trackpad without installing it:
 
 ```sh
-cargo build
-sudo systemctl stop linux-trackpad-driver.service
-sudo ./target/debug/ltd run    # stop it with Ctrl+C
+cargo build && sudo systemctl stop linux-trackpad-driver.service && sudo ./target/debug/ltd run
+```
+
+Stop it with Ctrl+C. Then start the installed driver again, also if something
+failed:
+
+```sh
 sudo systemctl start linux-trackpad-driver.service
 ```
 
