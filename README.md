@@ -125,11 +125,9 @@ Maintainer release process: [`docs/RELEASING.md`](docs/RELEASING.md).
 | Magic Trackpad 2 (Lightning) | `05ac:0265` | `004c:0265` |
 | Magic Trackpad 2 (USB-C) | `05ac:0324` | `004c:0324` |
 
-- Personally tested: USB-C model over USB only.
-- Lightning model: supported in the implementation, not yet verified on hardware.
-- Bluetooth: implemented but not yet tested with this rewrite. The original
-driver had good Bluetooth compatibility, so it is expected to work — but
-bugs are possible. See issue #42.
+- USB-C model: in daily use by the maintainer over Bluetooth, and tested over USB.
+- Lightning model: not tested by the maintainer. A user reports that it works
+  over Bluetooth ([#152](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/152)).
 
 Built-in laptop touchpads, MacBook trackpads included, can be used too, as an
 opt-in; see [Other touchpads](#other-touchpads). This is new: so far tested on
@@ -168,8 +166,7 @@ enhanced_clicks = true   # false: kernel passthrough, device setup still runs
 USB proxy failure falls back to passthrough (grab released). Bluetooth keeps
 native input available until an enhanced proxy session successfully grabs the
 physical evdev node; failed attach and one-shot setup leave driver bindings
-untouched. Bluetooth remains experimental and has not been hardware-verified
-with this rewrite (issue #42). Device setup never depends on the click engine.
+untouched. Device setup never depends on the click engine.
 
 A pointer uinput write failure releases the physical grab, retires both
 virtual nodes (including held keys and contacts), and marks the proxy session
@@ -268,7 +265,7 @@ for service status.
 | `doctor`: no trackpad seen | cable seated? BT paired? `ls /sys/class/hidraw`; `dmesg \| grep -i hid` | replug / finish BT pairing, re-run `ltd doctor` |
 | `doctor`: config invalid | line names the key + accepted range | edit `/etc/linux-trackpad-driver/config.toml` (unknown keys are rejected — usually a typo); validate with `ltd doctor -c <file>` first |
 | Edited config, nothing changed | `journalctl -u linux-trackpad-driver.service \| grep config:` | lift all fingers; fix the file if it says `not applied`; if it says user files are not used, the service sets `LTD_CONFIG` |
-| Double input on Bluetooth | `sudo evtest` on the trackpad node vs `journalctl` | the enhanced proxy suppresses duplicates with a reversible evdev grab after its source and virtual pointer are ready; init, reconnect and resume never unbind the HID driver. Check for the `proxy: grabbed` log; BT remains experimental (issue #42) |
+| Double input on Bluetooth | `sudo evtest` on the trackpad node vs `journalctl` | the enhanced proxy suppresses duplicates with a reversible evdev grab after its source and virtual pointer are ready; init, reconnect and resume never unbind the HID driver. Check for the `proxy: grabbed` log |
 | Motion lost after suspend (clicks survive) | `journalctl -u linux-trackpad-driver-resume.service`; `sudo ltd resume` manually (daemon running) or `sudo ltd resume -f` while stopped | reinstall the system-sleep hook as executable (`INSTALL.md`); the daemon tick re-inits drifted nodes within ~30 s as backup |
 
 Full udev/systemd/permissions notes: [`INSTALL.md`](INSTALL.md).

@@ -277,8 +277,8 @@ report warns and still reaches Ready).
       the daemon stopped, run BT `reconnect` (including `-f`) and `resume`:
       native input remains available, and driver bindings stay intact.
 - [ ] With the enhanced gate off (applies live), repeat reconnect
-      and resume: native input remains available throughout. Bluetooth is
-      still experimental; record model/kernel/compositor and results for #42.
+      and resume: native input remains available throughout. Record
+      model/kernel/compositor and results.
 
 ## 3b. Two Apple trackpads
 

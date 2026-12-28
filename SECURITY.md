@@ -2,18 +2,11 @@
 
 ## Supported versions
 
-Pre-release: the latest `main` is the supported version.
+The latest release and the current `main` get fixes. Older versions don't,
+and there is no LTS.
 
-Once stable releases are published: the latest stable release is
-supported. Older versions get no guaranteed fixes, and there is no LTS.
-
-Reports against older versions are still welcome — include the version
-(or commit SHA) so the report can be triaged.
-
-| Version | Supported |
-|---|---|
-| latest `main` / latest stable release (once published) | ✅ |
-| older versions | ❌ no guaranteed fixes |
+Reports about older versions are still welcome. Include the version (or commit
+SHA), so we can check whether it is already fixed.
 
 ## How to report
 
@@ -53,9 +46,7 @@ Failed attachment leaves native input available; detach or source disconnect
 releases the grab. Reconnect and resume one-shots own no proxy and leave
 Bluetooth driver bindings alone, including when the daemon is absent.
 An older release may already have unbound the device; reconnecting the
-trackpad restores the kernel interfaces in that case. The Bluetooth path
-remains experimental and is not yet hardware-verified with this rewrite
-(issue #42).
+trackpad restores the kernel interfaces in that case.
 
 With `[touchpad] device` set (off by default), the daemon also grabs one
 built-in touchpad (`src/touchpad.rs`). It never picks a touchscreen,
@@ -135,11 +126,11 @@ Verification so far: `systemd-analyze verify` on all three units, the full
 cargo gates (`fmt --check`, `clippy -D warnings`, `cargo test`), and a
 source audit that every restricted facility is unused (no setuid/setgid, no realtime scheduling, no namespace creation, no
 non-Unix/netlink sockets, no sysfs writes — discovery and evdev resolution
-are read-only). Hardware re-validation on a real pad (hidraw init +
-evdev grab + uinput creation under the sandboxed unit) has NOT been done
-here and is required before claiming containment: install the unit, run
-`ltd doctor`, exercise touch/clicks, suspend/resume, and hotplug, then
-confirm no `AVC`/denial lines in `journalctl -u linux-trackpad-driver`.
+are read-only). On real hardware, the sandboxed service is in daily use on
+Arch Linux with a USB-C Magic Trackpad over Bluetooth, and was tested over USB:
+setup, the grab, the virtual pointer, clicks, vibration and reconnecting work,
+without access errors in the journal. Suspend and resume under the sandbox, and other
+distributions, have not been checked yet.
 
 Deliberately NOT done (follow-ups, each needs a device-access refactor plus
 that hardware validation — do not paste blindly):
