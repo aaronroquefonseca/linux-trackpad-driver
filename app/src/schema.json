@@ -861,6 +861,18 @@
       "unit": "ms"
     },
     {
+      "choices": [
+        "default",
+        "cut",
+        "continuous"
+      ],
+      "default": "default",
+      "key": "force.transitions.1",
+      "scope": "trackpad",
+      "type": "choice",
+      "unit": null
+    },
+    {
       "default": "left",
       "key": "click.click_1",
       "scope": "trackpad",
@@ -909,6 +921,18 @@
       "min": 0,
       "scope": "trackpad",
       "type": "number",
+      "unit": null
+    },
+    {
+      "choices": [
+        "default",
+        "cut",
+        "continuous"
+      ],
+      "default": "default",
+      "key": "force.transitions.2",
+      "scope": "trackpad",
+      "type": "choice",
       "unit": null
     },
     {
@@ -963,6 +987,18 @@
       "unit": null
     },
     {
+      "choices": [
+        "default",
+        "cut",
+        "continuous"
+      ],
+      "default": "default",
+      "key": "force.transitions.3",
+      "scope": "trackpad",
+      "type": "choice",
+      "unit": null
+    },
+    {
       "default": "middle",
       "key": "click.click_3",
       "scope": "trackpad",
@@ -1014,6 +1050,18 @@
       "unit": null
     },
     {
+      "choices": [
+        "default",
+        "cut",
+        "continuous"
+      ],
+      "default": "default",
+      "key": "force.transitions.4",
+      "scope": "trackpad",
+      "type": "choice",
+      "unit": null
+    },
+    {
       "default": "none",
       "key": "click.click_4",
       "scope": "trackpad",
@@ -1062,6 +1110,18 @@
       "min": 0,
       "scope": "trackpad",
       "type": "number",
+      "unit": null
+    },
+    {
+      "choices": [
+        "default",
+        "cut",
+        "continuous"
+      ],
+      "default": "default",
+      "key": "force.transitions.5",
+      "scope": "trackpad",
+      "type": "choice",
       "unit": null
     },
     {

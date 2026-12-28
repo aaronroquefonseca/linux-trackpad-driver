@@ -346,14 +346,17 @@ pointer.speed = 80
         assert_eq!(layers.sections[0].ids, ["magic-usb-c"]);
         assert_eq!(layers.sections[0].values["pointer.speed"], Value::Int(80));
         assert!(parse("x = ", &catalog).is_err());
-        // The driver's own file sets every setting to its default.
+        // The driver's own file sets non-sparse settings to their defaults.
         let shipped = parse(include_str!("../../config/default.toml"), &catalog).unwrap();
         for (key, spec) in &catalog.specs {
             let known = shipped.shared.get(key);
-            assert!(
-                known == Some(&spec.default) || key.starts_with("spoof."),
-                "{key}"
-            );
+            match known {
+                None if key.starts_with("spoof.") => assert_eq!(spec.default, Value::Int(0)),
+                None if key.starts_with("force.transitions.") => {
+                    assert_eq!(spec.default, Value::text("default"))
+                }
+                _ => assert_eq!(known, Some(&spec.default), "{key}"),
+            }
         }
     }
 
@@ -379,6 +382,7 @@ pointer.speed = 80
         let own = [
             ("pointer.speed", Value::Int(90)),
             ("spoof.click.3", Value::Int(2)),
+            ("force.transitions.1", Value::text("continuous")),
         ];
         let new = change(FILE, |s| {
             s.set(&pads[1], Scope::ThisOne, &own).unwrap();
@@ -390,6 +394,10 @@ pointer.speed = 80
         let layers = parse(&new, &demo::catalog()).unwrap();
         assert_eq!(layers.sections.len(), 1);
         assert_eq!(layers.sections[0].ids, ["magic-lightning"]);
+        assert_eq!(
+            layers.sections[0].values["force.transitions.1"],
+            Value::text("continuous")
+        );
         assert_eq!(layers.shared["haptics.haptic"], Value::Int(9));
         let back = change(&new, |s| s.drop_own(&pads[1], None));
         assert!(!back.contains("trackpad"), "{back}");

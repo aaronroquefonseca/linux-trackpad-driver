@@ -46,9 +46,12 @@ pub fn open(ctx: &Ctx, level: &'static str, fingers: Option<u8>) {
         let page = column(12, &[]);
         page.add_css_class("page");
         page.append(&current(ctx, &key));
+        if let Some(n) = fingers.filter(|_| level == "force") {
+            page.append(&force_transition(ctx, n));
+        }
         page.append(&switcher);
         page.append(&ways);
-        page.append(&pause(ctx, &key));
+        page.append(&pause(ctx, &key, level, fingers));
         if let Some(n) = fingers {
             page.append(&seen_fingers(ctx, level, n));
         }
@@ -365,17 +368,51 @@ fn other_keys(ctx: &Ctx, key: &Key) -> gtk::Widget {
     list.upcast()
 }
 
-/// Shown for actions with both a key and a mouse button.
-fn pause(ctx: &Ctx, key: &Key) -> gtk::Widget {
-    // What an action uses without a pause of its own.
-    fn shared(s: &State, key: &str) -> i64 {
-        let cut = s.settings.keys(s.pad(), "force.transition_mode") == "cut";
-        if key.starts_with("click") || (key.starts_with("force") && !cut) {
-            0
-        } else {
-            s.settings.int(s.pad(), "force.combo_stagger_ms")
+fn force_transition(ctx: &Ctx, fingers: u8) -> gtk::Widget {
+    let title = tr!("When a click becomes a force click");
+    let menu = gtk::DropDown::from_strings(&[
+        tr!("Use default"),
+        tr!("Replace the click"),
+        tr!("Add to the click"),
+    ]);
+    menu.update_property(&[gtk::accessible::Property::Label(title)]);
+    menu.set_halign(gtk::Align::Start);
+    let content = column(6, &[heading(title).upcast_ref(), menu.upcast_ref()]);
+    let out = panel(&[content.upcast_ref()]);
+    let c = ctx.clone();
+    menu.connect_selected_notify(move |menu| {
+        if c.syncing.get() {
+            return;
         }
-    }
+        let mode = ["default", "cut", "continuous"].get(menu.selected() as usize);
+        let key = c.read(|s| s.force_transition_key(fingers));
+        if let (Some(key), Some(mode)) = (key, mode) {
+            c.set(key, Value::text(mode));
+        }
+    });
+    let panel = out.clone();
+    ctx.on_sync(move |s| {
+        let key = s.force_transition_key(fingers);
+        panel.set_visible(key.is_some());
+        if let Some(key) = key {
+            menu.set_selected(match s.settings.keys(s.pad(), key) {
+                "cut" => 1,
+                "continuous" => 2,
+                _ => 0,
+            });
+        }
+    });
+    out
+}
+
+/// Shown for actions with both a key and a mouse button.
+fn pause(ctx: &Ctx, key: &Key, level: &'static str, fingers: Option<u8>) -> gtk::Widget {
+    // What an action uses without a pause of its own.
+    let shared = move |s: &State| match level {
+        "click" => 0,
+        "force" if fingers.is_some_and(|n| s.force_transition_mode(n) != "cut") => 0,
+        _ => s.settings.int(s.pad(), "force.combo_stagger_ms"),
+    };
     let title = heading(tr!("Pause between key and click"));
     title.set_hexpand(true);
     let back = gtk::Button::builder()
@@ -418,7 +455,7 @@ fn pause(ctx: &Ctx, key: &Key) -> gtk::Widget {
             .partition(|t| BUTTONS.contains(&t.as_str()));
         o.set_visible(!buttons.is_empty() && !others.is_empty());
         back.set_visible(own.is_some());
-        exact.set_value(own.unwrap_or_else(|| shared(s, &k(s))) as f64);
+        exact.set_value(own.unwrap_or_else(|| shared(s)) as f64);
         text.set_label(if own.is_some() {
             tr!("Only for this action.")
         } else {

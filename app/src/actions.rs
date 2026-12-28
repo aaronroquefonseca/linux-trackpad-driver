@@ -326,7 +326,7 @@ pub fn setting_name(key: &str) -> String {
         "haptics.single_release_ms" => tr!("Time to lift after a force click"),
         "force.release_mode" => tr!("When a force click ends"),
         "force.force_offset" | "touchpad.force_pressure" => tr!("Force click pressure"),
-        "force.transition_mode" => tr!("When a click becomes a force click"),
+        "force.transition_mode" => tr!("Default force click behavior"),
         "force.combo_stagger_ms" => tr!("Pause between key and click"),
         "gesture.tap_time_ms" => tr!("Tap time"),
         "gesture.pinch_distance_mm" => tr!("Pinch distance"),
@@ -344,6 +344,9 @@ pub fn setting_name(key: &str) -> String {
                         fingers = fingers,
                         touch = level.to_lowercase()
                     )
+                }
+                "force" if rest.starts_with("transitions.") => {
+                    tr!("{fingers}: force click behavior", fingers = fingers)
                 }
                 _ => {
                     let touch = if table == "gesture" { rest } else { table };
@@ -377,6 +380,7 @@ pub fn value_name(key: &str, value: &Value) -> String {
             (_, "auto") => tr!("automatic").into(),
             (_, "cut") => tr!("replace").into(),
             (_, "continuous") => tr!("add").into(),
+            (_, "default") if key.starts_with("force.transitions.") => tr!("Use default").into(),
             (_, "click") => tr!("same as click").into(),
             (_, "step") => tr!("back to the click").into(),
             (_, "all") => tr!("end the click too").into(),

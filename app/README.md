@@ -49,6 +49,15 @@ To add it to your menu, run `cargo build --release` and `sudo ./install.sh`.
 The app is its own Cargo workspace, so the driver and its packages build
 without GTK.
 
+## Choose how a force click starts
+
+On **Actions**, choose the finger count and open its **Force click** action.
+**Replace the click** releases the click before starting the force action.
+**Add to the click** keeps the click held. **Use default** follows **Default
+force click behavior** under **For every action**. The override follows the
+force action's finger count, including when you choose to use the action of
+the number Linux sees.
+
 ## How a change is saved
 
 1. The driver tries it at once. If it does not accept it, the app says why and

@@ -755,6 +755,11 @@ polling_rate = 90
 sensitivity = 40
 click_1 = { action = "super+left", stagger_ms = 200 }
 click_2 = "back"
+[force]
+transition_mode = "continuous"
+[force.transitions]
+1 = "cut"
+2 = "cut"
 [spoof.slide]
 4 = 1
 5 = 2
@@ -768,6 +773,9 @@ polling_rate = 60
 [click]
 margin = 9
 click_1 = { action = "super+right" }
+[force.transitions]
+1 = "default"
+3 = "cut"
 [spoof.slide]
 5 = 0
 [haptics]
@@ -781,6 +789,9 @@ haptic = 7
         assert_eq!(merged.click.sensitivity, 40, "unset by the user");
         assert_eq!(merged.click.click_2, "back".into());
         assert_eq!(merged.click.click_1, "super+right".into(), "no old stagger");
+        assert!(!merged.is_cut_transition(1), "reset the system override");
+        assert!(merged.is_cut_transition(2), "keep the system override");
+        assert!(merged.is_cut_transition(3), "set a user override");
         assert_eq!(merged.spoof.slide, [(4, 1), (5, 0)].into());
         assert_eq!(merged.device.polling_rate, 90, "[device] is system-wide");
         assert_eq!(merged.pointer.speed, 100, "default");

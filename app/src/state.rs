@@ -238,6 +238,30 @@ impl State {
         self.action_on(self.pad(), level, n)
     }
 
+    pub fn force_transition_key(&self, fingers: u8) -> Option<&'static str> {
+        const KEYS: [&str; 5] = [
+            "force.transitions.1",
+            "force.transitions.2",
+            "force.transitions.3",
+            "force.transitions.4",
+            "force.transitions.5",
+        ];
+        let (binding, _) = self.spoofed("force", fingers);
+        KEYS.get(usize::from(binding.checked_sub(1)?))
+            .copied()
+            .filter(|key| self.pad().supports(key))
+    }
+
+    pub fn force_transition_mode(&self, fingers: u8) -> &str {
+        match self
+            .force_transition_key(fingers)
+            .map(|key| self.settings.keys(self.pad(), key))
+        {
+            None | Some("default") => self.settings.keys(self.pad(), "force.transition_mode"),
+            Some(mode) => mode,
+        }
+    }
+
     fn action_on(&self, pad: &Trackpad, level: &str, n: u8) -> &str {
         let n = self.spoofed_on(pad, level, n).0;
         self.settings.keys(pad, &format!("{level}.{level}_{n}"))
@@ -247,6 +271,30 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn force_transition_uses_the_selected_binding_or_the_default() {
+        let mut s = State::demo();
+        s.set(&[
+            ("force.transition_mode", Value::text("cut")),
+            ("force.transitions.1", Value::text("continuous")),
+            ("spoof.force.2", Value::Int(1)),
+        ])
+        .unwrap();
+        assert_eq!(s.force_transition_mode(1), "continuous");
+        assert_eq!(s.force_transition_mode(2), "cut");
+        s.set(&[("spoof.actions_follow_spoof", Value::Bool(true))])
+            .unwrap();
+        assert_eq!(s.force_transition_key(2), Some("force.transitions.1"));
+        assert_eq!(s.force_transition_mode(2), "continuous");
+        s.set(&[("force.transitions.1", Value::text("default"))])
+            .unwrap();
+        assert_eq!(s.force_transition_mode(1), "cut");
+
+        s.pads[s.current].used.remove("force.transitions.1");
+        assert_eq!(s.force_transition_key(1), None, "older driver");
+        assert_eq!(s.force_transition_mode(1), "cut");
+    }
 
     #[test]
     fn a_picked_color_wins_over_what_the_trackpad_says() {

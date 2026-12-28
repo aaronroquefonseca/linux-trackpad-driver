@@ -108,10 +108,14 @@ impl Setting {
 pub fn settings() -> &'static [Setting] {
     static SETTINGS: OnceLock<Vec<Setting>> = OnceLock::new();
     SETTINGS.get_or_init(|| {
-        // The shipped file sets every key to its default.
+        // The shipped file sets the non-sparse defaults.
         let shipped: Table = toml::from_str(include_str!("../config/default.toml"))
             .expect("the shipped config is valid");
-        let defaults: BTreeMap<_, _> = leaves(&shipped).into_iter().collect();
+        let follow_default = Value::String("default".into());
+        let mut defaults: BTreeMap<_, _> = leaves(&shipped).into_iter().collect();
+        for n in 1..=5 {
+            defaults.insert(format!("force.transitions.{n}"), &follow_default);
+        }
         let mut all = Vec::new();
         let mut add = |key: &str, scope: Scope, unit: Option<&'static str>, rule: Rule| {
             // Only `[spoof]` rows are not in it: 0 leaves the count alone.
@@ -176,6 +180,12 @@ pub fn settings() -> &'static [Setting] {
         let stagger = number(0, 500);
         add("force.combo_stagger_ms", Trackpad, Some("ms"), stagger);
         for n in 1..=5 {
+            add(
+                &format!("force.transitions.{n}"),
+                Trackpad,
+                None,
+                Rule::Choice(&["default", "cut", "continuous"]),
+            );
             for level in ["click", "force", "slide"] {
                 add(
                     &format!("{level}.{level}_{n}"),
@@ -266,6 +276,10 @@ impl Abilities {
     pub fn uses(&self, key: &str) -> bool {
         let (table, name) = key.split_once('.').unwrap_or(("", key));
         let level = name.split('.').next().unwrap_or(name);
+        // A spoofed force binding can exceed the physical finger limit.
+        if table == "force" && level == "transitions" {
+            return self.has_pressure;
+        }
         let fingers = match table {
             "click" | "force" | "slide" | "spoof" => {
                 name.chars().last().and_then(|last| last.to_digit(10))
@@ -692,6 +706,11 @@ mod tests {
             max_fingers: 3,
             ..basic
         };
+        assert!(Abilities {
+            max_fingers: 3,
+            ..pressure
+        }
+        .uses("force.transitions.5"));
         for (key, used) in [
             ("pointer.speed", [true, true, true, true, true]),
             ("device.polling_rate", [true, false, false, false, false]),
@@ -702,6 +721,7 @@ mod tests {
             ("force.force_1", [true, false, true, true, false]),
             ("force.force_offset", [true, false, false, false, false]),
             ("force.release_mode", [true, false, true, true, false]),
+            ("force.transitions.5", [true, false, true, true, false]),
             ("force.combo_stagger_ms", [true, true, true, true, true]),
             ("haptics.haptic", [true, false, false, false, false]),
             (
