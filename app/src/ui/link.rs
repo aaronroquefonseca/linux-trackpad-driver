@@ -6,7 +6,7 @@ use crate::driver::{self, Live, Message};
 use crate::file;
 use crate::lang;
 use crate::press::Event;
-use crate::session::{describe, News, Session, Want, CONFIRM, QUIET};
+use crate::session::{describe, News, Session, Want, CONFIRM};
 use crate::settings::{Catalog, Layers, Settings};
 use crate::trackpad::Finish;
 use adw::prelude::*;
@@ -39,7 +39,9 @@ pub struct Link {
     /// The next change is one to wait with, and how many there were.
     pub slow: Cell<bool>,
     slowed: Cell<u32>,
-    /// The window is only waiting for the driver to accept the last change.
+    /// Changes from before the connection was lost, and the file they are for.
+    unsaved: RefCell<Option<(String, String)>>,
+    /// The window closes once the changes are saved.
     closing: Cell<bool>,
     /// Why the window shows no pages.
     missing: RefCell<Option<Missing>>,
@@ -133,11 +135,22 @@ impl Ctx {
                     ctx.received(message);
                 }
             }
-            ctx.link.session.take();
+            let session = ctx.link.session.take();
             ctx.stop_looking();
+            ctx.link.closing.set(false);
             if ctx.link.loaded.replace(false) {
                 ctx.state.borrow_mut().update_pads(vec![]);
                 ctx.show_missing(Missing::Connection);
+                // Connecting again starts with new settings.
+                let file = session.map_or(String::new(), |s| s.text);
+                let now = ctx.read(|s| {
+                    let s = &s.settings;
+                    let now = s
+                        .is_changed()
+                        .then(|| file::render(&file, s.now(), &s.catalog));
+                    now?.ok()
+                });
+                ctx.link.unsaved.replace(now.map(|now| (file, now)));
             }
             ctx.connect_later();
         });
@@ -184,28 +197,15 @@ impl Ctx {
             return;
         }
         let news = self.with_session(|s| s.answered(&message));
-        match news {
-            Some(News::Accepted | News::Refused(_)) if self.link.closing.get() => {
-                self.save(true);
-                self.window.destroy();
-            }
-            Some(News::Accepted) => {
-                let ctx = self.clone();
-                // A little later, so that the time is up for sure.
-                let wait = QUIET + Duration::from_millis(5);
-                glib::timeout_add_local_once(wait, move || ctx.save(false));
-            }
-            Some(News::Refused(why)) => {
-                self.say(&tr!(
-                    "The driver did not take this change. {reason}",
-                    reason = why
-                ));
-                if self.read(|s| !s.settings.showing_before()) {
-                    self.revert();
-                }
-            }
-            _ => {}
+        if let Some(News::Refused(why)) = news {
+            self.link.closing.set(false);
+            self.say(&tr!(
+                "The driver did not take this change. {reason}",
+                reason = why
+            ));
+            return self.revert();
         }
+        self.saved(self.with_session(Session::save));
     }
 
     fn with_session<T>(&self, f: impl FnOnce(&mut Session) -> T) -> Option<T> {
@@ -331,11 +331,14 @@ impl Ctx {
             };
             let changed = *s.settings.now() != user;
             s.settings.adopt(user);
-            if is_first {
-                s.settings.accept();
+            let unsaved = self.link.unsaved.take().filter(|(file, _)| *file == text);
+            let unsaved = unsaved.map(|(_, now)| file::parse(&now, &s.settings.catalog));
+            if let Some(Ok(unsaved)) = unsaved {
+                s.settings.restore(unsaved);
             }
             changed
         };
+        self.push();
         if changed && !is_first {
             self.say(tr!(
                 "Your settings file was changed outside this app, so it was loaded again."
@@ -364,16 +367,16 @@ impl Ctx {
             return;
         };
         let asking = self.asking.get();
-        let want = self.read(|s| {
+        let want: Result<_, String> = self.read(|s| {
             let s = &s.settings;
             if s.showing_before() {
-                return file::render(&text, s.before(), &s.catalog).map(Want::Before);
+                return Ok(Want::File);
             }
             let now = file::render(&text, s.now(), &s.catalog)?;
             Ok(match now {
                 now if now == text => Want::File,
                 now if asking => Want::Ask(now),
-                now => Want::Save(now),
+                now => Want::Try(now),
             })
         });
         match want {
@@ -385,53 +388,96 @@ impl Ctx {
         }
     }
 
-    /// Back to what is saved, after a change that cannot be.
+    /// Back to what worked, after a change that cannot be.
     fn revert(&self) {
-        let text = self.with_session(|s| s.text.clone());
-        let saved = text.map(|text| self.read(|s| file::parse(&text, &s.settings.catalog)));
-        if let Some(Ok(saved)) = saved {
-            self.change(|s| s.settings.revert(saved));
+        let text = self.with_session(|s| s.working().to_string());
+        let working = text.map(|text| self.read(|s| file::parse(&text, &s.settings.catalog)));
+        if let Some(Ok(working)) = working {
+            self.change(|s| s.settings.revert(working));
         }
     }
 
-    /// Keeps a comparison with the old settings going.
+    /// Keeps the changes on until they are saved.
     pub fn renew(&self) {
         self.with_session(Session::renew);
     }
 
-    pub fn save(&self, now: bool) {
-        match self.with_session(|s| s.save(now)) {
-            Some(Ok(News::FileChanged)) => self.reload(false),
-            Some(Err(why)) => {
-                self.say(&why);
-                // The driver goes back to the file soon, too.
-                self.revert();
+    /// Saves the changes, once the driver took them.
+    pub fn keep(&self) {
+        // Also tells the driver a change that was still waiting.
+        self.change(|s| s.settings.show_before(false));
+        if self.demo {
+            let now = self.read(|s| s.settings.now().clone());
+            return self.change(|s| s.settings.accept(now));
+        }
+        self.saved(self.with_session(Session::keep));
+    }
+
+    fn saved(&self, result: Option<Result<News, String>>) {
+        match result {
+            Some(Ok(News::Saved)) => {}
+            Some(Ok(News::FileChanged)) => {
+                self.link.closing.set(false);
+                return self.reload(false);
             }
-            _ => {}
+            Some(Err(why)) => {
+                self.link.closing.set(false);
+                return self.say(&why);
+            }
+            _ => return,
+        }
+        let text = self.with_session(|s| s.text.clone()).unwrap_or_default();
+        let saved = self.read(|s| file::parse(&text, &s.settings.catalog));
+        if let Ok(saved) = saved {
+            self.change(|s| s.settings.accept(saved));
+        }
+        if self.link.closing.replace(false) {
+            return self.window.close();
         }
         let ctx = self.clone();
-        glib::timeout_add_local_once(CONFIRM + QUIET, move || {
+        let wait = CONFIRM + Duration::from_millis(400);
+        glib::timeout_add_local_once(wait, move || {
             if ctx.with_session(|s| s.is_overdue()) == Some(true) {
                 ctx.say(tr!("Saved, but the driver has not used it yet."));
             }
         });
     }
 
-    /// Saves the last change before the window closes. Returns whether it can
-    /// close now. If not, it does once the driver has answered.
+    /// Whether the window can close now. Otherwise, asks what to do with the
+    /// changes and closes it afterwards. Never called with a dialog open: that
+    /// closes first.
     pub fn finish(&self) -> bool {
-        if self.link.closing.replace(true) {
+        if !self.link.loaded.get() || self.read(|s| s.settings.changes(&s.pads).is_empty()) {
+            // The app may stay open with another window.
+            self.with_session(|s| s.want(Want::File));
             return true;
         }
-        // Not later, as for a touchpad.
-        self.link.slowed.set(self.link.slowed.get() + 1);
-        self.push();
-        self.save(true);
-        if self.with_session(|s| s.is_saving()) != Some(true) {
-            return true;
-        }
-        let window = self.window.clone();
-        glib::timeout_add_local_once(RETRY, move || window.destroy());
+        let dialog = adw::AlertDialog::new(
+            Some(tr!("Keep your changes?")),
+            Some(tr!("They are not saved yet.")),
+        );
+        dialog.add_responses(&[
+            ("cancel", tr!("_Cancel")),
+            ("undo", tr!("_Undo All")),
+            ("keep", tr!("_Keep")),
+        ]);
+        dialog.set_response_appearance("undo", adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("keep"));
+        dialog.set_close_response("cancel");
+        let ctx = self.clone();
+        dialog.connect_response(None, move |_, response| {
+            ctx.link.closing.set(response == "keep");
+            match response {
+                "keep" => ctx.keep(),
+                "undo" => {
+                    ctx.change(|s| s.settings.undo_all());
+                    ctx.window.close();
+                }
+                _ => {}
+            }
+        });
+        dialog.present(Some(&self.window));
         false
     }
 

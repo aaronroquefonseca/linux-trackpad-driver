@@ -1,8 +1,8 @@
 //! Keeps the driver and the settings file at what the window shows.
 //!
-//! A change is tried first, so it works at once and the driver can refuse it.
-//! When it stays, it is saved, and the trial ends once the driver has read the
-//! file. A trial ends by itself, also when this app hangs.
+//! A change is only tried until the user keeps it, so it works at once and the
+//! driver can refuse it. The driver ends a trial by itself when this app is
+//! gone or hangs. After a save, the trial ends once the driver has read the file.
 
 use crate::driver::{Files, Message, Problem};
 use crate::file;
@@ -12,14 +12,12 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Longer than it takes to save.
-const TRY_SECONDS: u64 = 10;
+/// The longest there is. The window asks again before it ends.
+const TRY_SECONDS: u64 = 60;
 /// Longer than the question whether clicking still works.
 const ASK_SECONDS: u64 = 13;
-/// The longest there is. The window asks again before it ends.
-const BEFORE_SECONDS: u64 = 60;
-/// A change is saved when nothing else changes for this long.
-pub const QUIET: Duration = Duration::from_millis(400);
+/// How long a request may wait for a busy driver.
+const SEND_LIMIT: Duration = Duration::from_millis(400);
 /// The driver normally takes a tenth of a second.
 pub const CONFIRM: Duration = Duration::from_secs(5);
 
@@ -28,19 +26,17 @@ pub const CONFIRM: Duration = Duration::from_secs(5);
 pub enum Want {
     /// The file as it is.
     File,
-    /// To be saved.
-    Save(String),
-    /// Only for now: the user has to confirm it first.
+    /// Until the user keeps it or this app is gone.
+    Try(String),
+    /// Only for a moment: it may leave no way to click.
     Ask(String),
-    /// Only for now, to compare with.
-    Before(String),
 }
 
 #[derive(PartialEq, Debug)]
 pub enum News {
     Nothing,
-    /// Call `save` after `QUIET`.
-    Accepted,
+    /// The file has what was wanted.
+    Saved,
     /// The driver does not take what was wanted last.
     Refused(String),
     /// Something else wrote the file.
@@ -56,7 +52,10 @@ pub struct Session {
     want: Want,
     /// The `try` whose answer matters.
     trial: Option<u64>,
-    accepted: Option<Instant>,
+    /// The last text to try that the driver took.
+    taken: Option<String>,
+    /// Save what is tried once the driver took it.
+    keeping: bool,
     trying: bool,
     /// The save the driver has not read yet.
     saved: Option<(String, Instant)>,
@@ -71,7 +70,8 @@ impl Session {
             path,
             want: Want::File,
             trial: None,
-            accepted: None,
+            taken: None,
+            keeping: false,
             trying: false,
             saved: None,
         })
@@ -91,7 +91,7 @@ impl Session {
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 // The reader makes it non-blocking. The driver takes this much
                 // at once unless it hangs.
-                Err(e) if e.kind() == ErrorKind::WouldBlock && start.elapsed() < QUIET => {
+                Err(e) if e.kind() == ErrorKind::WouldBlock && start.elapsed() < SEND_LIMIT => {
                     std::thread::sleep(Duration::from_millis(2));
                 }
                 Err(_) => {
@@ -108,18 +108,18 @@ impl Session {
             return;
         }
         self.want = want;
+        self.keeping = false;
         self.apply();
     }
 
-    /// Asks again, before a long trial ends.
+    /// Asks again, before a trial ends.
     pub fn renew(&mut self) {
-        if matches!(self.want, Want::Before(_)) {
+        if matches!(self.want, Want::Try(_)) {
             self.apply();
         }
     }
 
     fn apply(&mut self) {
-        self.accepted = None;
         let (text, seconds) = match &self.want {
             Want::File => {
                 self.trial = None;
@@ -131,9 +131,8 @@ impl Session {
                 }
                 return;
             }
-            Want::Save(text) => (text, TRY_SECONDS),
+            Want::Try(text) => (text, TRY_SECONDS),
             Want::Ask(text) => (text, ASK_SECONDS),
-            Want::Before(text) => (text, BEFORE_SECONDS),
         };
         let params = json!({ "text": text, "seconds": seconds });
         self.trying = true;
@@ -145,45 +144,67 @@ impl Session {
             return News::Nothing;
         }
         self.trial = None;
-        let refused = |why: String| News::Refused(why);
+        let tried = match &self.want {
+            Want::Try(text) => Some(text.clone()),
+            _ => None,
+        };
+        let was_taken = tried.is_some() && tried == self.taken;
         if let Some(failure) = &answer.error {
-            return refused(failure.message.clone());
+            // Not about the settings then: another user is active, for example.
+            if was_taken {
+                return News::Nothing;
+            }
+            return self.refused(failure.message.clone());
         }
         let problems: Vec<Problem> =
             serde_json::from_value(answer.result["problems"].clone()).unwrap_or_default();
         if let Some(problem) = problems.first() {
-            return refused(describe(problem));
+            if was_taken {
+                self.taken = None;
+            }
+            return self.refused(describe(problem));
         }
-        if !matches!(self.want, Want::Save(_)) {
-            return News::Nothing;
-        }
-        self.accepted = Some(Instant::now());
-        News::Accepted
+        self.taken = tried.or(self.taken.take());
+        News::Nothing
     }
 
-    /// A change waits for the driver's answer.
-    pub fn is_saving(&self) -> bool {
-        matches!(self.want, Want::Save(_)) && self.trial.is_some()
+    fn refused(&mut self, why: String) -> News {
+        self.keeping = false;
+        News::Refused(why)
     }
 
-    /// Writes an accepted change once it is quiet, or `now`.
-    pub fn save(&mut self, now: bool) -> Result<News, String> {
-        let Want::Save(text) = &self.want else {
+    /// The last settings that worked, to go back to after a refused change.
+    pub fn working(&self) -> &str {
+        self.taken.as_ref().unwrap_or(&self.text)
+    }
+
+    /// Saves what is tried, now or once the driver took it.
+    pub fn keep(&mut self) -> Result<News, String> {
+        self.keeping = true;
+        self.save()
+    }
+
+    /// Writes what is to be kept. Does nothing while the driver has not
+    /// answered.
+    pub fn save(&mut self) -> Result<News, String> {
+        if !self.keeping || self.trial.is_some() {
             return Ok(News::Nothing);
+        }
+        self.keeping = false;
+        let text = match &self.want {
+            Want::File => return Ok(News::Saved),
+            Want::Ask(_) => return Ok(News::Nothing),
+            Want::Try(text) => text,
         };
-        let is_due = |at: Instant| now || at.elapsed() >= QUIET;
-        if !self.accepted.is_some_and(is_due) {
-            return Ok(News::Nothing);
-        }
         let failed = |e: std::io::Error| tr!("Could not save your settings: {reason}", reason = e);
         if !file::save(&self.path, text, Some(&self.text)).map_err(failed)? {
             return Ok(News::FileChanged);
         }
         self.text = text.clone();
         self.saved = Some((file::hash(text), Instant::now()));
-        self.accepted = None;
+        self.taken = None;
         self.want = Want::File;
-        Ok(News::Nothing)
+        Ok(News::Saved)
     }
 
     /// What the state the driver is in means for the file.
@@ -216,7 +237,7 @@ impl Session {
     /// Reads the file again.
     pub fn reload(&mut self) -> std::io::Result<()> {
         self.text = file::load(&self.path)?;
-        self.saved = None;
+        (self.saved, self.taken, self.keeping) = (None, None, false);
         self.want = Want::File;
         self.apply();
         Ok(())
@@ -290,21 +311,30 @@ mod tests {
     }
 
     #[test]
-    fn a_change_is_tried_then_saved_and_the_trial_ends_when_it_is_read() {
+    fn a_change_is_only_tried_until_it_is_kept() {
         let mut fx = Fixture::new("save");
-        fx.session.want(Want::Save("a".into()));
-        let old = fx.asked().unwrap();
-        fx.session.want(Want::Save("b".into()));
-        let new = fx.asked().unwrap();
-        assert_eq!(new["params"], json!({ "text": "b", "seconds": 10 }));
         let ok = json!({ "problems": [] });
+        fx.session.want(Want::Try("a".into()));
+        let old = fx.asked().unwrap();
+        fx.session.want(Want::Try("b".into()));
+        let new = fx.asked().unwrap();
+        assert_eq!(new["params"], json!({ "text": "b", "seconds": 60 }));
         assert_eq!(fx.answer(&old["id"], ok.clone()), News::Nothing);
-        assert_eq!(fx.answer(&new["id"], ok), News::Accepted);
-        fx.session.save(false).unwrap();
-        assert_eq!(fx.saved(), "", "too soon");
-        std::thread::sleep(QUIET);
-        fx.session.save(false).unwrap();
+        assert_eq!(fx.session.working(), "", "an old answer");
+        fx.answer(&new["id"], ok.clone());
+        assert_eq!(fx.session.save(), Ok(News::Nothing));
+        fx.session.renew();
+        let again = fx.asked().unwrap();
+        assert_eq!(again["params"], new["params"]);
+        assert_eq!(fx.saved(), "");
+
+        // Not before the driver's answer.
+        assert_eq!(fx.session.keep(), Ok(News::Nothing));
+        assert_eq!(fx.saved(), "");
+        fx.answer(&again["id"], ok);
+        assert_eq!(fx.session.save(), Ok(News::Saved));
         assert_eq!(fx.saved(), "b");
+        fx.session.renew();
         assert_eq!(fx.state(None), News::Nothing);
         assert!(fx.asked().is_none());
         assert_eq!(fx.state(Some("b")), News::Nothing);
@@ -314,22 +344,57 @@ mod tests {
     }
 
     #[test]
-    fn refused_and_unconfirmed_settings_are_never_saved() {
-        let mut fx = Fixture::new("refused");
-        fx.session.want(Want::Save("a".into()));
+    fn a_change_after_keeping_is_not_saved_with_it() {
+        let mut fx = Fixture::new("late");
+        fx.session.want(Want::Try("a".into()));
+        fx.asked();
+        fx.session.keep().unwrap();
+        fx.session.want(Want::Try("b".into()));
         let id = fx.asked().unwrap()["id"].clone();
+        fx.answer(&id, json!({ "problems": [] }));
+        assert_eq!(fx.session.save(), Ok(News::Nothing));
+        assert_eq!(fx.saved(), "");
+    }
+
+    #[test]
+    fn a_refused_change_leaves_the_ones_before_it() {
+        let mut fx = Fixture::new("refused");
+        let ok = json!({ "problems": [] });
         let problems = json!({ "problems": [
             { "key": "pointer.speed", "line": null, "trackpad": null, "message": "want 1" }
         ] });
         let why = News::Refused("pointer.speed: want 1".into());
+        fx.session.want(Want::Try("good".into()));
+        let id = fx.asked().unwrap()["id"].clone();
+        fx.answer(&id, ok.clone());
+        fx.session.want(Want::Try("bad".into()));
+        let id = fx.asked().unwrap()["id"].clone();
+        fx.session.keep().unwrap();
+        assert_eq!(fx.answer(&id, problems.clone()), why);
+        assert_eq!(fx.session.save(), Ok(News::Nothing));
+        assert_eq!(fx.session.working(), "good");
+
+        // Never again and again, when the driver changed its mind.
+        fx.session.want(Want::Try("good".into()));
+        let id = fx.asked().unwrap()["id"].clone();
+        let error = json!({ "id": id, "error": { "code": "refused", "message": "" } });
+        let error = serde_json::from_value(error).unwrap();
+        assert_eq!(fx.session.answered(&error), News::Nothing);
+        assert_eq!(fx.session.working(), "good");
+        fx.session.renew();
+        let id = fx.asked().unwrap()["id"].clone();
         assert_eq!(fx.answer(&id, problems), why);
-        for want in [Want::Ask("b".into()), Want::Before("c".into())] {
-            fx.session.want(want);
-            let id = fx.asked().unwrap()["id"].clone();
-            assert_eq!(fx.answer(&id, json!({ "problems": [] })), News::Nothing);
-            fx.session.save(true).unwrap();
-        }
-        assert_eq!(fx.saved(), "");
+        assert_eq!(fx.session.working(), "");
+
+        // A question is not an answer.
+        fx.session.want(Want::Ask("risky".into()));
+        let asked = fx.asked().unwrap();
+        assert_eq!(asked["params"]["seconds"], 13);
+        fx.answer(&asked["id"], ok);
+        fx.session.renew();
+        assert!(fx.asked().is_none());
+        assert_eq!(fx.session.keep(), Ok(News::Nothing));
+        assert_eq!((fx.session.working(), fx.saved().as_str()), ("", ""));
         fx.session.want(Want::File);
         assert_eq!(fx.asked().unwrap()["params"], json!({ "text": null }));
     }
@@ -337,26 +402,23 @@ mod tests {
     #[test]
     fn a_file_something_else_changed_is_not_overwritten() {
         let mut fx = Fixture::new("changed");
-        fx.session.want(Want::Save("mine".into()));
-        // Not even in a hurry without the driver's answer.
-        assert!(fx.session.is_saving());
-        fx.session.save(true).unwrap();
-        assert_eq!(fx.saved(), "");
+        let ok = json!({ "problems": [] });
+        fx.session.want(Want::Try("mine".into()));
         let id = fx.asked().unwrap()["id"].clone();
-        fx.answer(&id, json!({ "problems": [] }));
+        fx.answer(&id, ok.clone());
         file::save(&fx.session.path, "other", None).unwrap();
-        assert_eq!(fx.session.save(true), Ok(News::FileChanged));
+        assert_eq!(fx.session.keep(), Ok(News::FileChanged));
         assert_eq!(fx.saved(), "other");
         assert_eq!(fx.state(Some("other")), News::FileChanged);
         fx.session.reload().unwrap();
         assert_eq!(fx.state(Some("other")), News::Nothing);
 
         // Also when that happens before the driver has read ours.
-        fx.session.want(Want::Save("mine".into()));
+        fx.session.want(Want::Try("mine".into()));
         fx.asked();
         let id = fx.asked().unwrap()["id"].clone();
-        fx.answer(&id, json!({ "problems": [] }));
-        fx.session.save(true).unwrap();
+        fx.answer(&id, ok);
+        assert_eq!(fx.session.keep(), Ok(News::Saved));
         assert_eq!(fx.saved(), "mine");
         file::save(&fx.session.path, "theirs", None).unwrap();
         assert_eq!(fx.state(Some("theirs")), News::FileChanged);

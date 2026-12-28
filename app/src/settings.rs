@@ -334,8 +334,9 @@ impl Settings {
         &self.now
     }
 
-    pub fn before(&self) -> &Layers {
-        &self.before
+    /// Something is changed and not saved.
+    pub fn is_changed(&self) -> bool {
+        self.now != self.before
     }
 
     pub fn set_system(&mut self, system: Layers) {
@@ -345,10 +346,21 @@ impl Settings {
     /// Takes over what something else wrote into the user's file.
     pub fn adopt(&mut self, user: Layers) {
         if self.now != user {
-            self.now = user;
-            self.showing_before = false;
-            (self.undo, self.redo, self.last) = (vec![], vec![], None);
+            let was = std::mem::replace(&mut self.now, user);
+            // Changes that were not saved are nowhere else.
+            let undo = if was == self.before {
+                vec![]
+            } else {
+                vec![was]
+            };
+            (self.undo, self.redo, self.last) = (undo, vec![], None);
         }
+        self.accept(self.now.clone());
+    }
+
+    /// Brings back changes that were not saved.
+    pub fn restore(&mut self, unsaved: Layers) {
+        self.edit("restore", |layers| *layers = unsaved);
     }
 
     fn view(&self) -> &Layers {
@@ -558,10 +570,10 @@ impl Settings {
         self.showing_before
     }
 
-    /// Makes the current settings the ones "Before" shows.
-    pub fn accept(&mut self) {
+    /// Makes what was saved the settings "Before" shows.
+    pub fn accept(&mut self, saved: Layers) {
         self.showing_before = false;
-        self.before = self.now.clone();
+        self.before = saved;
     }
 
     pub fn undo_all(&mut self) {
@@ -750,6 +762,30 @@ mod tests {
         let now = s.now().clone();
         s.go_back(&Layers::default(), Layers::default());
         assert_eq!(*s.now(), now);
+    }
+
+    #[test]
+    fn changes_that_were_not_saved_survive_a_reload() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let a = &pads[0];
+        let mut file = s.now().clone();
+        set(&mut s, a, Scope::All, 60);
+        let mine = s.now().clone();
+        assert!(s.is_changed());
+        file.shared.insert(KEY.into(), Value::Int(40));
+        s.adopt(file.clone());
+        assert_eq!((s.int(a, KEY), s.is_changed()), (40, false));
+        s.undo();
+        assert_eq!((s.int(a, KEY), s.is_changed()), (60, true));
+        // Nothing to bring back when all of it was saved.
+        s.accept(mine.clone());
+        s.adopt(file);
+        assert!(!s.can_undo());
+        // After connecting again.
+        s.restore(mine);
+        assert_eq!((s.int(a, KEY), s.changes(&pads).len()), (60, 1));
+        s.undo();
+        assert!(!s.is_changed());
     }
 
     #[test]

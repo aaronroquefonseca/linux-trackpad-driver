@@ -624,7 +624,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         .css_classes(["suggested-action"])
         .build();
     let c = ctx.clone();
-    done.connect_clicked(move |_| c.change(|s| s.settings.accept()));
+    done.connect_clicked(move |_| c.keep());
     right.append(&done);
 
     let revealer = gtk::Revealer::builder()
@@ -647,7 +647,7 @@ fn bar(ctx: &Ctx) -> gtk::Widget {
         status.set_label(if s.settings.showing_before() {
             tr!("You are using your old settings.")
         } else {
-            tr!("Your changes are on.")
+            tr!("Your changes are on, but not saved yet.")
         });
         count.set_label(&match changes.len() {
             1 => tr!("1 change").to_string(),
@@ -982,14 +982,11 @@ pub fn window(app: &adw::Application, demo: bool) {
     ctx.load_finishes();
     ctx.connect();
     let c = ctx.clone();
-    window.connect_close_request(move |window| {
-        if c.finish() {
-            return glib::Propagation::Proceed;
-        }
-        window.set_visible(false);
-        glib::Propagation::Stop
+    window.connect_close_request(move |_| match c.finish() {
+        true => glib::Propagation::Proceed,
+        false => glib::Propagation::Stop,
     });
-    // Before a comparison with the old settings runs out.
+    // Before the driver ends the trial.
     glib::timeout_add_seconds_local(45, move || {
         ctx.renew();
         glib::ControlFlow::Continue
