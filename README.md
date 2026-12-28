@@ -125,9 +125,9 @@ Maintainer release process: [`docs/RELEASING.md`](docs/RELEASING.md).
 | Magic Trackpad 2 (Lightning) | `05ac:0265` | `004c:0265` |
 | Magic Trackpad 2 (USB-C) | `05ac:0324` | `004c:0324` |
 
-- USB-C model: in daily use by the maintainer over Bluetooth, and tested over USB.
-- Lightning model: not tested by the maintainer. A user reports that it works
-  over Bluetooth ([#152](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/152)).
+- USB-C model: in daily use by the maintainer, over USB and Bluetooth.
+- Lightning model: not tested by the maintainer, but reported working by users
+  over Bluetooth so far.
 
 Built-in laptop touchpads, MacBook trackpads included, can be used too, as an
 opt-in; see [Other touchpads](#other-touchpads). This is new: so far tested on

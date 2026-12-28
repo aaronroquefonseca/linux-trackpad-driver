@@ -10,7 +10,8 @@ SHA), so we can check whether it is already fixed.
 
 ## How to report
 
-- Email the maintainer privately: **aaronroquefonseca@gmail.com**.
+- Use GitHub's private form: Security tab,
+  ["Report a vulnerability"](https://github.com/aaronroquefonseca/linux-trackpad-driver/security/advisories/new).
 - Include: `ltd` version (or commit SHA), device VID:PID, distro,
   kernel (`uname -r`), and debug logs (see below).
 - Do **not** open a public issue for a suspected vulnerability.
@@ -31,8 +32,8 @@ The driver reads its log level from the config file
 2. To include startup: `sudo systemctl restart linux-trackpad-driver`
 3. `journalctl -u linux-trackpad-driver.service`
 
-Redact sensitive info before sending, and send logs via the private
-report email above — never post sensitive diagnostics publicly.
+Redact sensitive info before sending, and send logs in the private
+report above — never post sensitive diagnostics publicly.
 
 ## Failure fallback
 
@@ -127,9 +128,9 @@ cargo gates (`fmt --check`, `clippy -D warnings`, `cargo test`), and a
 source audit that every restricted facility is unused (no setuid/setgid, no realtime scheduling, no namespace creation, no
 non-Unix/netlink sockets, no sysfs writes — discovery and evdev resolution
 are read-only). On real hardware, the sandboxed service is in daily use on
-Arch Linux with a USB-C Magic Trackpad over Bluetooth, and was tested over USB:
-setup, the grab, the virtual pointer, clicks, vibration and reconnecting work,
-without access errors in the journal. Suspend and resume under the sandbox, and other
+Arch Linux with a USB-C Magic Trackpad, over USB and Bluetooth: setup, the
+grab, the virtual pointer, clicks, vibration and reconnecting work, without
+access errors in the journal. Suspend and resume under the sandbox, and other
 distributions, have not been checked yet.
 
 Deliberately NOT done (follow-ups, each needs a device-access refactor plus
