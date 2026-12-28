@@ -26,7 +26,7 @@ choose how hard to press, how the click feels and what it does.
 | --- | --- |
 | Arch Linux | `yay -S linux-trackpad-driver-bin` ([other AUR packages](#aur-packages)) |
 | Debian, Ubuntu | `.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest), then `sudo apt install ./linux-trackpad-driver_*_amd64.deb` |
-| Fedora | `.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest), then `sudo dnf install ./linux-trackpad-driver-*.x86_64.rpm` |
+| Fedora | `.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest), then `sudo dnf install ./linux-trackpad-driver-[0-9]*.x86_64.rpm` |
 | Others | [Build from source](INSTALL.md) with Rust 1.88 or newer |
 
 Then start the driver and check that it finds your trackpad:
