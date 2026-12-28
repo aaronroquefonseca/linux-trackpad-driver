@@ -314,8 +314,8 @@ Unsupported features remain configured but inactive. Details:
 cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-Conventional Commits, small focused PRs (squash-merged), two reviewers on
-substantial changes. Capability research: `docs/RESEARCH.md`.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request.
+Capability research: `docs/RESEARCH.md`.
 
 ## Hardware safety and disclaimer
 
