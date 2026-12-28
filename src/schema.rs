@@ -276,6 +276,10 @@ impl Abilities {
     pub fn uses(&self, key: &str) -> bool {
         let (table, name) = key.split_once('.').unwrap_or(("", key));
         let level = name.split('.').next().unwrap_or(name);
+        // A spoofed force binding can exceed the physical finger limit.
+        if table == "force" && level == "transitions" {
+            return self.has_pressure;
+        }
         let fingers = match table {
             "click" | "force" | "slide" | "spoof" => {
                 name.chars().last().and_then(|last| last.to_digit(10))
@@ -702,6 +706,11 @@ mod tests {
             max_fingers: 3,
             ..basic
         };
+        assert!(Abilities {
+            max_fingers: 3,
+            ..pressure
+        }
+        .uses("force.transitions.5"));
         for (key, used) in [
             ("pointer.speed", [true, true, true, true, true]),
             ("device.polling_rate", [true, false, false, false, false]),
@@ -712,6 +721,7 @@ mod tests {
             ("force.force_1", [true, false, true, true, false]),
             ("force.force_offset", [true, false, false, false, false]),
             ("force.release_mode", [true, false, true, true, false]),
+            ("force.transitions.5", [true, false, true, true, false]),
             ("force.combo_stagger_ms", [true, true, true, true, true]),
             ("haptics.haptic", [true, false, false, false, false]),
             (

@@ -89,6 +89,9 @@ fn uses(pad: &Trackpad, key: &str) -> bool {
     let (table, rest) = key.split_once('.').unwrap_or((key, ""));
     let magic = pad.pressure == Pressure::Magic;
     let pressure = pad.pressure != Pressure::None;
+    if table == "force" && rest.starts_with("transitions.") {
+        return pressure;
+    }
     let per_finger = !matches!(rest, "tap_time_ms" | "pinch_distance_mm");
     if let Some(n) = key.chars().last().and_then(|c| c.to_digit(10)) {
         if per_finger && n as u8 > pad.fingers {
