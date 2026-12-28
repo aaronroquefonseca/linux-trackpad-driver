@@ -44,10 +44,10 @@ printf '[package]\nname = "linux-trackpad-driver"\nversion = "9.9.9"\n' > "$FIX/
 printf '[[package]]\nname = "linux-trackpad-driver"\nversion = "9.9.9"\n' > "$FIX/Cargo.lock"
 printf '[package]\nname = "ltd-app"\nversion = "9.9.9"\n' > "$FIX/app/Cargo.toml"
 printf '[[package]]\nname = "ltd-app"\nversion = "9.9.9"\n' > "$FIX/app/Cargo.lock"
-printf 'pkgver=9.9.9.r0\n' > "$FIX/packaging/arch/PKGBUILD-git"
+printf 'pkgver=9.9.9.r0\n' | tee "$FIX"/packaging/arch/PKGBUILD-{git,app-git} >/dev/null
 printf 'linux-trackpad-driver (9.9.9-1) unstable; urgency=medium\n' > "$FIX/debian/changelog"
 must "version sync accepts matching tree" "$REL/check-version-sync.sh" 9.9.9 "$FIX"
-for file in app/Cargo.toml app/Cargo.lock packaging/arch/PKGBUILD-git; do
+for file in app/Cargo.toml app/Cargo.lock packaging/arch/PKGBUILD-git packaging/arch/PKGBUILD-app-git; do
   sed -i 's/9\.9\.9/9.9.8/' "$FIX/$file"
   expect_fail "version sync rejects $file drift" "$REL/check-version-sync.sh" 9.9.9 "$FIX"
   sed -i 's/9\.9\.8/9.9.9/' "$FIX/$file"
@@ -518,6 +518,7 @@ assert_grep "$WF/aur-stable.yml" 'include-hidden-files' "rendered AUR tree keeps
 assert_grep "$WF/aur-git.yml" 'include-hidden-files' "-git evidence keeps hidden metadata"
 assert_grep "$WF/aur-git.yml" 'packaging/release/publish-aur.sh' "-git watches its shared publisher"
 assert_grep "$WF/aur-git.yml" 'openssh' "-git installs an ssh client"
+assert_grep "$WF/aur-git.yml" 'for pkg in linux-trackpad-driver-git linux-trackpad-driver-app-git; do' "-git pushes the driver and the app"
 assert_grep "$WF/aur-stable.yml" 'openssh' "stable push installs an ssh client"
 assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app ' "stable push includes the app"
 assert_grep "$WF/aur-stable.yml" 'pkg linux-trackpad-driver-app-bin ' "stable push includes the prebuilt app"

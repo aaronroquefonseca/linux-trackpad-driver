@@ -18,7 +18,8 @@ publishes `linux-trackpad-driver` (source), `linux-trackpad-driver-bin`
 variable `ENABLE_AUR_STABLE=true` plus the `AUR_SSH_PRIVATE_KEY` secret.
 
 `aur-git.yml` replaces the old `nightly.yml` (deleted). It pushes
-`linux-trackpad-driver-git` after packaging-relevant `main` changes, gated on
+`linux-trackpad-driver-git` and `linux-trackpad-driver-app-git` (Trackpad Studio)
+after packaging-relevant `main` changes, gated on
 repo variable `ENABLE_AUR_GIT=true` plus the same secret. Never per-driver
 version bumps: `pkgver()` computes at install time.
 
@@ -96,8 +97,9 @@ included in the identity.
    - `Cargo.toml` (`version = "X.Y.Z"`, keep `Cargo.lock` in sync via `cargo build`).
    - `app/Cargo.toml` and `app/Cargo.lock` (the same version, `cargo build` in `app`).
    - `debian/changelog` (new stanza, `dch -v X.Y.Z-1`).
-   - `packaging/arch/PKGBUILD-git` (`pkgver=X.Y.Z.r0`). The AUR shows it until a
-     build computes the real one, and the app asks for a minimum version.
+   - `packaging/arch/PKGBUILD-git` and `PKGBUILD-app-git` (`pkgver=X.Y.Z.r0`).
+     The AUR shows it until a build computes the real one, and the app asks for a
+     minimum version.
    - No other AUR edits: stable/bin/app digests render at publish time.
 2. Prepare only the new release section:
    ```sh
@@ -276,11 +278,12 @@ downgrade, published assets are never rewritten.
   `packaging/arch/**`, `systemd/**`, `udev/**`, `config/default.toml`,
   `Cargo.toml`, `Cargo.lock` (or a manual retry targeting main — other refs
   are denied): regenerates `-git` metadata
-  and pushes `linux-trackpad-driver-git` (master, append-only).
+  and pushes `linux-trackpad-driver-git` and `linux-trackpad-driver-app-git`
+  (master, append-only).
 - `packaging/arch/PKGBUILD-stable.in` — stable spec (release-tarball
   `source=`, no git dependency). `packaging/arch/PKGBUILD-bin.in` — per-arch
-  prebuilt spec. `packaging/arch/PKGBUILD-git` — VCS spec (`pkgver()`
-  dynamic). `packaging/arch/.SRCINFO` is generated at render time, never
+  prebuilt spec. `packaging/arch/PKGBUILD-git` and
+  `PKGBUILD-app-git` — VCS specs (`pkgver()` dynamic). `packaging/arch/.SRCINFO` is generated at render time, never
   committed here.
 - `packaging/release/` — `check-version-sync.sh`, `check-release-json.sh`,
   `verify-assets.sh`, `verify-stable-release.sh` (BUILD_COMMIT binding,

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check-version-sync.sh — fail unless Cargo.toml, Cargo.lock, the app's
-# versions of both, PKGBUILD-git and debian/changelog agree on the release VERSION (X.Y.Z).
+# versions of both, both git PKGBUILDs and debian/changelog agree on the release VERSION (X.Y.Z).
 #
 # Usage: check-version-sync.sh X.Y.Z [REPO_ROOT]
 # REPO_ROOT defaults to the checkout containing this script. Reads only the
@@ -34,9 +34,11 @@ app_lock_ver="$(grep -A1 '^name = "ltd-app"$' "$ROOT/app/Cargo.lock" \
 [ "$app_lock_ver" = "$VERSION" ] \
   || fail "app/Cargo.lock version $app_lock_ver != tag version $VERSION (run cargo build in app, commit app/Cargo.lock)"
 
-git_ver="$(sed -n 's/^pkgver=//p' "$ROOT/packaging/arch/PKGBUILD-git" | head -n 1)"
-[[ "$git_ver" = "$VERSION".r* ]] \
-  || fail "PKGBUILD-git pkgver $git_ver is not from $VERSION (set $VERSION.r0 before tagging)"
+for spec in PKGBUILD-git PKGBUILD-app-git; do
+  git_ver="$(sed -n 's/^pkgver=//p' "$ROOT/packaging/arch/$spec" | head -n 1)"
+  [[ "$git_ver" = "$VERSION".r* ]] \
+    || fail "$spec pkgver $git_ver is not from $VERSION (set $VERSION.r0 before tagging)"
+done
 
 changelog_head="$(head -n 1 "$ROOT/debian/changelog")"
 [[ "$changelog_head" =~ ^linux-trackpad-driver\ \("$VERSION"(-[0-9]+)?\) ]] \

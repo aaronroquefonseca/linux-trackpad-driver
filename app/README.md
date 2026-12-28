@@ -12,14 +12,18 @@ The driver works without the app, and the app needs the driver. From version
 
 | System | Package |
 | --- | --- |
-| Arch | `yay -S linux-trackpad-driver-app-bin`, or `linux-trackpad-driver-app` to compile it |
+| Arch | `yay -S linux-trackpad-driver-app-bin`, `linux-trackpad-driver-app` to compile it, or `linux-trackpad-driver-app-git` for the latest `main` |
 | Ubuntu 24.04, Debian 13 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 
-On Arch, both work with any of the three driver packages and keep the one you
-have. Without one, `-app-bin` also installs `linux-trackpad-driver-bin`, and `-app`
-compiles `linux-trackpad-driver`. To pick another, name it in the same command:
-`yay -S linux-trackpad-driver-git linux-trackpad-driver-app-bin`.
+On Arch, the first two work with any of the three driver packages and keep the one
+you have. Without one, `-app-bin` also installs `linux-trackpad-driver-bin`, and
+`-app` compiles `linux-trackpad-driver`. To pick another, name it in the same
+command: `yay -S linux-trackpad-driver-git linux-trackpad-driver-app-bin`.
+
+`-app-git` only works with `linux-trackpad-driver-git`, and replaces another driver
+package with it. To update, name both, so that they stay in step:
+`yay -S linux-trackpad-driver-git linux-trackpad-driver-app-git`.
 
 If you installed `linux-trackpad-driver` before 0.1.7-3, or `-git` before
 2026-12-27, run `yay -S` with its name once before `-app-bin`. Otherwise pacman

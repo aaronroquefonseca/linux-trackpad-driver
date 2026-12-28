@@ -7,7 +7,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 
 for f in packaging/arch/PKGBUILD-git packaging/arch/PKGBUILD-stable.in \
          packaging/arch/PKGBUILD-bin.in packaging/arch/PKGBUILD-app.in \
-         packaging/arch/PKGBUILD-app-bin.in \
+         packaging/arch/PKGBUILD-app-bin.in packaging/arch/PKGBUILD-app-git \
          packaging/arch/render-aur.sh \
          packaging/arch/ltd.install systemd/system-sleep/ltd-resume; do
   bash -n "$f"
@@ -73,6 +73,12 @@ grep -q 'provides = linux-trackpad-driver-bin=' /tmp/aur-out/linux-trackpad-driv
 grep -q "sha256sums_x86_64 = $X_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q "sha256sums_aarch64 = $A_SHA" /tmp/aur-out/linux-trackpad-driver-bin/.SRCINFO
 grep -q 'sha256sums = SKIP' /tmp/aur-out/linux-trackpad-driver-git/.SRCINFO
+# Conflicting with -app also covers -app-bin, which provides that name.
+for app in linux-trackpad-driver-app-bin linux-trackpad-driver-app-git; do
+  grep -q 'provides = linux-trackpad-driver-app=' "/tmp/aur-out/$app/.SRCINFO"
+  grep -q 'conflicts = linux-trackpad-driver-app$' "/tmp/aur-out/$app/.SRCINFO"
+done
+grep -q 'depends = linux-trackpad-driver-git>=' /tmp/aur-out/linux-trackpad-driver-app-git/.SRCINFO
 
 # Regression: archive validation must be exact on adversarial inputs.
 RDIR=/tmp/aur-regress

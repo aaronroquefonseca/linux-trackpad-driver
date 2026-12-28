@@ -7,8 +7,8 @@
 # its interior layout.
 # Outputs: $OUT/{linux-trackpad-driver,linux-trackpad-driver-bin,
 # linux-trackpad-driver-git}/{PKGBUILD,.SRCINFO,ltd.install} and
-# $OUT/linux-trackpad-driver-app{,-bin}/{PKGBUILD,.SRCINFO}, staged in a temp dir and
-# swapped in only after all five packages succeed.
+# $OUT/linux-trackpad-driver-app{,-bin,-git}/{PKGBUILD,.SRCINFO}, staged in a temp dir
+# and swapped in only after all six packages succeed.
 # Fails closed on bad version/digest, missing inputs, leftover placeholders,
 # or unexpected tarball contents; a failure during generation/metadata
 # leaves prior output untouched (final install I/O is not transactional).
@@ -124,12 +124,12 @@ check_tarball() { # kind, file, want_sha, arch_or_empty
 
 command -v makepkg >/dev/null 2>&1 || fail "makepkg not found"
 
-# Stage the whole tree, then swap it in only after all five packages
+# Stage the whole tree, then swap it in only after all six packages
 # render: a failure during generation/metadata leaves any prior output
 # untouched. Once generation succeeds the staged tree replaces the output;
 # final install I/O errors (rm/mv) are not transactional.
 STAGE="$WORK_DIR/out"
-mkdir -p -- "$STAGE/linux-trackpad-driver"{,-bin,-git,-app,-app-bin}
+mkdir -p -- "$STAGE/linux-trackpad-driver"{,-bin,-git,-app,-app-bin,-app-git}
 
 sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SOURCE_SHA256@/${SOURCE_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-stable.in" > "$STAGE/linux-trackpad-driver/PKGBUILD"
@@ -141,6 +141,7 @@ sed -e "s/@PKGVER@/${VERSION}/g" -e "s/@SHA256_X86_64@/${BIN_X86_SHA}/g" \
   -e "s/@SHA256_AARCH64@/${BIN_ARM_SHA}/g" \
   "$SCRIPT_DIR/PKGBUILD-bin.in" > "$STAGE/linux-trackpad-driver-bin/PKGBUILD"
 cp -- "$SCRIPT_DIR/PKGBUILD-git" "$STAGE/linux-trackpad-driver-git/PKGBUILD"
+cp -- "$SCRIPT_DIR/PKGBUILD-app-git" "$STAGE/linux-trackpad-driver-app-git/PKGBUILD"
 for d in linux-trackpad-driver linux-trackpad-driver-bin linux-trackpad-driver-git; do
   cp -- "$SCRIPT_DIR/ltd.install" "$STAGE/$d/ltd.install"
 done
@@ -154,7 +155,7 @@ if grep -n "^sha256sums.*SKIP" \
   fail "SKIP leaked into rendered stable/bin/app sha256sums (immutable archives need real digests)"
 fi
 
-for d in linux-trackpad-driver{,-bin,-git,-app,-app-bin}; do
+for d in linux-trackpad-driver{,-bin,-git,-app,-app-bin,-app-git}; do
   ( cd "$STAGE/$d" && makepkg --printsrcinfo > .SRCINFO )
 done
 
@@ -162,4 +163,4 @@ rm -rf -- "$OUT"
 mkdir -p -- "$(dirname -- "$OUT")"
 mv -- "$STAGE" "$OUT"
 
-echo "render-aur: wrote $OUT/linux-trackpad-driver{,-bin,-git,-app,-app-bin}/"
+echo "render-aur: wrote $OUT/linux-trackpad-driver{,-bin,-git,-app,-app-bin,-app-git}/"
