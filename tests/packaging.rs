@@ -833,10 +833,9 @@ fn resume_unit_shape() {
 }
 
 #[test]
-fn resume_unit_never_runs_pre_sleep() {
-    // WantedBy=sleep targets would run BEFORE suspend — the wrong direction
-    // for re-init. Post-resume activation comes from the system-sleep hook
-    // (post branch); this unit must not bind to sleep targets.
+fn resume_unit_leaves_sleep_activation_to_the_package() {
+    // Packages with a system-sleep hook already re-init on wake. Only the
+    // NixOS module adds target links, since it ships without the hook.
     for target in [
         "WantedBy=suspend.target",
         "WantedBy=hibernate.target",
@@ -846,7 +845,7 @@ fn resume_unit_never_runs_pre_sleep() {
     ] {
         assert!(
             !RESUME_UNIT.contains(target),
-            "resume unit must not bind to sleep targets (pre-sleep direction): {target}"
+            "shared resume unit would duplicate the sleep hook: {target}"
         );
     }
 }

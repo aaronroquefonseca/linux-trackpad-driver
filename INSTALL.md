@@ -238,11 +238,11 @@ systemctl status linux-trackpad-driver-resume.service
   (~1 s node wait + backoff retries per node); failures are logged and
   swallowed, the hook always exits 0 so a driver hiccup never perturbs
   the sleep cycle.
-- Resume unit: `Type=oneshot`, `After=` the sleep targets, runs
-  `ltd resume`. There is no `resume.target` to bind to (`WantedBy=` sleep
-  targets would run *before* suspend), so the hook is the post-resume
-  trigger; the unit covers manual runs plus a harmless idempotent pass at
-  boot when enabled.
+- The [NixOS module](#nixos) uses the resume service in place of the
+  `system-sleep` hook. Each of the four sleep targets pulls in the service.
+  Its `After=` ordering makes `ltd resume` run once the computer wakes up.
+  On systems using the hook, the service is available for manual runs and
+  an optional re-init at boot.
 - Daemon side (belt-and-braces): the running daemon re-verifies each known
   USB node every 30 s (`GET_FEATURE` read-back of the polling report) and
   re-inits on mismatch; newly appeared nodes get full init, vanished nodes
