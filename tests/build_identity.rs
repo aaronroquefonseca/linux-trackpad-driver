@@ -35,6 +35,8 @@ impl Fixture {
         cmd.current_dir(&self.root)
             .args(["build", "--offline", "--quiet"])
             .env("CARGO_TARGET_DIR", self.root.join("target"))
+            // Nix sets a target triple, which would move the fixture out of target/debug.
+            .env_remove("CARGO_BUILD_TARGET")
             .env_remove("LTD_BUILD_CHANNEL")
             .env_remove("LTD_BUILD_COMMIT")
             .env_remove("LTD_BUILD_DATE")
