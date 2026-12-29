@@ -81,7 +81,7 @@ same settings in a text file.
 | Arch Linux | `yay -S linux-trackpad-driver-app-bin` |
 | Debian 13, Ubuntu 24.04 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
-| NixOS | Set [`services.linux-trackpad-driver.enableStudio = true;`](INSTALL.md#nixos) |
+| NixOS | [Import the module](INSTALL.md#nixos) and set `services.linux-trackpad-driver = { enable = true; enableStudio = true; };` |
 
 You can use Trackpad Studio in English, Spanish, Brazilian Portuguese or Chinese.
 See [more about the app](app/README.md).
