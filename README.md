@@ -32,9 +32,11 @@ but that is still experimental and
 | Arch Linux | `yay -S linux-trackpad-driver-bin` ([other AUR packages](#aur-packages)) |
 | Debian, Ubuntu | `.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest), then `sudo apt install ./linux-trackpad-driver_*_amd64.deb` |
 | Fedora | `.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest), then `sudo dnf install ./linux-trackpad-driver-[0-9]*.x86_64.rpm` |
+| NixOS | [Enable the NixOS module](INSTALL.md#nixos) in your flake |
 | Others | [Build from source](INSTALL.md) with Rust 1.88 or newer |
 
-Then start the driver and check that it finds your trackpad:
+Then start the driver and check that it finds your trackpad. On NixOS the
+module starts it for you, so run only `ltd doctor`.
 
 ```sh
 sudo systemctl enable --now linux-trackpad-driver.service
@@ -79,6 +81,7 @@ same settings in a text file.
 | Arch Linux | `yay -S linux-trackpad-driver-app-bin` |
 | Debian 13, Ubuntu 24.04 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
+| NixOS | Set [`services.linux-trackpad-driver.enableStudio = true;`](INSTALL.md#nixos) |
 
 You can use Trackpad Studio in English, Spanish, Brazilian Portuguese or Chinese.
 See [more about the app](app/README.md).
