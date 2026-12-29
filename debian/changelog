@@ -1,3 +1,9 @@
+linux-trackpad-driver (0.1.11-1) unstable; urgency=medium
+
+  * Trackpad Studio saves changes only when you keep them.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Tue, 29 Dec 2026 17:28:24 +0000
+
 linux-trackpad-driver (0.1.10-1) unstable; urgency=medium
 
   * Configure force click transitions per finger count.

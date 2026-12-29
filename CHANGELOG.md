@@ -1,3 +1,37 @@
+## [0.1.11] - 2026-12-29
+
+### Highlights
+
+- Trackpad Studio now saves only what you keep. You can try changes right away, and they are saved when you press Looks Good ([#160](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/160)).
+- If you close Trackpad Studio with unsaved changes, it asks whether to keep them. If it crashes or your computer turns off, the driver goes back to your saved settings ([#160](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/160)).
+- The Chinese versions now say more clearly that unsaved changes are only being tried. Thanks to velade for the wording, and for the idea behind the new way of saving ([#162](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/162)).
+- The Arch Linux packages now depend on `libgcc` instead of `gcc-libs`, which is no longer part of Arch's base system ([#166](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/166)).
+- You can install the driver and Trackpad Studio on NixOS. This was tested in a virtual machine, not on a real computer yet ([#163](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/163)).
+- Trackpad Studio has an AUR package that follows the newest code, `linux-trackpad-driver-app-git` ([#159](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/159)).
+- The project has a [website](https://aaronroquefonseca.github.io/linux-trackpad-driver/) and a shorter README ([#161](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/161)).
+- The driver itself works the same as in 0.1.10.
+
+### Details
+
+#### Features
+
+- Package the driver and Trackpad Studio for NixOS ([#163](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/163)) (nix) ([5919ee5](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/5919ee5fec1f8c6020594f20fa95443a4dbc67be))
+- Add an AUR git package for Trackpad Studio ([#159](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/159)) (packaging) ([45db64a](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/45db64a66cbc3b604e24c181cdf6a7d5c29b3032))
+
+#### Bug Fixes
+
+- Depend on libgcc instead of gcc-libs ([#166](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/166)) (packaging) ([b12a4ed](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/b12a4ed54171f462671213f1e4e25fce3ffb089d))
+- Say in Chinese that unsaved changes are only being tried ([#162](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/162)) (app) ([f9a4c33](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/f9a4c33576162ebb71fd12bd6b9b112c7e4b457e))
+- Save changes only when the user keeps them ([#160](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/160)) (app) ([1263610](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/12636109dce363168688eab7860b8768dd75bc51))
+
+#### Documentation
+
+- Add a website and rewrite the README ([#161](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/161)) (site) ([607f42b](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/607f42b0dd894f5c62f5441792f7a0b3923fbf5a))
+- Update the policy and report through GitHub's private form ([#158](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/158)) (security) ([10e1d09](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/10e1d096e7e524974880f27c6a3f36ef44154afa))
+- Explain how to contribute ([#157](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/157)) (contributing) ([6cbed5a](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/6cbed5a50ab5c4df230705f215966ba6d2dd315e))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.10...v0.1.11
+
 ## [0.1.10] - 2026-12-28
 
 ### Highlights
