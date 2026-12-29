@@ -4,8 +4,12 @@
   <p><a href="https://aaronroquefonseca.github.io/linux-trackpad-driver/">Website</a> · <a href="#install">Install</a> · <a href="docs/CONFIG.md">Settings</a></p>
 </div>
 
-A driver that brings force click to the Apple Magic Trackpad on Linux. You
-choose how hard to press, how the click feels and what it does.
+A driver that brings force click to haptic trackpads on Linux. You choose how
+hard to press, how the click feels and what it does.
+
+It is made for the Apple Magic Trackpad first. Laptop touchpads can use it too,
+but that is still experimental and
+[what works depends on the touchpad](#which-trackpads-work).
 
 - **Click and force click**: set the pressure for each, and give them different
   actions for one to five fingers.
@@ -15,6 +19,7 @@ choose how hard to press, how the click feels and what it does.
   without pressing and for a five-finger tap or pinch.
 - **Smooth motion**: the pointer, scrolling and gestures keep up with a fast
   monitor.
+- **Polling rate**: set it up to about 110 Hz for a Magic Trackpad over USB.
 - **Several trackpads**: use them together, with shared or
   [separate settings](docs/CONFIG.md#settings-for-one-trackpad-trackpad).
 - **No kernel module**: it runs as a system service and sets up your trackpad
