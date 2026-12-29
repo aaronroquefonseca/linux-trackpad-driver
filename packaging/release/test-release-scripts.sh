@@ -581,7 +581,8 @@ else
   cp "$PAY/bin-x86.tar.gz" "$PAY/bin-arm.tar.gz" "$BIN_PKG/"
   sed -i "s|https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/download/v\$pkgver/linux-trackpad-driver-v\$pkgver-x86_64-unknown-linux-gnu.tar.gz|bin-x86.tar.gz|; s|https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/download/v\$pkgver/linux-trackpad-driver-v\$pkgver-aarch64-unknown-linux-gnu.tar.gz|bin-arm.tar.gz|" \
     "$BIN_PKG/PKGBUILD"
-  if ! ( cd "$BIN_PKG" && makepkg --noconfirm --noprogressbar >/dev/null 2>&1 ); then
+  # -d: Arch's base image does not have every package it depends on.
+  if ! ( cd "$BIN_PKG" && makepkg -d --noconfirm --noprogressbar >/dev/null 2>&1 ); then
     echo "FAIL: real makepkg builds the -bin payload" >&2; exit 1
   fi
   ok "real makepkg builds the -bin payload"

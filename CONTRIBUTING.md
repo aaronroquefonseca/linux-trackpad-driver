@@ -22,7 +22,7 @@ A bug may already be fixed on `main`, before the next release.
   again to update, then restart the driver with
   `sudo systemctl restart linux-trackpad-driver.service`.
 - **Other systems:** there are no nightly builds yet. Build
-  [the driver](README.md#from-source-other-distros) or
+  [the driver](INSTALL.md) or
   [the app](app/README.md#run-it-from-source) from source.
 
 ## Check your change
