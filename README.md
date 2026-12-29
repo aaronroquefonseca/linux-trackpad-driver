@@ -17,8 +17,8 @@ choose how hard to press, how the click feels and what it does.
   monitor.
 - **Several trackpads**: use them together, with shared or
   [separate settings](docs/CONFIG.md#settings-for-one-trackpad-trackpad).
-- **No kernel module**: it runs as a normal service, and sets the trackpad up
-  again after you reconnect it or wake the computer.
+- **No kernel module**: it runs as a system service and sets up your trackpad
+  again when you reconnect it or wake your computer.
 
 ## Install
 
@@ -40,9 +40,10 @@ If something does not work, see [troubleshooting](docs/TROUBLESHOOTING.md).
 
 ## Settings
 
-Put your settings in `~/.config/linux-trackpad-driver/config.toml`. You only need
-the lines you want to change, and they apply when you save the file and lift your
-fingers. This one adds a force click that moves windows:
+Put your settings in `~/.config/linux-trackpad-driver/config.toml`. Start with
+`schema_version = 1`, then add only the settings you want to change. Save the
+file and lift your fingers to apply them. This example adds a force click that
+moves windows:
 
 ```toml
 schema_version = 1
@@ -57,14 +58,14 @@ force_1 = "super+left"   # one finger
 
 ## Trackpad Studio (optional)
 
-Prefer a window to a text file? Trackpad Studio is a separate app for the same
-settings. **The driver does not need it and does not install it.** Everything
-works without it.
+Trackpad Studio is a separate app for changing the driver's settings.
+**The driver works without it and does not install it.** You can change the
+same settings in a text file.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="site/assets/shots/feel-dark.webp">
-    <img src="site/assets/shots/feel-light.webp" width="80%" alt="Trackpad Studio showing a press going through the click and force click levels">
+    <img src="site/assets/shots/feel-light.webp" width="80%" alt="The Feel page shows how hard you press and when a click becomes a force click">
   </picture>
 </p>
 
@@ -74,23 +75,24 @@ works without it.
 | Debian 13, Ubuntu 24.04 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 
-It speaks English, Spanish, Brazilian Portuguese and Chinese. See
-[more about the app](app/README.md).
+You can use Trackpad Studio in English, Spanish, Brazilian Portuguese or Chinese.
+See [more about the app](app/README.md).
 
 ## Which trackpads work
 
-The Magic Trackpad comes first. The goal is the same control on every haptic
-trackpad that lets Linux play its click.
+The Magic Trackpad comes first. The goal is to bring all these features to
+every haptic trackpad that lets Linux play the click.
 
 | Trackpad | Status |
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
-| Magic Trackpad 2 (Lightning) | Not tested by the maintainer, but reported working by users over Bluetooth so far. |
-| Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). Force click and click strength are built in, but only tried on a simulated touchpad. Needs Linux 6.18 or the Asahi kernel. |
-| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Tested on one Dell laptop. |
+| Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
+| Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). You can adjust click strength and use force click. Tested only on a simulated touchpad. Needs Linux 6.18 or newer, or the Asahi kernel on Apple silicon. |
+| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Mechanical touchpads that measure pressure also support force click once you set the pressure levels. Tested on one Dell laptop. |
 
-Force click needs a trackpad that measures pressure, and haptic settings need one
-that lets the driver play the click. `ltd doctor` tells what yours can do.
+Force click needs a trackpad that measures pressure. To adjust click strength,
+Linux must be able to play the click. Run `ltd doctor` to see what your
+trackpad supports.
 
 ## AUR packages
 
@@ -112,10 +114,10 @@ Trackpad Studio has the same three: `linux-trackpad-driver-app-bin`,
 This is an unofficial, reverse-engineered driver, not affiliated with or endorsed
 by Apple.
 
-It can set hardware values that Apple's own settings do not offer. They work in
-tests, but nobody has measured what extreme values do over a long time, so damage
-or extra wear cannot be ruled out. Start from the defaults and change hardware
-settings in small steps.
+Some hardware settings go beyond what Apple offers. They work in tests, but
+their long-term effects have not been measured. Extreme values may cause extra
+wear or damage. Start with the defaults and change hardware settings in small
+steps.
 
 This software is provided **as is, without warranty**. To the extent permitted by
 applicable law, the authors and contributors disclaim liability for hardware

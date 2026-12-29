@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>linux-trackpad-driver | Apple Magic Trackpad driver for Linux</title>
-  <meta name="description" content="Free, open-source Magic Trackpad driver for Linux. Choose how hard to press, how it buzzes and what each click does. No kernel module.">
+  <title>Magic Trackpad force click on Linux | linux-trackpad-driver</title>
+  <meta name="description" content="Free, open-source driver for the Apple Magic Trackpad on Linux. Set how hard to press, how the click feels and what a force click does.">
   <link rel="canonical" href="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Force click for the Magic Trackpad on Linux">
-  <meta property="og:description" content="Free, open-source driver. Choose how hard to press, how it buzzes and what each click does.">
+  <meta property="og:description" content="Free, open-source driver. Choose how hard to press, how the click feels and what each click does.">
   <meta property="og:url" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta property="og:image" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/assets/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -41,20 +41,20 @@
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
       </p>
-      <p class="small-print">Free and open source. Runs as a normal service, with no kernel module. <a href="#trackpads">Other haptic trackpads</a> are on the way.</p>
+      <p class="small-print">Free and open source. Runs as a system service. No kernel module needed. <a href="#trackpads">Other haptic trackpads</a> are on the way.</p>
     </div>
   </section>
 
   <!-- The press picture of Trackpad Studio, redrawn for the web: press.js. -->
   <section class="tile try" aria-labelledby="try-title">
     <div class="picture">
-      <canvas id="stage" role="img" aria-label="A trackpad taken apart into layers. A press goes down through the click layer to the force click layer."></canvas>
-      <button id="pad" type="button" aria-label="Press the trackpad. Hold to click, hold longer with the keyboard to force click."></button>
+      <canvas id="stage" role="img" aria-label="A graph of a press beside a trackpad taken apart into layers. It has three levels: resting, click and force click."></canvas>
+      <button id="pad" type="button" aria-label="Try a press. Press Space or Enter to click. Hold the key for a force click."></button>
     </div>
     <form class="tune" id="tune">
       <h2 id="try-title">Try a press</h2>
-      <p id="hint">Hold the pad and slide down to push harder.</p>
-      <label for="click">How hard to click <output for="click"></output></label>
+      <p id="hint">Hold the pad in the picture. Slide down to press harder.</p>
+      <label for="click">How hard to press for a click <output for="click"></output></label>
       <input type="range" id="click" min="10" max="110" value="30">
       <label for="force">How much harder for a force click <output for="force"></output></label>
       <input type="range" id="force" min="20" max="143" value="130">
@@ -63,28 +63,28 @@
         <label><input type="radio" name="quiet" value="true" checked><span>Soft</span></label>
         <label><input type="radio" name="quiet" value="false"><span>Crisp</span></label>
       </fieldset>
-      <div class="code"><button type="button" data-copy="config">Copy</button><pre id="config" tabindex="0" aria-label="These settings as a config file"></pre></div>
-      <p class="small-print">Works in the page only. Your trackpad does not change.</p>
+      <div class="code"><button type="button" data-copy="config">Copy</button><pre id="config" tabindex="0" aria-label="Config file for this example"></pre></div>
+      <p class="small-print">This demo does not change your trackpad settings.</p>
     </form>
   </section>
 
   <section id="adds">
-    <div class="head"><h2>What it adds to Linux</h2><p>A Magic Trackpad already works on Linux, but its click is fixed. The driver lets you decide what a press does.</p></div>
-    <div class="scroll" tabindex="0" role="region" aria-label="Comparison"><table class="compare">
+    <div class="head"><h2>What it adds to Linux</h2><p>The Magic Trackpad already works on Linux. This driver lets you change how it clicks and what happens when you press harder.</p></div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Magic Trackpad with and without the driver"><table class="compare">
       <thead><tr><td></td><th scope="col">Linux alone</th><th scope="col">With the driver</th></tr></thead>
       <tbody>
         <tr><th scope="row">How hard to press</th><td>Fixed</td><td>You choose</td></tr>
         <tr><th scope="row">How the click feels</th><td>Fixed</td><td>Stronger or weaker, soft or crisp, or silent</td></tr>
         <tr><th scope="row">Pressing harder</th><td>Nothing more happens</td><td>A second action</td></tr>
-        <tr><th scope="row">What a click does</th><td>Left, right or middle click</td><td>Any button, key or shortcut, for one to five fingers</td></tr>
-        <tr><th scope="row">Pointer on a fast screen</th><td>Moves about 90 times a second</td><td>Smoothed to match your screen</td></tr>
-        <tr><th scope="row">Scrolling and gestures</th><td>From your desktop</td><td>From your desktop, as before</td></tr>
+        <tr><th scope="row">What a click does</th><td>Left, right or middle click</td><td>A mouse button, key or shortcut for one to five fingers</td></tr>
+        <tr><th scope="row">Pointer on a fast screen</th><td>About 90 updates a second</td><td>Smoother motion between updates</td></tr>
+        <tr><th scope="row">Scrolling and gestures</th><td>Your desktop handles them</td><td>Your desktop still handles them</td></tr>
       </tbody>
     </table></div>
   </section>
 
   <section id="actions">
-    <div class="head"><h2>Each kind of touch can do something else</h2><p>Set an action for one to five fingers, for a click and for a force click. An action is a mouse button, a key or a shortcut.</p></div>
+    <div class="head"><h2>Actions for one to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
     <div class="tile">
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
@@ -96,56 +96,56 @@
           <tr><th scope="row"><svg viewBox="0 0 52 36" aria-hidden="true"><rect x="1" y="1" width="50" height="34" rx="5"/><circle cx="9" cy="27" r="3.6"/><circle cx="15" cy="17" r="3.6"/><circle cx="24" cy="12" r="3.6"/><circle cx="33" cy="13" r="3.6"/><circle cx="42" cy="18" r="3.6"/></svg><span>Five fingers</span></th><td>Move window <kbd>Super + Left click</kbd></td><td></td><td></td></tr>
         </tbody>
       </table></div>
-      <p class="small-print">An example setup. At first, one, two and three fingers give left, right and middle click, and the rest is off. A five-finger tap and pinch can have actions too.</p>
+      <p class="small-print">This is an example. By default, one finger clicks left, two click right and three click middle. Other actions are off. You can also set actions for a five-finger tap or pinch.</p>
     </div>
     <ul class="facts">
-      <li><h3>Several trackpads at once</h3><p>Share the same settings between them, or give one trackpad its own.</p></li>
-      <li><h3>Back after sleep</h3><p>The trackpad is set up again when you plug it in, reconnect it or wake the computer.</p></li>
-      <li><h3>Changes apply right away</h3><p>Save the config file and lift your fingers. Nothing needs a restart.</p></li>
+      <li><h3>Several trackpads at once</h3><p>Use the same settings for all your trackpads or set them separately.</p></li>
+      <li><h3>After sleep or reconnecting</h3><p>The driver sets up your trackpad again when you reconnect it or wake your computer.</p></li>
+      <li><h3>No restart needed</h3><p>Save the config file and lift your fingers. The new settings take effect.</p></li>
     </ul>
   </section>
 
   <section id="studio">
-    <div class="head"><h2>A settings app, if you want one</h2><p>Trackpad Studio is optional. The driver doesn't need it and doesn't install it. Everything it changes is a line in a text file that you can also edit yourself.</p></div>
+    <div class="head"><h2>Trackpad Studio is optional</h2><p>It is a settings app. The driver works without it and does not install it. You can change the same settings in a text file.</p></div>
     <div class="shots">
-      <figure class="main-shot"><picture><source srcset="assets/shots/feel-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/feel-light.webp" width="1800" height="1309" loading="lazy" alt="The Feel page of Trackpad Studio shows a press going through the click and force click levels"></picture><figcaption>Set how a click feels while you press your own trackpad.</figcaption></figure>
-      <figure><picture><source srcset="assets/shots/actions-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/actions-light.webp" width="1800" height="1309" loading="lazy" alt="The Actions page with a choice of one to five fingers"></picture><figcaption>Choose what each finger count does.</figcaption></figure>
-      <figure><picture><source srcset="assets/shots/pointer-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/pointer-light.webp" width="1800" height="1309" loading="lazy" alt="The Pointer page with pointer speed and smoothing"></picture><figcaption>Change pointer speed and smoothing.</figcaption></figure>
+      <figure class="main-shot"><picture><source srcset="assets/shots/feel-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/feel-light.webp" width="1800" height="1309" loading="lazy" alt="The Feel page shows how hard you press and when a click becomes a force click"></picture><figcaption>Press your trackpad to try different click settings.</figcaption></figure>
+      <figure><picture><source srcset="assets/shots/actions-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/actions-light.webp" width="1800" height="1309" loading="lazy" alt="The Actions page shows a one-finger click set to left click and a force click set to move a window"></picture><figcaption>Set actions for one to five fingers.</figcaption></figure>
+      <figure><picture><source srcset="assets/shots/pointer-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/pointer-light.webp" width="1800" height="1309" loading="lazy" alt="The Pointer page shows how the pointer follows your finger as you change speed and smoothing"></picture><figcaption>Change pointer speed and smoothing.</figcaption></figure>
     </div>
-    <p class="after">There are packages for Arch Linux, Debian, Ubuntu and Fedora. It speaks English, Spanish, Brazilian Portuguese and Chinese. <a href="#install">Add it when you install</a>.</p>
+    <p class="after">Trackpad Studio is available for Arch Linux, Debian, Ubuntu and Fedora. You can use it in English, Spanish, Brazilian Portuguese or Chinese. <a href="#install">How to install it</a>.</p>
   </section>
 
   <section id="trackpads">
-    <div class="head"><h2>Which trackpads work</h2><p>The Magic Trackpad comes first. The goal is the same control on every haptic trackpad that lets Linux play its click.</p></div>
+    <div class="head"><h2>Which trackpads work</h2><p>The Magic Trackpad comes first. The goal is to bring all these features to every haptic trackpad that lets Linux play the click.</p></div>
     <ul class="pads">
       <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/></svg><h3>Magic Trackpad (USB-C)</h3><p>Works over USB and Bluetooth. The maintainer uses this one every day.</p></li>
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/></svg><h3>Magic Trackpad 2 (Lightning)</h3><p>People use it over Bluetooth and say it works. The maintainer has not tested one. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us</a> how yours does.</p></li>
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="144" height="8" rx="2"/><rect x="8" y="18" width="144" height="8" rx="2"/><rect x="8" y="29" width="144" height="8" rx="2"/></g><rect x="33" y="46" width="94" height="61" rx="4" fill="#b1b3b9"/></svg><h3>Haptic laptop touchpads</h3><p>Force click and click strength are built in, but only tried on a simulated touchpad so far. Off until you turn it on.</p></li>
+      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/></svg><h3>Magic Trackpad 2 (Lightning)</h3><p>Users report that it works over Bluetooth. The maintainer has not tested it. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us how yours works</a>.</p></li>
+      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="144" height="8" rx="2"/><rect x="8" y="18" width="144" height="8" rx="2"/><rect x="8" y="29" width="144" height="8" rx="2"/></g><rect x="33" y="46" width="94" height="61" rx="4" fill="#b1b3b9"/></svg><h3>Haptic laptop touchpads</h3><p>If Linux can play the click, you can adjust its strength and use force click. Tested only on a simulated touchpad. Off by default.</p></li>
     </ul>
-    <h3 class="sub">What a laptop's touchpad can use</h3>
+    <h3 class="sub">What works on laptop touchpads</h3>
     <table class="compare kinds">
       <thead><tr><th scope="col">Your touchpad</th><th scope="col">What the driver adds</th></tr></thead>
       <tbody>
-        <tr><th scope="row">Lets Linux play its click<small>Haptic Chromebooks, MacBooks with Apple silicon. Needs Linux 6.18 or the Asahi kernel.</small></th><td>Force click, how hard to press, how strong it feels, and everything below</td></tr>
-        <tr><th scope="row">Measures pressure<small>With a normal, mechanical click.</small></th><td>Force click, once you set the pressure for your touchpad, and everything below</td></tr>
-        <tr><th scope="row">Only clicks, or buzzes by itself<small>Most other laptops, and MacBooks with Intel.</small></th><td>Actions, pointer speed and smoothing</td></tr>
+        <tr><th scope="row">Lets Linux play the click<small>Haptic Chromebooks with Linux 6.18 or newer. Apple silicon MacBooks with the Asahi kernel.</small></th><td>Force click, adjustable click pressure and strength, plus the features below</td></tr>
+        <tr><th scope="row">Measures pressure<small>Has a mechanical click.</small></th><td>Force click once you set the pressure levels, plus the features below</td></tr>
+        <tr><th scope="row">Only reports a click or buzzes by itself<small>Many other laptops, and Intel MacBooks.</small></th><td>Actions, pointer speed and smoothing</td></tr>
       </tbody>
     </table>
-    <p class="after">Run <code>ltd doctor</code> to see which kind you have. Got a haptic one? <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us how it goes</a>: real tests are what this needs most.</p>
+    <p class="after">The driver leaves laptop touchpads alone until you <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">turn it on for them</a>. Run <code>ltd doctor</code> to see what yours supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
   </section>
 
   <section id="know">
-    <div class="head"><h2>Good to know first</h2><p>What it does to your computer and your trackpad.</p></div>
+    <div class="head"><h2>Good to know first</h2><p>What to expect before you install the driver.</p></div>
     <ul class="facts know">
-      <li><h3>It is not from Apple</h3><p>The driver is unofficial and built by studying how the trackpad behaves. Apple has no part in it and does not endorse it.</p></li>
-      <li><h3>Start with the defaults</h3><p>Some settings go further than Apple's own. Nobody knows what extreme values do to the trackpad over years, so change them in small steps.</p></li>
-      <li><h3>You can go back</h3><p>Stop the service and reconnect the trackpad. It then works as it did before. The driver changes nothing in the kernel.</p></li>
-      <li><h3>It is free and open</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a>, under MIT or Apache-2.0. It comes as is, without warranty.</p></li>
+      <li><h3>It is not from Apple</h3><p>This is an unofficial driver made by studying how the trackpad works. Apple does not develop or endorse it.</p></li>
+      <li><h3>Start with the defaults</h3><p>Some settings go beyond what Apple offers. Extreme values may cause extra wear or damage over time. Change settings in small steps.</p></li>
+      <li><h3>You can go back</h3><p>Turn off the service and reconnect your trackpad to use it as before. The driver does not change the Linux kernel.</p></li>
+      <li><h3>It is free and open</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a> under the MIT or Apache-2.0 license. It comes as is, without warranty.</p></li>
     </ul>
   </section>
 
   <section id="install">
-    <div class="head"><h2>Install</h2><p>Three commands. The settings app is optional.</p></div>
+    <div class="head"><h2>Install</h2><p>Choose your system and follow the steps. The settings app is optional.</p></div>
     <div class="tile install">
       <fieldset class="systems">
         <legend>Your system</legend>
@@ -156,29 +156,29 @@
       </fieldset>
       <ol class="steps">
         <li>
-          <h3>Get the driver</h3>
+          <h3>Install the driver</h3>
           <div data-for="arch"><div class="code"><button type="button" data-copy="arch">Copy</button><pre id="arch" tabindex="0">yay -S linux-trackpad-driver-bin</pre></div></div>
           <div data-for="deb"><p>Download <code>linux-trackpad-driver_…_amd64.deb</code> from the <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest">latest release</a>, then open a terminal in that folder.</p><div class="code"><button type="button" data-copy="deb">Copy</button><pre id="deb" tabindex="0">sudo apt install ./linux-trackpad-driver_*_amd64.deb</pre></div></div>
           <div data-for="rpm"><p>Download <code>linux-trackpad-driver-….x86_64.rpm</code> from the <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest">latest release</a>, then open a terminal in that folder.</p><div class="code"><button type="button" data-copy="rpm">Copy</button><pre id="rpm" tabindex="0">sudo dnf install ./linux-trackpad-driver-[0-9]*.x86_64.rpm</pre></div></div>
           <div data-for="other"><p><a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/INSTALL.md">Build it from source</a> with Rust 1.88 or newer.</p></div>
         </li>
         <li>
-          <h3>Start it</h3>
-          <p>Now, and each time the computer starts.</p>
+          <h3>Start the driver</h3>
+          <p>This starts the driver now and every time you boot.</p>
           <div class="code"><button type="button" data-copy="start">Copy</button><pre id="start" tabindex="0">sudo systemctl enable --now linux-trackpad-driver</pre></div>
         </li>
         <li>
-          <h3>Check it</h3>
-          <p>Tells whether your trackpad was found and what it can do.</p>
+          <h3>Check your trackpad</h3>
+          <p>See if the driver found your trackpad and what it supports.</p>
           <div class="code"><button type="button" data-copy="check">Copy</button><pre id="check" tabindex="0">ltd doctor</pre></div>
         </li>
         <li>
-          <h3>Make it yours</h3>
-          <div data-for="arch"><p>With Trackpad Studio:</p><div class="code"><button type="button" data-copy="app-arch">Copy</button><pre id="app-arch" tabindex="0">yay -S linux-trackpad-driver-app-bin</pre></div></div>
-          <div data-for="deb"><p>With Trackpad Studio, from the same release. It needs Debian 13 or Ubuntu 24.04, or newer.</p><div class="code"><button type="button" data-copy="app-deb">Copy</button><pre id="app-deb" tabindex="0">sudo apt install ./linux-trackpad-driver-app_*_amd64.deb</pre></div></div>
-          <div data-for="rpm"><p>With Trackpad Studio, from the same release:</p><div class="code"><button type="button" data-copy="app-rpm">Copy</button><pre id="app-rpm" tabindex="0">sudo dnf install ./linux-trackpad-driver-app-*.x86_64.rpm</pre></div></div>
-          <div data-for="other"><p>With Trackpad Studio, <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/app/README.md#run-it-from-source">built from source</a>.</p></div>
-          <p>Or write your settings in <code>~/.config/linux-trackpad-driver/config.toml</code>. You only need the lines you want to change. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md">All settings</a></p>
+          <h3>Change settings (optional)</h3>
+          <div data-for="arch"><p>Install Trackpad Studio, the settings app:</p><div class="code"><button type="button" data-copy="app-arch">Copy</button><pre id="app-arch" tabindex="0">yay -S linux-trackpad-driver-app-bin</pre></div></div>
+          <div data-for="deb"><p>Download Trackpad Studio from the same release. It needs Debian 13 or Ubuntu 24.04 or newer.</p><div class="code"><button type="button" data-copy="app-deb">Copy</button><pre id="app-deb" tabindex="0">sudo apt install ./linux-trackpad-driver-app_*_amd64.deb</pre></div></div>
+          <div data-for="rpm"><p>Download Trackpad Studio from the same release.</p><div class="code"><button type="button" data-copy="app-rpm">Copy</button><pre id="app-rpm" tabindex="0">sudo dnf install ./linux-trackpad-driver-app-*.x86_64.rpm</pre></div></div>
+          <div data-for="other"><p><a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/app/README.md#run-it-from-source">Build Trackpad Studio from source</a>.</p></div>
+          <p>Or write your settings in <code>~/.config/linux-trackpad-driver/config.toml</code>. Start with <code>schema_version = 1</code>, then add only the settings you want to change. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md">All settings</a></p>
         </li>
       </ol>
     </div>

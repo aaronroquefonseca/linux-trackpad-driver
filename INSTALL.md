@@ -25,12 +25,12 @@ ltd doctor
 
 ## Fedora (`.rpm` from GitHub Releases)
 
-RPMs for Fedora (`x86_64`) are intended to ship with future
-[GitHub Releases](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases).
-The existing `v0.1.0` release does not contain an RPM:
+Download the RPM for Fedora (`x86_64`) from the
+[latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest),
+then run these commands in that folder:
 
 ```sh
-sudo dnf install ./linux-trackpad-driver-*.rpm
+sudo dnf install ./linux-trackpad-driver-[0-9]*.x86_64.rpm
 sudo systemctl enable --now linux-trackpad-driver.service
 ```
 
