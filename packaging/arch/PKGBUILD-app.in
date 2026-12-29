@@ -12,7 +12,7 @@ pkgdesc="Trackpad Studio, an optional settings app for linux-trackpad-driver"
 arch=('x86_64' 'aarch64')
 url="https://github.com/aaronroquefonseca/linux-trackpad-driver"
 license=('MIT' 'Apache-2.0')
-depends=('cairo' 'gcc-libs' 'glib2' 'glibc' 'graphene' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'linux-trackpad-driver>=0.1.7' 'pango')
+depends=('cairo' 'glib2' 'glibc' 'graphene' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'libgcc' 'linux-trackpad-driver>=0.1.7' 'pango')
 makedepends=('cargo')
 source=("linux-trackpad-driver-$pkgver.tar.gz::https://github.com/aaronroquefonseca/linux-trackpad-driver/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('@SOURCE_SHA256@')
