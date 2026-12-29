@@ -86,7 +86,7 @@ packaging/arch/render-aur.sh --version 0.1.0 \
 `/usr/lib/systemd/system/…` 0644 (3 units, none enabled by install) ·
 `/usr/lib/systemd/system-sleep/ltd-resume` 0755 ·
 `/usr/share/licenses/$pkgname/{LICENSE-MIT,LICENSE-APACHE}` 0644.
-Runtime deps `gcc-libs glibc systemd` (verified via `ldd`: libgcc_s, libc,
+Runtime deps `glibc libgcc systemd` (verified via `ldd`: libgcc_s, libc,
 libm); `makedepends=cargo` (+ `git` for `-git`); mutual
 `conflicts` across all three, `provides=(linux-trackpad-driver=$pkgver)` on
 `-bin` and `-git` (the app asks for a minimum version), and
