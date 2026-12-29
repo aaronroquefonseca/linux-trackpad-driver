@@ -41,7 +41,7 @@
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
       </p>
-      <p class="small-print">Free and open source. Runs as a system service. No kernel module needed. <a href="#trackpads">Other haptic trackpads</a> are on the way.</p>
+      <p class="small-print">Free and open source. Runs as a system service. No kernel module needed. <a href="#trackpads">Other haptic trackpads</a> are the next goal.</p>
     </div>
   </section>
 
@@ -126,9 +126,8 @@
     <table class="compare kinds">
       <thead><tr><th scope="col">Your touchpad</th><th scope="col">What the driver adds</th></tr></thead>
       <tbody>
-        <tr><th scope="row">Lets Linux play the click<small>Haptic Chromebooks with Linux 6.18 or newer. Apple silicon MacBooks with the Asahi kernel.</small></th><td>Force click, adjustable click pressure and strength, plus the features below</td></tr>
-        <tr><th scope="row">Measures pressure<small>Has a mechanical click.</small></th><td>Force click once you set the pressure levels, plus the features below</td></tr>
-        <tr><th scope="row">Only reports a click or buzzes by itself<small>Many other laptops, and Intel MacBooks.</small></th><td>Actions, pointer speed and smoothing</td></tr>
+        <tr><th scope="row">Lets Linux play the click<small>Haptic Chromebooks with Linux 6.18 or newer. Apple silicon MacBooks with the Asahi kernel.</small></th><td>A force click you can feel, adjustable click pressure and strength, actions, pointer speed and smoothing</td></tr>
+        <tr><th scope="row">Has a mechanical click or buzzes by itself<small>Most other laptops, and Intel MacBooks.</small></th><td>Actions, pointer speed and smoothing. Some can also have a basic force click, but you won't feel a buzz for it.</td></tr>
       </tbody>
     </table>
     <p class="after">The driver leaves laptop touchpads alone until you <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">turn it on for them</a>. Run <code>ltd doctor</code> to see what yours supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
@@ -140,7 +139,7 @@
       <li><h3>It is not from Apple</h3><p>This is an unofficial driver made by studying how the trackpad works. Apple does not develop or endorse it.</p></li>
       <li><h3>Start with the defaults</h3><p>Some settings go beyond what Apple offers. Extreme values may cause extra wear or damage over time. Change settings in small steps.</p></li>
       <li><h3>You can go back</h3><p>Turn off the service and reconnect your trackpad to use it as before. The driver does not change the Linux kernel.</p></li>
-      <li><h3>It is free and open</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a> under the MIT or Apache-2.0 license. It comes as is, without warranty.</p></li>
+      <li><h3>It is free and open source</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a> under the MIT or Apache-2.0 license. It comes as is, without warranty.</p></li>
     </ul>
   </section>
 

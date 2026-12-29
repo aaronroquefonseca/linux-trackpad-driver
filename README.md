@@ -88,9 +88,9 @@ every haptic trackpad that lets Linux play the click.
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
 | Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). You can adjust click strength and use force click. Tested only on a simulated touchpad. Needs Linux 6.18 or newer, or the Asahi kernel on Apple silicon. |
-| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Mechanical touchpads that measure pressure also support force click once you set the pressure levels. Tested on one Dell laptop. |
+| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Some can also have a basic force click once you [set the pressure levels](docs/CONFIG.md#other-touchpads-touchpad), but you won't feel a buzz for it. Tested on one Dell laptop. |
 
-Force click needs a trackpad that measures pressure. To adjust click strength,
+Force click needs a trackpad that reports pressure. To adjust click strength,
 Linux must be able to play the click. Run `ltd doctor` to see what your
 trackpad supports.
 
