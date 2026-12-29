@@ -132,10 +132,11 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .steps { margin: 0; padding: 0; list-style: none; counter-reset: step; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 36px 56px; }
 .steps > li { counter-increment: step; }
 .steps h3::before { content: counter(step) ". "; color: var(--click); }
-.install:has([value="arch"]:checked) [data-for]:not([data-for="arch"]),
-.install:has([value="deb"]:checked) [data-for]:not([data-for="deb"]),
-.install:has([value="rpm"]:checked) [data-for]:not([data-for="rpm"]),
-.install:has([value="other"]:checked) [data-for]:not([data-for="other"]) { display: none; }
+.install:has([value="arch"]:checked) [data-for]:not([data-for~="arch"]),
+.install:has([value="deb"]:checked) [data-for]:not([data-for~="deb"]),
+.install:has([value="rpm"]:checked) [data-for]:not([data-for~="rpm"]),
+.install:has([value="nix"]:checked) [data-for]:not([data-for~="nix"]),
+.install:has([value="other"]:checked) [data-for]:not([data-for~="other"]) { display: none; }
 
 footer { margin-top: clamp(72px, 9vw, 120px); padding-block: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); display: grid; grid-template-columns: 7fr 5fr; gap: 24px 64px; }
 footer p { font-size: .95rem; max-width: 46em; }

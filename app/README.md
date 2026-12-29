@@ -15,6 +15,7 @@ The driver works without the app, and the app needs the driver. From version
 | Arch | `yay -S linux-trackpad-driver-app-bin`, `linux-trackpad-driver-app` to compile it, or `linux-trackpad-driver-app-git` for the latest `main` |
 | Ubuntu 24.04, Debian 13 or newer | `linux-trackpad-driver-app_*_amd64.deb` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
+| NixOS | [Import the module](../INSTALL.md#nixos) and set `services.linux-trackpad-driver = { enable = true; enableStudio = true; };` |
 
 On Arch, the first two work with any of the three driver packages and keep the one
 you have. Without one, `-app-bin` also installs `linux-trackpad-driver-bin`, and

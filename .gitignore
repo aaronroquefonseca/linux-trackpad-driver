@@ -3,6 +3,8 @@
 **/target/
 /dist/
 /dist-stage/
+/result
+/result-*
 
 # Rust
 **/*.rs.bk

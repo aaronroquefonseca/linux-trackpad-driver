@@ -112,7 +112,7 @@
       <figure><picture><source srcset="assets/shots/actions-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/actions-light.webp" width="1800" height="1309" loading="lazy" alt="The Actions page shows a one-finger click set to left click and a force click set to move a window"></picture><figcaption>Set actions for one to five fingers.</figcaption></figure>
       <figure><picture><source srcset="assets/shots/pointer-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/pointer-light.webp" width="1800" height="1309" loading="lazy" alt="The Pointer page shows how the pointer follows your finger as you change speed and smoothing"></picture><figcaption>Change pointer speed and smoothing.</figcaption></figure>
     </div>
-    <p class="after">Trackpad Studio is available for Arch Linux, Debian, Ubuntu and Fedora. You can use it in English, Spanish, Brazilian Portuguese or Chinese. <a href="#install">How to install it</a>.</p>
+    <p class="after">Trackpad Studio is available for Arch Linux, Debian, Ubuntu, Fedora and NixOS. You can use it in English, Spanish, Brazilian Portuguese or Chinese. <a href="#install">How to install it</a>.</p>
   </section>
 
   <section id="trackpads">
@@ -151,6 +151,7 @@
         <label><input type="radio" name="system" value="arch" checked><span>Arch Linux</span></label>
         <label><input type="radio" name="system" value="deb"><span>Debian, Ubuntu</span></label>
         <label><input type="radio" name="system" value="rpm"><span>Fedora</span></label>
+        <label><input type="radio" name="system" value="nix"><span>NixOS</span></label>
         <label><input type="radio" name="system" value="other"><span>Other</span></label>
       </fieldset>
       <ol class="steps">
@@ -159,12 +160,16 @@
           <div data-for="arch"><div class="code"><button type="button" data-copy="arch">Copy</button><pre id="arch" tabindex="0">yay -S linux-trackpad-driver-bin</pre></div></div>
           <div data-for="deb"><p>Download <code>linux-trackpad-driver_…_amd64.deb</code> from the <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest">latest release</a>, then open a terminal in that folder.</p><div class="code"><button type="button" data-copy="deb">Copy</button><pre id="deb" tabindex="0">sudo apt install ./linux-trackpad-driver_*_amd64.deb</pre></div></div>
           <div data-for="rpm"><p>Download <code>linux-trackpad-driver-….x86_64.rpm</code> from the <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest">latest release</a>, then open a terminal in that folder.</p><div class="code"><button type="button" data-copy="rpm">Copy</button><pre id="rpm" tabindex="0">sudo dnf install ./linux-trackpad-driver-[0-9]*.x86_64.rpm</pre></div></div>
+          <div data-for="nix"><p><a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/INSTALL.md#nixos">Add the NixOS module to your flake</a>, then put this in <code>configuration.nix</code>.</p><div class="code"><button type="button" data-copy="nix">Copy</button><pre id="nix" tabindex="0">services.linux-trackpad-driver.enable = true;</pre></div></div>
           <div data-for="other"><p><a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/INSTALL.md">Build it from source</a> with Rust 1.88 or newer.</p></div>
         </li>
         <li>
           <h3>Start the driver</h3>
-          <p>This starts the driver now and every time you boot.</p>
-          <div class="code"><button type="button" data-copy="start">Copy</button><pre id="start" tabindex="0">sudo systemctl enable --now linux-trackpad-driver</pre></div>
+          <div data-for="nix"><p>Rebuild and switch to your new NixOS configuration. The module starts the driver now and every time you boot.</p></div>
+          <div data-for="arch deb rpm other">
+            <p>This starts the driver now and every time you boot.</p>
+            <div class="code"><button type="button" data-copy="start">Copy</button><pre id="start" tabindex="0">sudo systemctl enable --now linux-trackpad-driver</pre></div>
+          </div>
         </li>
         <li>
           <h3>Check your trackpad</h3>
@@ -176,6 +181,7 @@
           <div data-for="arch"><p>Install Trackpad Studio, the settings app:</p><div class="code"><button type="button" data-copy="app-arch">Copy</button><pre id="app-arch" tabindex="0">yay -S linux-trackpad-driver-app-bin</pre></div></div>
           <div data-for="deb"><p>Download Trackpad Studio from the same release. It needs Debian 13 or Ubuntu 24.04 or newer.</p><div class="code"><button type="button" data-copy="app-deb">Copy</button><pre id="app-deb" tabindex="0">sudo apt install ./linux-trackpad-driver-app_*_amd64.deb</pre></div></div>
           <div data-for="rpm"><p>Download Trackpad Studio from the same release.</p><div class="code"><button type="button" data-copy="app-rpm">Copy</button><pre id="app-rpm" tabindex="0">sudo dnf install ./linux-trackpad-driver-app-*.x86_64.rpm</pre></div></div>
+          <div data-for="nix"><p>For Trackpad Studio, add this line and rebuild.</p><div class="code"><button type="button" data-copy="app-nix">Copy</button><pre id="app-nix" tabindex="0">services.linux-trackpad-driver.enableStudio = true;</pre></div></div>
           <div data-for="other"><p><a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/app/README.md#run-it-from-source">Build Trackpad Studio from source</a>.</p></div>
           <p>Or write your settings in <code>~/.config/linux-trackpad-driver/config.toml</code>. Start with <code>schema_version = 1</code>, then add only the settings you want to change. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md">All settings</a></p>
         </li>

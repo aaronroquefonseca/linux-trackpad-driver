@@ -1,5 +1,7 @@
 # Install notes — udev rules + systemd units
 
+On NixOS, skip the manual install and use the [NixOS module](#nixos).
+
 The steps below put the files where the packages put them. To switch to a
 package later, remove them first: pacman refuses to overwrite files it did not
 install.
@@ -39,6 +41,55 @@ below (`cargo build --release`, then install the binary, rules, units, hook
 and default config with the commands in each section below). No Fedora
 dependency list is given here on purpose: the driver itself links no extra
 system libraries (all dependencies in `Cargo.toml` are pure Rust plus `libc`).
+
+## NixOS
+
+The repo provides a flake for x86_64 and aarch64 Linux. It builds from source
+at the revision in your `flake.lock`. To try the CLI without starting a service,
+run `nix run github:aaronroquefonseca/linux-trackpad-driver -- --version`.
+
+In your existing `flake.nix`, add the `ltd` input, include it in the arguments
+to `outputs`, and add its module to your host. Keep your existing host name,
+inputs and modules. For example:
+
+```nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  inputs.ltd.url = "github:aaronroquefonseca/linux-trackpad-driver";
+
+  outputs = { nixpkgs, ltd, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        ltd.nixosModules.default
+      ];
+    };
+  };
+}
+```
+
+In `configuration.nix`, inside the outer braces, add:
+
+```nix
+services.linux-trackpad-driver = {
+  enable = true;
+  # enableStudio = true;  # Optional settings app
+  # settings.click.sensitivity = 48;
+};
+```
+
+Rebuild as usual, for example `sudo nixos-rebuild switch --flake .#my-host`.
+The module starts the driver, loads `uinput` and sets up hotplug and resume.
+Run `ltd doctor` to see which trackpads it found. Laptop touchpads stay off
+until you [choose one](docs/CONFIG.md#other-touchpads-touchpad).
+
+Use `settings` for [system-wide settings](docs/CONFIG.md). NixOS generates
+`/etc/linux-trackpad-driver/config.toml` and adds `schema_version = 1`.
+For personal settings, use Trackpad Studio or edit
+`~/.config/linux-trackpad-driver/config.toml` as usual.
+
+To update, run `nix flake update ltd` in your system flake and rebuild.
+To remove the service, set `enable = false;` and rebuild.
 
 ## udev rules
 
@@ -187,11 +238,11 @@ systemctl status linux-trackpad-driver-resume.service
   (~1 s node wait + backoff retries per node); failures are logged and
   swallowed, the hook always exits 0 so a driver hiccup never perturbs
   the sleep cycle.
-- Resume unit: `Type=oneshot`, `After=` the sleep targets, runs
-  `ltd resume`. There is no `resume.target` to bind to (`WantedBy=` sleep
-  targets would run *before* suspend), so the hook is the post-resume
-  trigger; the unit covers manual runs plus a harmless idempotent pass at
-  boot when enabled.
+- The [NixOS module](#nixos) uses the resume service in place of the
+  `system-sleep` hook. Each of the four sleep targets pulls in the service.
+  Its `After=` ordering makes `ltd resume` run once the computer wakes up.
+  On systems using the hook, the service is available for manual runs and
+  an optional re-init at boot.
 - Daemon side (belt-and-braces): the running daemon re-verifies each known
   USB node every 30 s (`GET_FEATURE` read-back of the polling report) and
   re-inits on mismatch; newly appeared nodes get full init, vanished nodes
