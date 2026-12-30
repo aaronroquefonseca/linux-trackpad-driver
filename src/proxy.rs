@@ -445,10 +445,10 @@ struct ButtonDrag {
     fingers: HashMap<u8, [(i32, i32); 2]>,
     /// The shown contact.
     at: (i32, i32),
-    /// A finger landed for another stroke, so `at` jumped there to have room on
-    /// the pad. Showing another count for one frame keeps libinput from seeing
-    /// that as motion. Not two contacts, it would go on scrolling with them.
-    regripped: bool,
+    /// `at` came close to the edge and went back to the middle of the pad.
+    /// Showing another count for one frame keeps libinput from seeing that as
+    /// motion. Not two contacts, it would go on scrolling with them.
+    recentered: bool,
     /// Moved far enough to not be the click itself, which must not pick an
     /// entry of the menu it opens. libinput waits for the same distance.
     moving: bool,
@@ -457,28 +457,30 @@ struct ButtonDrag {
 impl ButtonDrag {
     /// Starts in the middle of the pad, to have room in every direction.
     fn new(fingers: &[&FingerContact], pad: &PadGeometry) -> Self {
-        let middle = |axis: clicks::AxisRange| axis.min + (axis.max - axis.min) / 2;
         Self {
             fingers: fingers.iter().map(|f| (f.id, [(f.x, f.y); 2])).collect(),
-            at: (middle(pad.x), middle(pad.y)),
-            regripped: false,
+            at: Self::middle(pad),
+            recentered: false,
             moving: false,
         }
     }
 
-    fn follow(&mut self, fingers: &[&FingerContact], pad: &PadGeometry) {
-        self.regripped = false;
+    fn middle(pad: &PadGeometry) -> (i32, i32) {
+        let middle = |axis: clicks::AxisRange| axis.min + (axis.max - axis.min) / 2;
+        (middle(pad.x), middle(pad.y))
+    }
+
+    /// `shown` is where the contact was shown last.
+    fn follow(&mut self, fingers: &[&FingerContact], shown: Option<(i32, i32)>, pad: &PadGeometry) {
         self.fingers
             .retain(|id, _| fingers.iter().any(|f| f.id == *id));
         // Fingers that move together count once, and one that moves while the
         // others rest counts fully. Opposite motion cancels out.
         let (mut most, mut least) = ((0, 0), (0, 0));
-        let mut landed = None;
         for f in fingers {
             let now = (f.x, f.y);
             let Some([from, last]) = self.fingers.get_mut(&f.id) else {
                 self.fingers.insert(f.id, [now; 2]);
-                landed = Some(now);
                 continue;
             };
             let (dx, dy) = (now.0 - last.0, now.1 - last.1);
@@ -491,16 +493,21 @@ impl ButtonDrag {
         }
         self.at.0 += most.0 + least.0;
         self.at.1 += most.1 + least.1;
-        // Before the drag moves there is room, and libinput would hold back the
-        // first motion after a change of the count.
-        if let Some(landed) = landed.filter(|_| self.moving) {
-            self.at = landed;
-            self.regripped = true;
+        // Not before the drag moves: libinput would hold back its first motion.
+        let near_edge = |at: i32, axis: clicks::AxisRange| {
+            (at - axis.min).min(axis.max - at) < DRAG_EDGE_MM * axis.resolution
+        };
+        self.recentered =
+            self.moving && shown.is_some_and(|(x, y)| near_edge(x, pad.x) || near_edge(y, pad.y));
+        if self.recentered {
+            self.at = Self::middle(pad);
         }
     }
 }
 
 const DRAG_START_MM: f64 = 1.5;
+/// More than a fast finger moves between two reports.
+const DRAG_EDGE_MM: i32 = 10;
 
 struct PendingButtons {
     /// A same-action handoff transfers ownership; continuous levels can
@@ -1829,10 +1836,12 @@ where
             return;
         }
         let pad = self.geometry();
+        let shown = self.last_pos.get(&clicks::SPOOF_ID_BASE);
+        let shown = shown.map(|anchor| anchor.emitted);
         let jumped = match &mut self.drag {
             Some(drag) => {
-                drag.follow(&touching, &pad);
-                drag.regripped
+                drag.follow(&touching, shown, &pad);
+                drag.recentered
             }
             None if count > 1 => {
                 self.drag = Some(ButtonDrag::new(&touching, &pad));
@@ -2274,7 +2283,7 @@ where
             cfg.spoofed_count(status, real_touching.min(255) as u8)
                 .max(4)
         } else if let Some(drag) = &self.drag {
-            if drag.regripped {
+            if drag.recentered {
                 4
             } else {
                 1

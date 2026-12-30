@@ -122,8 +122,8 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   the pad shows one contact that moves along with them (`ButtonDrag`), after a
   rest of 1.5 mm. So they drag, as on a pressed clickpad, and do not scroll. One
   finger moving while the others rest moves it at full speed. It starts in
-  the middle of the pad and jumps to a finger that lands for another stroke, so it
-  does not run into the edge.
+  the middle of the pad and goes back there when it comes close to an edge, so a
+  drag never runs out of room.
 
 ## Click state machine (spec)
 

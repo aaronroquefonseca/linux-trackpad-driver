@@ -650,23 +650,44 @@ fn fingers_holding_a_mouse_button_drag_instead_of_scrolling() {
 }
 
 #[test]
-fn a_drag_goes_on_when_a_finger_starts_another_stroke() {
+fn a_drag_never_runs_out_of_room() {
     let mut cfg = Config::default();
     cfg.pointer.output_rate_hz = Some(0);
-    // Two hold, a third strokes 100 mm to the right, twice.
+    // Both fingers across the whole pad.
+    let both = (0..=60).map(|i| vec![(0, -3600 + i * 100), (1, -2600 + i * 100)]);
+    // Two hold, a third strokes 100 mm to the right, three times. Then two more
+    // land one after the other.
     let hold = [(0, -3000), (1, -2500)];
-    let stroke = (0..=10).map(|i| [&hold[..], &[(2, -1400 + i * 480)]].concat());
-    let mut frames = vec![hold.to_vec()];
-    frames.extend(stroke.clone());
-    frames.push(hold.to_vec());
-    frames.extend(stroke);
-    let (x, tools) = drag_on_clickpad(&cfg, &frames);
-    // The second landing shows four contacts once, so its jump is not motion.
-    let regrip = [BTN_TOOL_FINGER, BTN_TOOL_QUADTAP, BTN_TOOL_FINGER];
-    assert_eq!(tools, regrip);
-    // It has the whole pad again, the first had half of it.
-    assert_eq!(x[11] - x[1], POSITION_MAX_X - x[1], "{x:?}");
-    assert_eq!(x[23] - x[14], 9 * 480, "{x:?}");
+    let stroke = (0..=48).map(|i| [&hold[..], &[(2, -1400 + i * 100)]].concat());
+    let mut strokes = vec![hold.to_vec()];
+    for _ in 0..3 {
+        strokes.extend(stroke.clone());
+        strokes.push(hold.to_vec());
+    }
+    strokes.push([&hold[..], &[(2, 3000)]].concat());
+    strokes.push([&hold[..], &[(2, 3000), (3, -500)]].concat());
+    for (positions, travel) in [(both.collect::<Vec<_>>(), 6000), (strokes, 3 * 4800)] {
+        let (x, tools) = drag_on_clickpad(&cfg, &positions);
+        // Going back to the middle shows four contacts, so it is not motion.
+        let steps: Vec<i32> = x.windows(2).map(|x| x[1] - x[0]).collect();
+        let back = steps.iter().filter(|&&step| step < 0).count();
+        let four = tools
+            .iter()
+            .filter(|&&tool| tool == BTN_TOOL_QUADTAP)
+            .count();
+        assert!(back >= 1 && back <= 2 * four, "{steps:?}");
+        assert!(!tools.contains(&BTN_TOOL_DOUBLETAP));
+        let moved: i32 = steps.iter().filter(|&&step| step == 100).sum();
+        // Lost: the rest before the start and a report or two each time.
+        assert!(
+            moved >= travel - 100 - 300 * four as i32,
+            "{moved} {steps:?}"
+        );
+        assert!(
+            steps.iter().all(|&step| step <= 100 || step > 400),
+            "{steps:?}"
+        );
+    }
 }
 
 /// Two fingers rest at the right while the pressure changes; how far the one
