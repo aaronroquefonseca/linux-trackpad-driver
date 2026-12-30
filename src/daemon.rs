@@ -1715,6 +1715,20 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         outcome.pump_join_timed_out,
         outcome.cleanup_incomplete
     );
+    // Also after a failed shutdown: the grab ends with the process. And also when
+    // setup failed, which can be after host-click was turned on.
+    for state in &watch.known {
+        let DiscoveredDevice {
+            devnode, transport, ..
+        } = &state.dev;
+        let sender = HidrawSender {
+            devnode: devnode.clone(),
+        };
+        match init::release_host_click(&sender, *transport) {
+            Ok(()) => log::info!("{devnode}: the trackpad clicks by itself again"),
+            Err(e) => log::warn!("{devnode}: cannot give the click back: {e:#}"),
+        }
+    }
     if outcome.worker_panicked {
         anyhow::bail!("pump worker thread panicked; see earlier errors");
     }
@@ -1867,8 +1881,11 @@ fn reconnect_classified_node(
     if mode == ReconnectMode::Disengage {
         match transport {
             Transport::Bluetooth => {
-                // No BT host-click report or driver binding changes.
-                log::info!("BT {devnode}: disengage (native input retained)");
+                let sender = HidrawSender {
+                    devnode: devnode.to_string(),
+                };
+                init::release_host_click(&sender, transport)?;
+                log::info!("BT {devnode}: disengage, host-click F2 21 00");
                 return Ok(());
             }
             Transport::Usb => {
@@ -3664,14 +3681,16 @@ mod tests {
                     for disengage in [false, true] {
                         let mode = resolve_reconnect_mode(daemon_live, force, disengage);
                         // BT ignores USB polling options even when invalid.
-                        reconnect_classified_node(
+                        let result = reconnect_classified_node(
                             node.path().to_str().unwrap(),
                             Transport::Bluetooth,
                             mode,
                             Some(0),
                             &cfg,
-                        )
-                        .unwrap();
+                        );
+                        // Setup is best-effort. Giving the click back was
+                        // asked for, so failing (no real device) is reported.
+                        assert_eq!(result.is_err(), disengage, "{mode:?}");
                     }
                 }
             }
