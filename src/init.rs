@@ -452,22 +452,24 @@ pub enum ReadyKind {
 /// path). Sent first by [`send_bt_init`] on every BT start/reconnect.
 pub const MULTITOUCH_BT: &[u8] = &[0xF1, 0x02, 0x01];
 /// Bluetooth host-click report builder (`F2 21 0X`). [`send_bt_init`] sends
-/// the ON variant, [`release_host_click`] the OFF variant.
+/// the wanted variant, [`set_host_click`] changes it later.
 pub fn host_click_bt(enabled: bool) -> [u8; 3] {
     [0xF2, 0x21, u8::from(enabled)]
 }
 
-/// Give the click back to the trackpad. With host-click on it waits for the
-/// driver to click for it, also after the driver has stopped, until it is
-/// switched off and on. Multitouch stays on, the kernel driver needs it.
-pub fn release_host_click(sender: &dyn FeatureSender, transport: Transport) -> Result<()> {
-    match transport {
-        Transport::Usb => sender.send(HOST_CLICK_USB_OFF),
-        Transport::Bluetooth => sender.send(&host_click_bt(false)),
+/// Whether the trackpad waits for the driver to click for it (`true`) or clicks
+/// by itself. It remembers this until it is switched off, also after the driver
+/// has stopped. Multitouch stays on, the kernel driver needs it.
+pub fn set_host_click(sender: &dyn FeatureSender, transport: Transport, on: bool) -> Result<()> {
+    match (transport, on) {
+        (Transport::Usb, true) => sender.send(HOST_CLICK_USB_ON),
+        (Transport::Usb, false) => sender.send(HOST_CLICK_USB_OFF),
+        (Transport::Bluetooth, on) => sender.send(&host_click_bt(on)),
     }
 }
 
-/// Bluetooth init sequence: multitouch-enable then host-click ON.
+/// Bluetooth init sequence: multitouch-enable then host-click, ON unless the
+/// click engine is off and the trackpad has to click by itself.
 ///
 /// Old reference driver (`reconnect.rs`) and the kernel `hid-magicmouse`
 /// probe both send `F1 02 01` + `F2 21 01` on every BT start/reconnect; the
@@ -480,10 +482,15 @@ pub fn release_host_click(sender: &dyn FeatureSender, transport: Transport) -> R
 /// mode-switch `EPIPE`/`EIO`-as-success precedent, same as the USB path —
 /// matching the old driver's broken-pipe tolerance). Resume reuses this
 /// for the resume re-send path.
-pub fn send_bt_init(sender: &dyn FeatureSender) -> Result<()> {
+pub fn send_bt_init(sender: &dyn FeatureSender, host_click: bool) -> Result<()> {
     sender.send(MULTITOUCH_BT)?;
-    sender.send(&host_click_bt(true))?;
-    log::info!("BT init: multitouch F1 02 01, host-click F2 21 01 (ON)");
+    sender.send(&host_click_bt(host_click))?;
+    let (byte, state) = if host_click {
+        ("01", "ON")
+    } else {
+        ("00", "OFF")
+    };
+    log::info!("BT init: multitouch F1 02 01, host-click F2 21 {byte} ({state})");
     Ok(())
 }
 
@@ -493,11 +500,11 @@ pub fn send_bt_init(sender: &dyn FeatureSender) -> Result<()> {
 /// a debug note, never fatal). Errors propagate; the caller (e.g.
 /// [`init_bluetooth`]) downgrades to a warning so BT bring-up never fails
 /// on init reports alone.
-pub fn send_bt_init_hidraw(devnode: &str) -> Result<()> {
+pub fn send_bt_init_hidraw(devnode: &str, host_click: bool) -> Result<()> {
     let sender = HidrawSender {
         devnode: devnode.to_string(),
     };
-    send_bt_init(&sender)?;
+    send_bt_init(&sender, host_click)?;
     match get_feature_report_hidraw(devnode, MULTITOUCH_BT[0], MULTITOUCH_BT.len()) {
         Ok(back) => log::debug!("BT {devnode}: multitouch readback {:02X?}", back),
         Err(e) => log::debug!("BT {devnode}: multitouch readback unreadable: {e:#}"),
@@ -737,8 +744,8 @@ pub struct DeviceReadyEvent {
 /// Sends [`send_bt_init`] (`F1 02 01` multitouch + `F2 21 01` host-click ON)
 /// best-effort via [`send_bt_init_hidraw`]: failures warn and bring-up
 /// continues to Ready (kernel passthrough stays live), never panics.
-pub fn init_bluetooth(devnode: &str) -> DeviceReadyEvent {
-    if let Err(e) = send_bt_init_hidraw(devnode) {
+pub fn init_bluetooth(devnode: &str, host_click: bool) -> DeviceReadyEvent {
+    if let Err(e) = send_bt_init_hidraw(devnode, host_click) {
         log::warn!(
             "BT {devnode}: init reports best-effort failed ({e:#}); continuing to ready (passthrough still live)"
         );
@@ -900,9 +907,19 @@ mod tests {
             (Transport::Bluetooth, vec![0xF2, 0x21, 0x00]),
         ] {
             let rec = Recorder::default();
-            release_host_click(&rec, transport).unwrap();
+            set_host_click(&rec, transport, false).unwrap();
             assert_eq!(*rec.sent.borrow(), [off], "{transport:?}");
         }
+    }
+
+    #[test]
+    fn without_the_click_engine_bluetooth_init_leaves_the_click_to_the_trackpad() {
+        let rec = Recorder::default();
+        send_bt_init(&rec, false).unwrap();
+        assert_eq!(
+            *rec.sent.borrow(),
+            [vec![0xF1, 0x02, 0x01], vec![0xF2, 0x21, 0x00]]
+        );
     }
 
     #[test]
@@ -916,7 +933,7 @@ mod tests {
     fn bt_init_sequence_order() {
         // Multitouch first, then host-click ON — old driver + kernel order.
         let rec = Recorder::default();
-        send_bt_init(&rec).unwrap();
+        send_bt_init(&rec, true).unwrap();
         assert_eq!(
             *rec.sent.borrow(),
             vec![vec![0xF1, 0x02, 0x01], vec![0xF2, 0x21, 0x01]]
@@ -927,8 +944,8 @@ mod tests {
     fn bt_init_idempotent_rerun_sends_same_reports() {
         // Safe re-run on every BT start/reconnect: same two bytes each time.
         let rec = Recorder::default();
-        send_bt_init(&rec).unwrap();
-        send_bt_init(&rec).unwrap();
+        send_bt_init(&rec, true).unwrap();
+        send_bt_init(&rec, true).unwrap();
         let sent = rec.sent.borrow();
         assert_eq!(sent.len(), 4);
         assert_eq!(sent[0], vec![0xF1, 0x02, 0x01]);
@@ -945,19 +962,19 @@ mod tests {
                 Err(anyhow::anyhow!("no hardware"))
             }
         }
-        assert!(send_bt_init(&FailAll).is_err());
+        assert!(send_bt_init(&FailAll, true).is_err());
     }
 
     #[test]
     fn bt_init_hidraw_missing_node_errors() {
         // hidraw convenience propagates (caller downgrades to warning).
-        assert!(send_bt_init_hidraw("/nonexistent-hidraw-xyz").is_err());
+        assert!(send_bt_init_hidraw("/nonexistent-hidraw-xyz", true).is_err());
     }
 
     #[test]
     fn bt_bring_up_reaches_ready_without_hardware() {
         // init_bluetooth is best-effort: a missing node warns, still Ready.
-        let ev = init_bluetooth("/nonexistent-hidraw-xyz");
+        let ev = init_bluetooth("/nonexistent-hidraw-xyz", true);
         assert_eq!(ev.transport, Transport::Bluetooth);
         assert_eq!(ev.devnode, "/nonexistent-hidraw-xyz");
         assert_eq!(ev.kind, ReadyKind::Ready);

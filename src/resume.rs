@@ -118,6 +118,7 @@ pub fn verify_node_polling(devnode: &str, polling_hz: u32) -> Result<bool> {
 pub fn resume_usb_node(
     devnode: &str,
     polling_hz: u32,
+    host_click: bool,
     ready_hub: Option<&DeviceReadyHub>,
     first_verify: &Result<bool>,
 ) -> Result<ResumeAction> {
@@ -158,6 +159,9 @@ pub fn resume_usb_node(
         outcome.iface,
         outcome.polling,
     );
+    if !host_click {
+        init::set_host_click(&sender, Transport::Usb, false)?;
+    }
     if let Some(hub) = ready_hub {
         hub.emit(&init::usb_ready(devnode));
     }
@@ -181,8 +185,10 @@ pub fn resume_usb_node(
 /// recorded `Detached`, mirroring the USB arm. Emits nothing in any mode:
 /// the one-shot owns no hub, and the daemon tick deliberately adds no
 /// `Ready` here — clicks re-attach flows only through init/attach paths.
-pub fn resume_bt_node(devnode: &str) -> ResumeAction {
-    resume_bt_node_inner(devnode, &init::send_bt_init_hidraw)
+pub fn resume_bt_node(devnode: &str, host_click: bool) -> ResumeAction {
+    resume_bt_node_inner(devnode, &|devnode| {
+        init::send_bt_init_hidraw(devnode, host_click)
+    })
 }
 
 /// [`resume_bt_node`] with an injectable send: production passes
@@ -197,7 +203,7 @@ fn resume_bt_node_inner(devnode: &str, send: &dyn Fn(&str) -> Result<()>) -> Res
     }
     match send(devnode) {
         Ok(()) => {
-            log::info!("resume: BT {devnode} re-sent init (F1 02 01 + F2 21 01)");
+            log::info!("resume: BT {devnode} re-sent init");
             ResumeAction::Reinitialized
         }
         Err(e) => {
@@ -301,16 +307,20 @@ impl ResumeReport {
 /// fix, and re-enumeration is destructive (fail-closed posture). A node that
 /// stays mismatched after the retry budget lands in `errors` with the exact
 /// recovery command; the tick keeps re-trying so a late recovery self-heals.
-pub fn run_resume_scan(devs: &[DiscoveredDevice], polling_hz: u32) -> ResumeReport {
+pub fn run_resume_scan(
+    devs: &[DiscoveredDevice],
+    polling_hz: u32,
+    host_click: bool,
+) -> ResumeReport {
     log::info!("resume: starting pass over {} node(s)", devs.len());
     let mut report = ResumeReport::default();
     for dev in devs {
         let outcome = match dev.transport {
             Transport::Usb => {
                 let first_verify = verify_node_polling(&dev.devnode, polling_hz);
-                resume_usb_node(&dev.devnode, polling_hz, None, &first_verify)
+                resume_usb_node(&dev.devnode, polling_hz, host_click, None, &first_verify)
             }
-            Transport::Bluetooth => Ok(resume_bt_node(&dev.devnode)),
+            Transport::Bluetooth => Ok(resume_bt_node(&dev.devnode, host_click)),
         };
         match outcome {
             Ok(action) => report.nodes.push(NodeResume {
@@ -370,7 +380,7 @@ mod tests {
         let node = tempfile::NamedTempFile::new().unwrap();
         let path = node.path().to_str().unwrap().to_string();
         let rec = init::Recorder::default();
-        let action = resume_bt_node_inner(&path, &|_: &str| init::send_bt_init(&rec));
+        let action = resume_bt_node_inner(&path, &|_: &str| init::send_bt_init(&rec, true));
         assert_eq!(action, ResumeAction::Reinitialized);
         assert_eq!(
             *rec.sent.borrow(),
@@ -408,9 +418,9 @@ mod tests {
         // Either way the one-shot never errors.
         let node = tempfile::NamedTempFile::new().unwrap();
         let path = node.path().to_str().unwrap().to_string();
-        assert_eq!(resume_bt_node(&path), ResumeAction::UpToDate);
+        assert_eq!(resume_bt_node(&path, true), ResumeAction::UpToDate);
         drop(node);
-        assert_eq!(resume_bt_node(&path), ResumeAction::Detached);
+        assert_eq!(resume_bt_node(&path, true), ResumeAction::Detached);
     }
 
     #[test]
@@ -426,7 +436,7 @@ mod tests {
         // polling cannot affect BT; the helper owns no enhanced session.
         // The non-hidraw tempfile fails the best-effort send → warned
         // `UpToDate`, never a pass failure.
-        let report = run_resume_scan(&[dev], 0);
+        let report = run_resume_scan(&[dev], 0, true);
         assert_eq!(report.nodes.len(), 1);
         assert_eq!(report.nodes[0].action, ResumeAction::UpToDate);
         assert_eq!(report.reinitialized(), 0);
@@ -443,7 +453,7 @@ mod tests {
         let capture = std::sync::Arc::clone(&seen);
         hub.subscribe(move |ev| capture.lock().expect("seen lock").push(ev.clone()));
         hub.emit(&init::detached("/dev/hidraw9", Transport::Bluetooth));
-        hub.emit(&init::init_bluetooth("/dev/hidraw9"));
+        hub.emit(&init::init_bluetooth("/dev/hidraw9", true));
         let seen = seen.lock().expect("seen lock");
         assert_eq!(
             seen.iter().map(|e| e.kind).collect::<Vec<_>>(),
@@ -475,13 +485,14 @@ mod tests {
         // One-shot (no hub): recorded only. Tick (live hub): single Detached
         // emit for clicks release.
         let gone: Result<bool> = Err(anyhow::anyhow!("no node"));
-        let action = resume_usb_node("/nonexistent-hidraw-xyz", 110, None, &gone).unwrap();
+        let action = resume_usb_node("/nonexistent-hidraw-xyz", 110, true, None, &gone).unwrap();
         assert_eq!(action, ResumeAction::Detached);
         let hub = DeviceReadyHub::new();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let capture = std::sync::Arc::clone(&seen);
         hub.subscribe(move |ev| capture.lock().expect("seen lock").push(ev.clone()));
-        let action = resume_usb_node("/nonexistent-hidraw-xyz", 110, Some(&hub), &gone).unwrap();
+        let action =
+            resume_usb_node("/nonexistent-hidraw-xyz", 110, true, Some(&hub), &gone).unwrap();
         assert_eq!(action, ResumeAction::Detached);
         let seen = seen.lock().expect("seen lock");
         assert_eq!(seen.len(), 1);
@@ -587,7 +598,7 @@ mod tests {
                 transport: Transport::Bluetooth,
             },
         ];
-        let report = run_resume_scan(&devs, 110);
+        let report = run_resume_scan(&devs, 110, true);
         assert_eq!(report.nodes.len(), 1);
         assert_eq!(report.nodes[0].action, ResumeAction::UpToDate);
         assert_eq!(report.errors.len(), 1);
