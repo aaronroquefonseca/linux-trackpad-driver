@@ -439,13 +439,65 @@ struct VirtualContact {
 
 /// While a clickpad is pressed, libinput lets all fingers move the pointer. It
 /// does not know of presses sent from the mouse node, so the driver shows one
-/// contact in the middle of the fingers instead.
+/// contact instead, which moves along with the fingers.
 struct ButtonDrag {
-    /// Touching real ids and their center when they were first seen.
-    from: (u16, (i32, i32)),
+    /// Touching real contacts by id: where they landed and where they are.
+    fingers: HashMap<u8, [(i32, i32); 2]>,
+    /// The shown contact.
+    at: (i32, i32),
+    /// A finger landed for another stroke, so `at` jumped there to have room on
+    /// the pad. Showing another count for one frame keeps libinput from seeing
+    /// that as motion. Not two contacts, it would go on scrolling with them.
+    regripped: bool,
     /// Moved far enough to not be the click itself, which must not pick an
     /// entry of the menu it opens. libinput waits for the same distance.
     moving: bool,
+}
+
+impl ButtonDrag {
+    /// Starts in the middle of the pad, to have room in every direction.
+    fn new(fingers: &[&FingerContact], pad: &PadGeometry) -> Self {
+        let middle = |axis: clicks::AxisRange| axis.min + (axis.max - axis.min) / 2;
+        Self {
+            fingers: fingers.iter().map(|f| (f.id, [(f.x, f.y); 2])).collect(),
+            at: (middle(pad.x), middle(pad.y)),
+            regripped: false,
+            moving: false,
+        }
+    }
+
+    fn follow(&mut self, fingers: &[&FingerContact], pad: &PadGeometry) {
+        self.regripped = false;
+        self.fingers
+            .retain(|id, _| fingers.iter().any(|f| f.id == *id));
+        // Fingers that move together count once, and one that moves while the
+        // others rest counts fully. Opposite motion cancels out.
+        let (mut most, mut least) = ((0, 0), (0, 0));
+        let mut landed = None;
+        for f in fingers {
+            let now = (f.x, f.y);
+            let Some([from, last]) = self.fingers.get_mut(&f.id) else {
+                self.fingers.insert(f.id, [now; 2]);
+                landed = Some(now);
+                continue;
+            };
+            let (dx, dy) = (now.0 - last.0, now.1 - last.1);
+            most = (most.0.max(dx), most.1.max(dy));
+            least = (least.0.min(dx), least.1.min(dy));
+            let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
+            let moved = mm(now.0 - from.0, pad.x).hypot(mm(now.1 - from.1, pad.y));
+            self.moving |= moved >= DRAG_START_MM;
+            *last = now;
+        }
+        self.at.0 += most.0 + least.0;
+        self.at.1 += most.1 + least.1;
+        // Before the drag moves there is room, and libinput would hold back the
+        // first motion after a change of the count.
+        if let Some(landed) = landed.filter(|_| self.moving) {
+            self.at = landed;
+            self.regripped = true;
+        }
+    }
 }
 
 const DRAG_START_MM: f64 = 1.5;
@@ -1756,33 +1808,30 @@ where
             _ => matches!(code, BTN_RIGHT | BTN_MIDDLE),
         };
         let mut held = self.held_first.iter().chain(&self.held_force);
-        let touching = || frame.fingers.iter().filter(|f| clicks::touch_present(f));
-        let count = touching().count();
+        let touching = frame.fingers.iter().filter(|f| clicks::touch_present(f));
+        let touching: Vec<&FingerContact> = touching.collect();
+        let count = touching.len();
         let held = clickpad && status != "slide" && count > 0 && held.any(on_mouse);
         if !held || cfg.spoof_cell(status, count.min(255) as u8) != 0 {
             self.drag = None;
             return;
         }
-        if count == 1 && self.drag.is_none() {
-            return;
-        }
-        let ids = touching().fold(0u16, |mask, f| mask | 1 << (f.id & 15));
-        let center = |axis: fn(&FingerContact) -> i32| {
-            (touching().map(|f| i64::from(axis(f))).sum::<i64>() / count as i64) as i32
+        let pad = self.geometry();
+        let jumped = match &mut self.drag {
+            Some(drag) => {
+                drag.follow(&touching, &pad);
+                drag.regripped
+            }
+            None if count > 1 => {
+                self.drag = Some(ButtonDrag::new(&touching, &pad));
+                true
+            }
+            None => false,
         };
-        let center = (center(|f| f.x), center(|f| f.y));
-        let geometry = self.geometry();
-        let drag = self.drag.get_or_insert(ButtonDrag {
-            from: (ids, center),
-            moving: false,
-        });
-        if drag.from.0 != ids {
-            drag.from = (ids, center);
+        if jumped {
+            // Do not carry the old position over.
+            self.last_pos.retain(|id, _| *id < clicks::SPOOF_ID_BASE);
         }
-        let (_, from) = drag.from;
-        let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
-        let moved = mm(center.0 - from.0, geometry.x).hypot(mm(center.1 - from.1, geometry.y));
-        drag.moving |= moved >= DRAG_START_MM;
     }
 
     /// The level's own haptic pulse for a cut staged press.
@@ -2209,18 +2258,35 @@ where
             self.tap_over = true;
             cfg.spoofed_count(status, real_touching.min(255) as u8)
                 .max(4)
-        } else if self.drag.is_some() {
-            1
+        } else if let Some(drag) = &self.drag {
+            if drag.regripped {
+                4
+            } else {
+                1
+            }
         } else {
             cfg.spoofed_count(status, real_touching.min(255) as u8)
         };
         // Passthrough (or an unindexed real count > 5) borrows the real
         // fingers untouched: no per-frame clone, no synthetic jitter, no
         // dropped slots. Only a live spoof allocates.
-        let spoof = (mapped != real_touching.min(255) as u8).then_some(mapped);
-        let fingers: Cow<'_, [FingerContact]> = match spoof {
-            None => Cow::Borrowed(&frame.fingers),
-            Some(mapped) => Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &geometry)),
+        let spoof =
+            (self.drag.is_some() || mapped != real_touching.min(255) as u8).then_some(mapped);
+        let fingers: Cow<'_, [FingerContact]> = match (spoof, &self.drag) {
+            (None, _) => Cow::Borrowed(&frame.fingers),
+            (Some(mapped), Some(drag)) => {
+                let shown = FingerContact {
+                    id: clicks::SPOOF_ID_BASE,
+                    x: drag.at.0,
+                    y: drag.at.1,
+                    contact: true,
+                    ..frame.fingers[0]
+                };
+                Cow::Owned(clicks::spoof_contacts(&[shown], mapped, &geometry))
+            }
+            (Some(mapped), None) => {
+                Cow::Owned(clicks::spoof_contacts(&frame.fingers, mapped, &geometry))
+            }
         };
         let real_mask = frame
             .fingers
