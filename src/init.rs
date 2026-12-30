@@ -452,9 +452,19 @@ pub enum ReadyKind {
 /// path). Sent first by [`send_bt_init`] on every BT start/reconnect.
 pub const MULTITOUCH_BT: &[u8] = &[0xF1, 0x02, 0x01];
 /// Bluetooth host-click report builder (`F2 21 0X`). [`send_bt_init`] sends
-/// the ON variant; the OFF variant is available for a future disengage arm.
+/// the ON variant, [`release_host_click`] the OFF variant.
 pub fn host_click_bt(enabled: bool) -> [u8; 3] {
     [0xF2, 0x21, u8::from(enabled)]
+}
+
+/// Give the click back to the trackpad. With host-click on it waits for the
+/// driver to click for it, also after the driver has stopped, until it is
+/// switched off and on. Multitouch stays on, the kernel driver needs it.
+pub fn release_host_click(sender: &dyn FeatureSender, transport: Transport) -> Result<()> {
+    match transport {
+        Transport::Usb => sender.send(HOST_CLICK_USB_OFF),
+        Transport::Bluetooth => sender.send(&host_click_bt(false)),
+    }
 }
 
 /// Bluetooth init sequence: multitouch-enable then host-click ON.
@@ -881,6 +891,18 @@ mod tests {
             *rec.sent.borrow(),
             vec![vec![0x02, 0x01], vec![0x21, 0x01], vec![0x99, 0x82, 0x23],]
         );
+    }
+
+    #[test]
+    fn stopping_gives_the_click_back_and_keeps_multitouch() {
+        for (transport, off) in [
+            (Transport::Usb, vec![0x21, 0x00]),
+            (Transport::Bluetooth, vec![0xF2, 0x21, 0x00]),
+        ] {
+            let rec = Recorder::default();
+            release_host_click(&rec, transport).unwrap();
+            assert_eq!(*rec.sent.borrow(), [off], "{transport:?}");
+        }
     }
 
     #[test]
