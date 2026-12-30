@@ -1435,13 +1435,14 @@ fn verify_attach_stream(chosen: &str) {
 pub fn init_node(
     dev: &DiscoveredDevice,
     polling_hz: u32,
+    host_click: bool,
     ready_hub: &DeviceReadyHub,
 ) -> Result<DeviceReadyEvent> {
     match dev.transport {
         Transport::Bluetooth => {
             // BT init reports (F1 02 01 + F2 21 01) go out best-effort
             // inside init_bluetooth, before the proxy attach below.
-            let ev = init::init_bluetooth(&dev.devnode);
+            let ev = init::init_bluetooth(&dev.devnode, host_click);
             ready_hub.emit(&ev);
             Ok(ev)
         }
@@ -1474,6 +1475,9 @@ pub fn init_node(
                 outcome.iface,
                 outcome.polling,
             );
+            if !host_click {
+                init::set_host_click(&sender, Transport::Usb, false)?;
+            }
             let ev = init::usb_ready(&dev.devnode);
             ready_hub.emit(&ev);
             Ok(ev)
@@ -1617,6 +1621,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
             // `enhanced_clicks` was turned on it also attaches the session,
             // right after `apply_config` saw the trackpad idle.
             let tick = next.device != cfg.device || (next.enhanced_clicks && !cfg.enhanced_clicks);
+            if next.enhanced_clicks != cfg.enhanced_clicks {
+                watch.set_host_click(next.enhanced_clicks);
+            }
             cfg = next;
             if tick {
                 watch.tick(&cfg, &ready_hub, &needs_attach);
@@ -1715,20 +1722,8 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         outcome.pump_join_timed_out,
         outcome.cleanup_incomplete
     );
-    // Also after a failed shutdown: the grab ends with the process. And also when
-    // setup failed, which can be after host-click was turned on.
-    for state in &watch.known {
-        let DiscoveredDevice {
-            devnode, transport, ..
-        } = &state.dev;
-        let sender = HidrawSender {
-            devnode: devnode.clone(),
-        };
-        match init::release_host_click(&sender, *transport) {
-            Ok(()) => log::info!("{devnode}: the trackpad clicks by itself again"),
-            Err(e) => log::warn!("{devnode}: cannot give the click back: {e:#}"),
-        }
-    }
+    // Also after a failed shutdown: the grab ends with the process.
+    watch.set_host_click(false);
     if outcome.worker_panicked {
         anyhow::bail!("pump worker thread panicked; see earlier errors");
     }
@@ -1884,7 +1879,7 @@ fn reconnect_classified_node(
                 let sender = HidrawSender {
                     devnode: devnode.to_string(),
                 };
-                init::release_host_click(&sender, transport)?;
+                init::set_host_click(&sender, transport, false)?;
                 log::info!("BT {devnode}: disengage, host-click F2 21 00");
                 return Ok(());
             }
@@ -1909,7 +1904,7 @@ fn reconnect_classified_node(
                     "BT {devnode}: skipping polling rate (unsupported on Bluetooth; USB-first)"
                 );
             }
-            init::init_bluetooth(devnode);
+            init::init_bluetooth(devnode, cfg.enhanced_clicks);
             Ok(())
         }
         Transport::Usb => {
@@ -1938,6 +1933,9 @@ fn reconnect_classified_node(
                 outcome.iface,
                 outcome.polling,
             );
+            if !cfg.enhanced_clicks {
+                init::set_host_click(&sender, Transport::Usb, false)?;
+            }
             Ok(())
         }
     }
@@ -1994,7 +1992,11 @@ pub fn run_resume(
             resume::empty_scan_recovery_hint()
         );
     }
-    Ok(resume::run_resume_scan(&devs, polling_hz))
+    Ok(resume::run_resume_scan(
+        &devs,
+        polling_hz,
+        cfg.enhanced_clicks,
+    ))
 }
 
 /// One daemon tick action, for logs/tests.
@@ -2088,6 +2090,18 @@ trait WatchHardware {
     /// ([`resume::resume_bt_node`]): idempotent re-send, never fails the
     /// pass, emits nothing.
     fn resume_bt(&self, devnode: &str) -> resume::ResumeAction;
+    fn set_host_click(&self, dev: &DiscoveredDevice, on: bool);
+}
+
+/// Best-effort [`init::set_host_click`].
+fn set_host_click(dev: &DiscoveredDevice, on: bool) {
+    let sender = HidrawSender {
+        devnode: dev.devnode.clone(),
+    };
+    match init::set_host_click(&sender, dev.transport, on) {
+        Ok(()) => log::debug!("{}: host-click {on}", dev.devnode),
+        Err(e) => log::warn!("{}: cannot set host-click to {on}: {e:#}", dev.devnode),
+    }
 }
 
 struct LiveWatchHardware<'a> {
@@ -2097,7 +2111,12 @@ struct LiveWatchHardware<'a> {
 
 impl WatchHardware for LiveWatchHardware<'_> {
     fn initialize(&self, dev: &DiscoveredDevice) -> Result<()> {
-        init_node(dev, self.cfg.device.polling_rate, self.hub)?;
+        init_node(
+            dev,
+            self.cfg.device.polling_rate,
+            self.cfg.enhanced_clicks,
+            self.hub,
+        )?;
         Ok(())
     }
     fn verify(&self, devnode: &str) -> Result<bool> {
@@ -2107,16 +2126,28 @@ impl WatchHardware for LiveWatchHardware<'_> {
         resume::resume_usb_node(
             devnode,
             self.cfg.device.polling_rate,
+            self.cfg.enhanced_clicks,
             Some(self.hub),
             verify,
         )
     }
     fn resume_bt(&self, devnode: &str) -> resume::ResumeAction {
-        resume::resume_bt_node(devnode)
+        resume::resume_bt_node(devnode, self.cfg.enhanced_clicks)
+    }
+    fn set_host_click(&self, dev: &DiscoveredDevice, on: bool) {
+        set_host_click(dev, on);
     }
 }
 
 impl ResumeWatch {
+    /// Set host-click on every known trackpad, also when its setup failed: that
+    /// can be after host-click was turned on.
+    fn set_host_click(&self, on: bool) {
+        for state in &self.known {
+            set_host_click(&state.dev, on);
+        }
+    }
+
     /// Seed with successfully initialized devices only. Production starts
     /// empty and processes its boot scan through the same retry path.
     pub fn new(initial: &[DiscoveredDevice]) -> Self {
@@ -2313,6 +2344,11 @@ impl ResumeWatch {
             }
             let verify = hardware.verify(&dev.devnode);
             if !resume::needs_reinit(&verify) {
+                if !cfg.enhanced_clicks {
+                    // `ltd reconnect` and `ltd resume` do not know the user's
+                    // own file and may have turned it on.
+                    hardware.set_host_click(dev, false);
+                }
                 state.unreadable_streak = 0;
                 actions.push(TickAction::UpToDate(dev.devnode.clone()));
                 continue;
@@ -2395,7 +2431,7 @@ impl ResumeWatch {
             {
                 let event = match state.dev.transport {
                     Transport::Usb => init::usb_ready(&state.dev.devnode),
-                    Transport::Bluetooth => init::init_bluetooth(&state.dev.devnode),
+                    Transport::Bluetooth => init::init_bluetooth(&state.dev.devnode, true),
                 };
                 ready_hub.emit(&event);
                 actions.push(TickAction::AttachmentRetried(state.dev.devnode.clone()));
@@ -2414,7 +2450,7 @@ mod tests {
     use crate::init::ReadyKind;
     use crate::proxy::{ClickProxy, GrabDevice, LogHaptic, ProxySettings, UinputSink};
     use crate::pump::{HidrawSource, ScriptReader, ScriptStep};
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
@@ -2544,6 +2580,7 @@ mod tests {
         reinits: Cell<usize>,
         bt_reinits: Cell<usize>,
         bt_detached: Cell<bool>,
+        host_clicks: RefCell<Vec<(String, bool)>>,
     }
     impl<'a> TestHardware<'a> {
         fn new(hub: &'a DeviceReadyHub) -> Self {
@@ -2557,12 +2594,13 @@ mod tests {
                 reinits: Cell::new(0),
                 bt_reinits: Cell::new(0),
                 bt_detached: Cell::new(false),
+                host_clicks: RefCell::default(),
             }
         }
         fn ready(&self, dev: &DiscoveredDevice) {
             self.hub.emit(&match dev.transport {
                 Transport::Usb => init::usb_ready(&dev.devnode),
-                Transport::Bluetooth => init::init_bluetooth(&dev.devnode),
+                Transport::Bluetooth => init::init_bluetooth(&dev.devnode, true),
             });
         }
     }
@@ -2598,12 +2636,37 @@ mod tests {
             let _ = devnode;
             resume::ResumeAction::Reinitialized
         }
+        fn set_host_click(&self, dev: &DiscoveredDevice, on: bool) {
+            let sent = (dev.devnode.clone(), on);
+            self.host_clicks.borrow_mut().push(sent);
+        }
     }
 
     fn enhanced_config() -> Config {
         Config {
             enhanced_clicks: true,
             ..Config::default()
+        }
+    }
+
+    #[test]
+    fn with_the_click_engine_off_usb_trackpads_keep_clicking_by_themselves() {
+        // A one-shot may have turned host-click on. Bluetooth is set up again
+        // on every pass anyway.
+        for (enhanced_clicks, expected) in [(false, vec![("/dev/hidraw1", false)]), (true, vec![])]
+        {
+            let hub = hub();
+            let hardware = TestHardware::new(&hub);
+            let cfg = Config {
+                enhanced_clicks,
+                ..Config::default()
+            };
+            let mut watch = ResumeWatch::new(&fixture_devs());
+            let never = |_: &str| false;
+            watch.tick_with_hardware(&cfg, &hub, fixture_devs(), &never, &hardware);
+            let sent = hardware.host_clicks.borrow();
+            let sent: Vec<_> = sent.iter().map(|(node, on)| (node.as_str(), *on)).collect();
+            assert_eq!(sent, expected, "{enhanced_clicks}");
         }
     }
 
@@ -3527,7 +3590,7 @@ mod tests {
             product_id: 0x0324,
             transport: Transport::Bluetooth,
         };
-        let ev = init_node(&dev, 110, &hub).unwrap();
+        let ev = init_node(&dev, 110, true, &hub).unwrap();
         assert_eq!(ev.transport, Transport::Bluetooth);
         assert_eq!(ev.kind, crate::init::ReadyKind::Ready);
     }
@@ -3704,8 +3767,8 @@ mod tests {
         // No daemon/proxy listener: init remains hardware-only, even at an
         // invalid USB rate. No enhanced path exists to replace native input.
         let first = devs.pop().unwrap();
-        let ev = init_node(&first, 0, &hub).unwrap();
-        assert_eq!(ev, init::init_bluetooth(&first.devnode));
+        let ev = init_node(&first, 0, true, &hub).unwrap();
+        assert_eq!(ev, init::init_bluetooth(&first.devnode, true));
         hub.subscribe(|_| panic!("simulated attachment failure"));
         let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
         let capture = Arc::clone(&seen);
@@ -3715,7 +3778,7 @@ mod tests {
             ..first.clone()
         };
         for dev in [&first, &second] {
-            init_node(dev, 0, &hub).unwrap();
+            init_node(dev, 0, true, &hub).unwrap();
         }
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 2);

@@ -243,7 +243,8 @@ haptic feedback. All fingers must lift before the next gesture.
 
 ## Gate semantics (`enhanced_clicks`)
 
-- `false`: device works via init alone — plain kernel/libinput passthrough.
+- `false`: device works via init alone — plain kernel/libinput passthrough,
+  and the trackpad clicks by itself.
   The proxy still subscribes but short-circuits to passthrough; all `[pointer]` /
   `[click]` / `[haptics]` / `[force]` / `[slide]` / `[gesture]` / `[spoof]` / `[touchpad]` tuning is parsed
   but **not acted on**. `[device]` still acts.

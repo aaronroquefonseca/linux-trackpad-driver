@@ -22,7 +22,8 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 - Bluetooth bring-up is single-node, without rate tuning (`init_bluetooth` in
   `src/init.rs`).
 - Init switches the trackpad to host clicks: it waits for the driver to click for
-  it. When the daemon stops it switches that off (`release_host_click`), or the
+  it. With `enhanced_clicks = false` and when the daemon stops, `set_host_click`
+  switches that off, or the
   trackpad could not click until it is switched off and on. A crash or `kill -9`
   skips this; `ltd reconnect <node> -d` does it by hand.
 - Polling is an Apple-USB-only setting (default 110 Hz, usable 16..110):
