@@ -3813,7 +3813,7 @@ mod tests {
                 product_id: 0x0324,
                 transport: Transport::Bluetooth,
             };
-            crate::daemon::init_node(&dev, 110, &hub).unwrap();
+            crate::daemon::init_node(&dev, 110, true, &hub).unwrap();
             assert_eq!(grab.is_grabbed(), should_grab);
             {
                 let mut px = px.lock().unwrap();
@@ -3829,7 +3829,7 @@ mod tests {
             // A hardware-only helper must also leave an active grab alone.
             let node = tempfile::NamedTempFile::new().unwrap();
             assert_eq!(
-                crate::resume::resume_bt_node(node.path().to_str().unwrap()),
+                crate::resume::resume_bt_node(node.path().to_str().unwrap(), true),
                 crate::resume::ResumeAction::UpToDate
             );
             assert_eq!(grab.is_grabbed(), should_grab);
