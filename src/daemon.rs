@@ -2140,9 +2140,10 @@ impl WatchHardware for LiveWatchHardware<'_> {
 }
 
 impl ResumeWatch {
-    /// Set host-click on every trackpad this daemon has set up.
+    /// Set host-click on every known trackpad, also when its setup failed: that
+    /// can be after host-click was turned on.
     fn set_host_click(&self, on: bool) {
-        for state in self.known.iter().filter(|state| state.initialized) {
+        for state in &self.known {
             set_host_click(&state.dev, on);
         }
     }
