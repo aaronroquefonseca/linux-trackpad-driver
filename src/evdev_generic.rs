@@ -579,7 +579,7 @@ impl<I: PadIo> EvdevPad<I> {
         }
         // A clickpad's one button is under the fingers, so libinput works out
         // right and middle from them. With pressure clicks this driver does
-        // that, as on the Apple pad, and the desktop must see three buttons.
+        // that, as on the Apple pad, and sends them from a mouse node.
         let clickpad = info.is_clickpad();
         let mut props = vec![INPUT_PROP_POINTER];
         if thresholds.is_none() {
@@ -592,6 +592,8 @@ impl<I: PadIo> EvdevPad<I> {
                 .into_iter()
                 .filter(|&prop| info.props.has(prop)),
             );
+        } else if clickpad {
+            props.push(INPUT_PROP_BUTTONPAD);
         }
         let mut keys = vec![
             BTN_LEFT,
@@ -605,7 +607,7 @@ impl<I: PadIo> EvdevPad<I> {
         keys.extend(
             [BTN_RIGHT, BTN_MIDDLE]
                 .into_iter()
-                .filter(|&key| info.keys.has(key) || thresholds.is_some()),
+                .filter(|&key| info.keys.has(key) || (thresholds.is_some() && !clickpad)),
         );
         let mirror = PadMirror {
             name: info.name.clone(),

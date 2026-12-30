@@ -66,10 +66,7 @@ impl Rig {
             broken: Arc::clone(&broken),
             own: Wire::default(),
         };
-        let mut sink = DualSink::new(pointer, extras);
-        if needs_mouse_extras(&info, pad.pressure_active()) {
-            sink = sink.with_mouse_extras();
-        }
+        let sink = pad_sink(pointer, extras, &info, pad.pressure_active());
         let geometry = pad.geometry();
         let mut proxy = TestProxy::new(ProxySettings::from(&cfg), grab, sink, LogHaptic, pad)
             .with_native_pad(geometry, info.kernel_lifts_late);

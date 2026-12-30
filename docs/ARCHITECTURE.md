@@ -84,8 +84,7 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   properties, and passes on its pressure, size and palm values unchanged.
   libinput and the desktop then apply the same internal/external handling,
   disable-while-typing, quirks and per-device settings. It is not tagged
-  external like the Apple node. With pressure clicks on it drops the buttonpad
-  property and adds right and middle buttons, since the driver picks the button.
+  external like the Apple node.
 - Motion smoothing and five-finger gestures are the proxy's own, with the pad's
   resolution for distances. An evdev pad sends nothing while no finger moves,
   so `MotionResampler` treats a gap as a rest, not as a late report.
@@ -107,7 +106,8 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   from actions come from the extras node, which is then a mouse too (bus
   virtual, so it does not count as an external one). The virtual pad sends only
   the pad's own press.
-- The virtual Magic Trackpad is a clickpad too, so a second finger keeps
+- The virtual Magic Trackpad is a clickpad too, and so is a laptop clickpad with
+  pressure clicks, so a second finger keeps
   dragging during a click and the desktop's button areas work. There the pad's
   own press is a plain `left` click with one finger shown (`is_pad_press`).
   With more, libinput would choose the button by finger count; combos, slides

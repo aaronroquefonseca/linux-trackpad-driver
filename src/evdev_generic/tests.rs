@@ -170,7 +170,7 @@ fn fingers_just_above_a_macbook_trackpad_do_not_touch() {
 }
 
 #[test]
-fn virtual_twin_repeats_the_pad_and_shows_buttons_only_with_pressure_clicks() {
+fn virtual_twin_repeats_the_pad_and_stays_a_clickpad() {
     let (_, l0) = open(&Node::new(), &l0_device(), &config(0, 0, 0));
     assert_eq!(l0.name, l0_device().name);
     assert_eq!(l0.id, l0_device().id);
@@ -193,8 +193,8 @@ fn virtual_twin_repeats_the_pad_and_shows_buttons_only_with_pressure_clicks() {
     }
     let (pad, mirror) = open(&Node::new(), &l1_device(), &config(200, 100, 0));
     assert!(pad.pressure_active() && !pad.force_active());
-    assert_eq!(mirror.props, [INPUT_PROP_POINTER]);
-    assert!(mirror.keys.contains(&BTN_RIGHT) && mirror.keys.contains(&BTN_MIDDLE));
+    assert_eq!(mirror.props, [INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD]);
+    assert!(!mirror.keys.contains(&BTN_RIGHT) && !mirror.keys.contains(&BTN_MIDDLE));
 }
 
 #[test]

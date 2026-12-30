@@ -597,10 +597,15 @@ impl LivePad {
     }
 }
 
-/// Whether the virtual pad is a clickpad, whose buttons libinput reinterprets.
-/// With pressure clicks it has three plain buttons instead.
-fn needs_mouse_extras(pad: &PadInfo, pressure_clicks: bool) -> bool {
-    pad.is_clickpad() && !pressure_clicks
+/// libinput reinterprets the buttons of a clickpad, so `extras` must be a mouse
+/// node for one ([`RealUinput::new_mouse_extras`]).
+fn pad_sink<P, E>(pointer: P, extras: E, pad: &PadInfo, pressure_clicks: bool) -> DualSink<P, E> {
+    let sink = DualSink::new(pointer, extras);
+    match (pad.is_clickpad(), pressure_clicks) {
+        (false, _) => sink,
+        (true, false) => sink.with_mouse_extras(),
+        (true, true) => sink.with_clickpad(),
+    }
 }
 
 /// Take over `pad`. `None` = it is being touched, try again soon.
@@ -655,11 +660,12 @@ fn attach(
 
     let uinput = std::env::var("LTD_UINPUT_NODE").unwrap_or("/dev/uinput".to_string());
     let pointer = RealUinput::new_mirror(&uinput, mirror);
-    let sink = if needs_mouse_extras(pad, click) {
-        DualSink::new(pointer, RealUinput::new_mouse_extras(&uinput)).with_mouse_extras()
+    let extras = if pad.is_clickpad() {
+        RealUinput::new_mouse_extras(&uinput)
     } else {
-        DualSink::new(pointer, RealUinput::new_extras(&uinput))
+        RealUinput::new_extras(&uinput)
     };
+    let sink = pad_sink(pointer, extras, pad, click);
     sink.create_pointer()?;
     if let Err(e) = sink.create_extras() {
         log::warn!("touchpad: no virtual keyboard and mouse, their actions are dropped: {e:#}");

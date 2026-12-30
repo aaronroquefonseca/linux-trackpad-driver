@@ -537,6 +537,15 @@ fn other_buttons_come_from_the_mouse_and_are_no_tap() {
     }
     // Left under two shown fingers would be a right click on the pad.
     let mut cfg = Config::default();
+    cfg.spoof.click.insert(1, 2);
+    let sent = press_on_clickpad(&cfg, &[(1, false), (1, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
+    // And the other way round, one shown finger does not make it a left click.
+    let mut cfg = Config::default();
+    cfg.spoof.click.insert(2, 1);
+    let sent = press_on_clickpad(&cfg, &[(2, false), (2, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_RIGHT), ONE_FRAME.to_vec()]);
+    let mut cfg = Config::default();
     cfg.click.click_2 = "left".into();
     let sent = press_on_clickpad(&cfg, &[(2, false), (2, true), (0, false)]);
     assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);

@@ -400,7 +400,8 @@ force_pressure = 150
 With pressure clicks on, a clickpad's own switch no longer clicks, since one
 press would click twice; separate buttons still work. Values outside the pad's
 range turn pressure clicks off with a warning in the log, and the physical
-click works. For a few pads libinput has a quirk that ignores a right button
+click works. For a few pads that the kernel does not report as clickpads,
+libinput has a quirk that ignores a right button
 (`-BTN_RIGHT` or `+INPUT_PROP_BUTTONPAD` in `/usr/share/libinput`). It also
 applies to the virtual touchpad, so `right` and `middle` from pressure do
 nothing there. Leave `press_pressure = 0` on those.
@@ -440,8 +441,8 @@ repeats, stop it. Without a working pointer, press Ctrl+Alt+F3, log in and run
   **`docs/KEYS.md`** (generated from `src/proxy.rs` + `src/config.rs` +
   kernel headers — read it, not duplicated here).
 
-**Click areas and dragging.** When you click a Magic Trackpad with one finger
-and that action is `"left"`, the desktop handles it as a press of the trackpad.
+**Click areas and dragging.** When you click with one finger and that action
+is `"left"`, the desktop handles it as a press of the trackpad.
 If its touchpad settings offer click areas, pressing the bottom right or bottom
 middle gives a right or middle click. While you hold that click, a second
 finger can continue the drag. Other clicks always do what is set here.
