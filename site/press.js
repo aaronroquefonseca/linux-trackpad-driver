@@ -312,6 +312,9 @@ form.addEventListener("input", () => {
   draw();
 });
 
+// Safari on iPhone shows :active only when the page listens for touches.
+document.addEventListener("touchstart", () => {}, { passive: true });
+
 for (const button of document.querySelectorAll("[data-copy]")) {
   button.addEventListener("click", async () => {
     try {

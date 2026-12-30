@@ -12,6 +12,7 @@
   --force: light-dark(#8a2f4c, #d7708f);
   --button: #ee7657;
   --on-button: #2a0d05;
+  --pressed: light-dark(#cbc8d0, #55525b);
 }
 
 * { box-sizing: border-box; }
@@ -40,7 +41,9 @@ code { font-size: .92em; overflow-wrap: anywhere; }
 .top nav > a:not(.button) { color: var(--muted); text-decoration: none; padding-block: 10px; }
 .top nav > a:not(.button):hover { color: var(--fg); }
 .button { display: inline-block; background: var(--button); color: var(--on-button); text-decoration: none; font-weight: 700; line-height: 1.2; padding: 14px 22px; border-radius: 11px; white-space: nowrap; }
-.button:hover { background: #f58c70; }
+@media (hover: hover) { .button:hover { background: #f58c70; } } /* a phone keeps :hover after a tap */
+.button:active { background: #d9634a; }
+.button, .code button, fieldset input { -webkit-tap-highlight-color: transparent; } /* they have their own pressed look */
 .button.small { padding: 11px 16px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-block: 24px 18px; }
 
@@ -74,13 +77,15 @@ fieldset span { display: block; padding: 10px; background: var(--card); }
 .tune fieldset label:first-of-type span { border-radius: 10px 0 0 10px; }
 .tune fieldset label:last-of-type span { border-radius: 0 10px 10px 0; }
 fieldset input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+fieldset input:active + span { background: var(--pressed); }
 fieldset input:checked + span { background: var(--button); color: var(--on-button); font-weight: 700; }
 fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offset: 2px; }
 
 .code { position: relative; margin-block: 10px; background: light-dark(#fff, #1b1a1d); border-radius: 12px; }
 .code pre { padding: 14px 84px 14px 16px; overflow-x: auto; font-size: .875rem; line-height: 1.55; }
 .code button { position: absolute; top: 7px; right: 7px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--tile); color: var(--fg); font: 600 .875rem "Schibsted Grotesk", system-ui, sans-serif; cursor: pointer; }
-.code button:hover { background: var(--line); }
+@media (hover: hover) { .code button:hover { background: var(--line); } }
+.code button:active { background: var(--pressed); }
 
 /* What it adds */
 .compare { width: 100%; border-collapse: collapse; text-align: left; font-size: 1.125rem; }
