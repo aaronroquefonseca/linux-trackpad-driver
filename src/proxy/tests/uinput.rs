@@ -666,16 +666,18 @@ fn a_drag_never_runs_out_of_room() {
     }
     strokes.push([&hold[..], &[(2, 3000)]].concat());
     strokes.push([&hold[..], &[(2, 3000), (3, -500)]].concat());
-    for (positions, travel) in [(both.collect::<Vec<_>>(), 6000), (strokes, 3 * 4800)] {
+    // One stroke has room anyway, as the shown contact is where a finger is.
+    for (positions, travel, resets) in [(both.collect::<Vec<_>>(), 6000, 0), (strokes, 3 * 4800, 3)]
+    {
         let (x, tools) = drag_on_clickpad(&cfg, &positions);
-        // Going back to the middle shows four contacts, so it is not motion.
+        // Going to another place shows four contacts, so it is not motion.
         let steps: Vec<i32> = x.windows(2).map(|x| x[1] - x[0]).collect();
         let back = steps.iter().filter(|&&step| step < 0).count();
         let four = tools
             .iter()
             .filter(|&&tool| tool == BTN_TOOL_QUADTAP)
             .count();
-        assert!(back >= 1 && back <= 2 * four, "{steps:?}");
+        assert!(four <= resets && back <= 2 * four, "{four} {steps:?}");
         assert!(!tools.contains(&BTN_TOOL_DOUBLETAP));
         let moved: i32 = steps.iter().filter(|&&step| step == 100).sum();
         // Lost: the rest before the start and a report or two each time.
@@ -688,6 +690,38 @@ fn a_drag_never_runs_out_of_room() {
             "{steps:?}"
         );
     }
+}
+
+#[test]
+fn a_drag_follows_one_finger() {
+    let mut cfg = Config::default();
+    cfg.pointer.output_rate_hz = Some(0);
+    let mm = POSITION_RES_X;
+    let moved = |positions: &[Vec<(u8, i32)>]| {
+        let (x, _) = drag_on_clickpad(&cfg, positions);
+        (x.last().unwrap() - x[0], x)
+    };
+    // Uneven fingers, each ahead in turn: neither adds to the other.
+    let uneven = |i: i32| vec![(0, i * mm + i % 2 * mm / 2), (1, 1000 + i * mm)];
+    let (sum, x) = moved(&(0..=20).map(uneven).collect::<Vec<_>>());
+    assert!((18 * mm..=20 * mm).contains(&sum), "{x:?}");
+    // The trackpad saw two fingers as one contact in between. It jumps when
+    // they part, and back when they meet.
+    let hop = [
+        vec![vec![(0, 0), (1, 1000)]; 3],
+        vec![vec![(0, -4 * mm), (1, 1000), (2, 4 * mm)]; 3],
+        vec![vec![(0, 0), (1, 1000)]; 3],
+    ];
+    let (_, x) = moved(&hop.concat());
+    assert!(x.iter().all(|&at| at == x[0]), "{x:?}");
+    // Also in the middle of a drag, and when the followed finger lifts.
+    let mut drag: Vec<_> = (0..=10)
+        .map(|i| vec![(0, i * mm), (1, 1000 + i * mm)])
+        .collect();
+    drag.extend((11..=20).map(|i| vec![(1, 1000 + 4 * mm + i * mm)]));
+    let (sum, x) = moved(&drag);
+    assert!((17 * mm..=20 * mm).contains(&sum), "{x:?}");
+    assert!(x.windows(2).all(|x| x[1] - x[0] <= mm), "{x:?}");
 }
 
 /// Two fingers rest at the right while the pressure changes; how far the one

@@ -439,15 +439,20 @@ struct VirtualContact {
 
 /// While a clickpad is pressed, libinput lets all fingers move the pointer. It
 /// does not know of presses sent from the mouse node, so the driver shows one
-/// contact instead, which moves along with the fingers.
+/// contact instead, which moves along with one of the fingers.
 struct ButtonDrag {
-    /// Touching real contacts by id: where they landed and where they are.
+    /// Touching real contacts by id: where they were when a finger last went
+    /// [`DRAG_START_MM`], and where they are.
     fingers: HashMap<u8, [(i32, i32); 2]>,
-    /// The shown contact.
+    /// The finger to follow. Another one takes over when it moves and this one
+    /// rests.
+    leader: u8,
+    /// The shown contact. It starts where the leader is, so that one stroke
+    /// always has room.
     at: (i32, i32),
-    /// `at` came close to the edge and went back to the middle of the pad.
-    /// Showing another count for one frame keeps libinput from seeing that as
-    /// motion. Not two contacts, it would go on scrolling with them.
+    /// `at` was running out of room and went to the leader. Showing another
+    /// count for one frame keeps libinput from seeing that as motion. Not two
+    /// contacts, it would go on scrolling with them.
     recentered: bool,
     /// Moved far enough to not be the click itself, which must not pick an
     /// entry of the menu it opens. libinput waits for the same distance.
@@ -455,52 +460,81 @@ struct ButtonDrag {
 }
 
 impl ButtonDrag {
-    /// Starts in the middle of the pad, to have room in every direction.
     fn new(fingers: &[&FingerContact], pad: &PadGeometry) -> Self {
         Self {
             fingers: fingers.iter().map(|f| (f.id, [(f.x, f.y); 2])).collect(),
-            at: Self::middle(pad),
+            leader: fingers[0].id,
+            at: Self::inside((fingers[0].x, fingers[0].y), pad),
             recentered: false,
             moving: false,
         }
     }
 
-    fn middle(pad: &PadGeometry) -> (i32, i32) {
-        let middle = |axis: clicks::AxisRange| axis.min + (axis.max - axis.min) / 2;
-        (middle(pad.x), middle(pad.y))
+    /// libinput may ignore a contact that starts at the edge.
+    fn inside((x, y): (i32, i32), pad: &PadGeometry) -> (i32, i32) {
+        let inside = |at: i32, axis: clicks::AxisRange| {
+            let edge = DRAG_EDGE_MM * axis.resolution;
+            at.max(axis.min + edge).min(axis.max - edge)
+        };
+        (inside(x, pad.x), inside(y, pad.y))
     }
 
     /// `shown` is where the contact was shown last.
     fn follow(&mut self, fingers: &[&FingerContact], shown: Option<(i32, i32)>, pad: &PadGeometry) {
-        self.fingers
-            .retain(|id, _| fingers.iter().any(|f| f.id == *id));
-        // Fingers that move together count once, and one that moves while the
-        // others rest counts fully. Opposite motion cancels out.
-        let (mut most, mut least) = ((0, 0), (0, 0));
+        self.recentered = false;
+        let mm = |(ax, ay): (i32, i32), (bx, by): (i32, i32)| {
+            let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
+            mm(ax - bx, pad.x).hypot(mm(ay - by, pad.y))
+        };
+        let known = |f: &&&FingerContact| self.fingers.contains_key(&f.id);
+        if fingers.len() != self.fingers.len() || !fingers.iter().all(|f| known(&f)) {
+            // The trackpad reports fingers close together as one contact in
+            // between, which jumps when they part or meet.
+            self.fingers = fingers.iter().map(|f| (f.id, [(f.x, f.y); 2])).collect();
+            if !self.fingers.contains_key(&self.leader) {
+                self.leader = fingers[0].id;
+            }
+            return;
+        }
+        let (mut furthest, mut most, mut own) = (self.leader, 0.0, 0.0);
         for f in fingers {
             let now = (f.x, f.y);
             let Some([from, last]) = self.fingers.get_mut(&f.id) else {
-                self.fingers.insert(f.id, [now; 2]);
                 continue;
             };
-            let (dx, dy) = (now.0 - last.0, now.1 - last.1);
-            most = (most.0.max(dx), most.1.max(dy));
-            least = (least.0.min(dx), least.1.min(dy));
-            let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
-            let moved = mm(now.0 - from.0, pad.x).hypot(mm(now.1 - from.1, pad.y));
-            self.moving |= moved >= DRAG_START_MM;
+            if f.id == self.leader {
+                self.at.0 += now.0 - last.0;
+                self.at.1 += now.1 - last.1;
+                own = mm(now, *from);
+            }
+            if mm(now, *from) > most {
+                (furthest, most) = (f.id, mm(now, *from));
+            }
             *last = now;
         }
-        self.at.0 += most.0 + least.0;
-        self.at.1 += most.1 + least.1;
+        if most >= DRAG_START_MM {
+            self.moving = true;
+            if own < most / 2.0 {
+                self.leader = furthest;
+            }
+            for [from, last] in self.fingers.values_mut() {
+                *from = *last;
+            }
+        }
         // Not before the drag moves: libinput would hold back its first motion.
         let near_edge = |at: i32, axis: clicks::AxisRange| {
             (at - axis.min).min(axis.max - at) < DRAG_EDGE_MM * axis.resolution
         };
-        self.recentered =
-            self.moving && shown.is_some_and(|(x, y)| near_edge(x, pad.x) || near_edge(y, pad.y));
-        if self.recentered {
-            self.at = Self::middle(pad);
+        let (Some(shown), Some([_, leader])) = (shown, self.fingers.get(&self.leader)) else {
+            return;
+        };
+        let leader = Self::inside(*leader, pad);
+        if self.moving
+            && (near_edge(shown.0, pad.x) || near_edge(shown.1, pad.y))
+            && mm(leader, shown) > f64::from(DRAG_EDGE_MM)
+        {
+            self.recentered = true;
+            self.at = leader;
         }
     }
 }
