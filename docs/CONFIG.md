@@ -447,6 +447,11 @@ If its touchpad settings offer click areas, pressing the bottom right or bottom
 middle gives a right or middle click. While you hold that click, a second
 finger can continue the drag. Other clicks always do what is set here.
 
+A click with several fingers that presses a mouse button drags too: hold it and
+move the fingers. The pointer rests for the first 1.5 mm, so a normal right
+click does not slip onto an entry of the menu. To scroll while holding the
+button instead, set the real count in `[spoof.click]`, for example `2 = 2`.
+
 ## Per-binding timing
 
 All fifteen `click_N`, `force_N`, and `slide_N` settings and the three

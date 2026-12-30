@@ -360,6 +360,11 @@ pub struct ClickProxy<G, U, H, S> {
     /// libinput no longer takes this touch for a tap: it saw a press of the
     /// pad or a fourth finger. Until all fingers lift.
     tap_over: bool,
+    /// The `BTN_LEFT` that is down went out as the pad's own press.
+    pad_press: bool,
+    /// Several fingers hold a button that libinput does not see as a press of
+    /// the pad.
+    drag: Option<ButtonDrag>,
     /// Hardware/synthetic contact id owning each live virtual slot. Report
     /// ordering and hovering contacts must never move a touching contact.
     contact_slots: [Option<VirtualContact>; 16],
@@ -432,6 +437,19 @@ struct VirtualContact {
     tracking_id: u16,
 }
 
+/// While a clickpad is pressed, libinput lets all fingers move the pointer. It
+/// does not know of presses sent from the mouse node, so the driver shows one
+/// contact in the middle of the fingers instead.
+struct ButtonDrag {
+    /// Touching real ids and their center when they were first seen.
+    from: (u16, (i32, i32)),
+    /// Moved far enough to not be the click itself, which must not pick an
+    /// entry of the menu it opens. libinput waits for the same distance.
+    moving: bool,
+}
+
+const DRAG_START_MM: f64 = 1.5;
+
 struct PendingButtons {
     /// A same-action handoff transfers ownership; continuous levels can
     /// also share a pending button without bypassing the original gap.
@@ -493,6 +511,8 @@ where
             auto_rate: None,
             spoof_key: None,
             tap_over: false,
+            pad_press: false,
+            drag: None,
             contact_slots: [None; 16],
             next_tracking_id: 1,
             max_slot: 0,
@@ -873,6 +893,7 @@ where
         self.contact_slots.fill(None);
         self.spoof_key = None;
         self.tap_over = false;
+        self.drag = None;
         self.max_slot = 0;
         self.pump_ready = false;
         self.attached = false;
@@ -1477,6 +1498,7 @@ where
         let down = held_left || self.physical_left_down;
         if down != self.btn_left_down {
             self.uinput.emit(EV_KEY, BTN_LEFT, i32::from(down))?;
+            self.pad_press = false;
             self.btn_left_down = down;
         }
         Ok(())
@@ -1678,8 +1700,10 @@ where
                 {
                     self.uinput.press_pad()?;
                     self.tap_over = true;
+                    self.pad_press = true;
                 } else {
                     self.uinput.emit(ty, code, 1)?;
+                    self.pad_press = false;
                 }
                 self.btn_left_down = true;
             }
@@ -1721,6 +1745,44 @@ where
         let shown = cfg.spoofed_count("click", real.count().min(255) as u8);
         !Self::partition_combo_keys(&press.action).1.is_empty()
             && !Self::is_pad_press(press, shown.into())
+    }
+
+    /// Follow a drag with several fingers on a button from the mouse node.
+    /// A spoofed count for the press (also the real one, `2 = 2`) turns it off.
+    fn track_drag(&mut self, frame: &TouchFrame, cfg: &Config, status: &str) {
+        let clickpad = self.uinput.hides_buttons() || self.uinput.clickpad_button().is_some();
+        let on_mouse = |&(_, code): &(u16, u16)| match code {
+            BTN_LEFT => !self.pad_press,
+            _ => matches!(code, BTN_RIGHT | BTN_MIDDLE),
+        };
+        let mut held = self.held_first.iter().chain(&self.held_force);
+        let touching = || frame.fingers.iter().filter(|f| clicks::touch_present(f));
+        let count = touching().count();
+        let held = clickpad && status != "slide" && count > 0 && held.any(on_mouse);
+        if !held || cfg.spoof_cell(status, count.min(255) as u8) != 0 {
+            self.drag = None;
+            return;
+        }
+        if count == 1 && self.drag.is_none() {
+            return;
+        }
+        let ids = touching().fold(0u16, |mask, f| mask | 1 << (f.id & 15));
+        let center = |axis: fn(&FingerContact) -> i32| {
+            (touching().map(|f| i64::from(axis(f))).sum::<i64>() / count as i64) as i32
+        };
+        let center = (center(|f| f.x), center(|f| f.y));
+        let geometry = self.geometry();
+        let drag = self.drag.get_or_insert(ButtonDrag {
+            from: (ids, center),
+            moving: false,
+        });
+        if drag.from.0 != ids {
+            drag.from = (ids, center);
+        }
+        let (_, from) = drag.from;
+        let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
+        let moved = mm(center.0 - from.0, geometry.x).hypot(mm(center.1 - from.1, geometry.y));
+        drag.moving |= moved >= DRAG_START_MM;
     }
 
     /// The level's own haptic pulse for a cut staged press.
@@ -2136,7 +2198,9 @@ where
         // A possible gesture shows its real contacts at rest: only their raw
         // anchors advance, so motion resumes without a jump if it was none.
         let quiet = self.gestures.is_quiet();
-        let speed = if quiet { 0 } else { cfg.pointer.speed };
+        self.track_drag(frame, cfg, status);
+        let resting = quiet || self.drag.as_ref().is_some_and(|drag| !drag.moving);
+        let speed = if resting { 0 } else { cfg.pointer.speed };
         let mapped = if quiet {
             real_touching.min(255) as u8
         } else if hidden_press {
@@ -2145,6 +2209,8 @@ where
             self.tap_over = true;
             cfg.spoofed_count(status, real_touching.min(255) as u8)
                 .max(4)
+        } else if self.drag.is_some() {
+            1
         } else {
             cfg.spoofed_count(status, real_touching.min(255) as u8)
         };
