@@ -40,13 +40,11 @@ fn uinput_setup_is_type_b_pointer_no_ff() {
         &(ABS_MT_POSITION_Y, -2478, 2587, POSITION_RES_Y)
     );
     assert!(get(ABS_MT_ORIENTATION).2 >= 3);
-    // Pointer node: EXACTLY the 9 classification-safe key bits
-    // (old-service parity). Any keyboard code here reclassifies the
+    // Pointer node: EXACTLY the classification-safe key bits and, as on any
+    // clickpad, no button but left. Any keyboard code here reclassifies the
     // node as KEYBOARD and kills the cursor (owner hardware 2026-10-16).
     let mut want = vec![
         BTN_LEFT,
-        BTN_RIGHT,
-        BTN_MIDDLE,
         BTN_TOUCH,
         BTN_TOOL_FINGER,
         BTN_TOOL_DOUBLETAP,
@@ -93,8 +91,7 @@ fn uinput_setup_is_type_b_pointer_no_ff() {
 #[test]
 fn extras_keybits_cover_every_combo_code() {
     // Every code the shared token table can produce must be advertisable
-    // on exactly one node: pointer-routed buttons on the pointer node,
-    // everything else on extras. Candidate universe is the shared token
+    // on a node: left on the pointer node, everything else on extras. Candidate universe is the shared token
     // universe plus printable singles and f0..=f99 (unknowns must stay
     // unmapped), so a newly mapped token breaks here until its node
     // covers it.
@@ -106,7 +103,7 @@ fn extras_keybits_cover_every_combo_code() {
         candidates.push(format!("f{n}"));
     }
     let pointer = pointer_keybits();
-    let extras = extras_keybits();
+    let extras = RealUinput::create_plan_for(UinputRole::MouseExtras);
     let mut covered = 0;
     for cand in &candidates {
         let Some((ty, code)) = key_token_to_code(cand) else {
@@ -114,7 +111,8 @@ fn extras_keybits_cover_every_combo_code() {
         };
         assert_eq!(ty, EV_KEY, "non-EV_KEY mapping for '{cand}'");
         assert!(
-            pointer.contains(&code) || extras.contains(&code),
+            pointer.contains(&code)
+                || extras.contains(&CreateOp::Bit(ui_set_keybit(), code.into())),
             "token '{cand}' maps to {code}, advertised on neither node"
         );
         covered += 1;
@@ -168,12 +166,14 @@ fn uinput_create_plan_pins_working_sequence() {
     }
     // Pointer classification rides between the axes and dev-setup
     // (evdev VirtualDeviceBuilder order).
-    assert_eq!(
-        plan[i],
-        CreateOp::Bit(ui_set_propbit(), INPUT_PROP_POINTER as libc::c_int),
-        "propbit INPUT_PROP_POINTER"
-    );
-    i += 1;
+    for prop in [INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD] {
+        assert_eq!(
+            plan[i],
+            CreateOp::Bit(ui_set_propbit(), prop as libc::c_int),
+            "propbit {prop}"
+        );
+        i += 1;
+    }
     assert_eq!(plan[i], CreateOp::DevSetup);
     assert_eq!(plan[i + 1], CreateOp::DevCreate);
     assert_eq!(plan.len(), i + 2);
@@ -473,4 +473,110 @@ fn buttons_from_actions_on_a_clickpad_come_from_a_mouse_node() {
     ] {
         assert!(plan.contains(&bit), "{bit:?}");
     }
+}
+
+#[test]
+fn a_new_clickpad_does_not_remember_the_press_of_the_last_one() {
+    let sink = DualSink::new(FakeUinput::new(), FakeUinput::new()).with_clickpad();
+    sink.press_pad().unwrap();
+    sink.destroy();
+    sink.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    sink.emit(EV_KEY, BTN_LEFT, 0).unwrap();
+    assert_eq!(*sink.extras().events.lock().unwrap(), click(BTN_LEFT));
+}
+
+/// Finger counts per frame, all pressing or all resting; returns what each
+/// node sent of the buttons and how often four fingers were shown.
+fn press_on_clickpad(cfg: &Config, frames: &[(u8, bool)]) -> [Vec<(u16, u16, i32)>; 3] {
+    let sinks = TestSinks::new();
+    let script = frames.iter().map(|&(count, pressing)| {
+        let pressure = if pressing { 200 } else { 10 };
+        let fingers = (0..count).map(|id| finger(id, pressure, i32::from(id) * 1000, 0));
+        Ok(Some(frame(fingers.collect(), 0)))
+    });
+    let mut px = ClickProxy::new(
+        settings(true),
+        SharedGrab(Arc::new(FakeGrab::ok())),
+        sinks.dual().with_clickpad(),
+        SharedHaptic(Arc::new(FakeHaptic::new())),
+        ScriptSource::new(script.collect()),
+    );
+    px.set_pump_ready(true);
+    px.attach(&usb_ready("/dev/hidraw1"));
+    let t0 = std::time::Instant::now();
+    for i in 0..frames.len() {
+        px.handle_frame_at(cfg, spaced_at(t0, i as u64)).unwrap();
+    }
+    let sent = |sink: &FakeUinput, codes: &[u16]| {
+        let events = sink.events.lock().unwrap();
+        let wanted = |e: &&(u16, u16, i32)| e.0 == EV_KEY && codes.contains(&e.1);
+        events.iter().filter(wanted).copied().collect::<Vec<_>>()
+    };
+    let buttons = [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE];
+    let mut four = sent(&sinks.pointer, &[BTN_TOOL_QUADTAP]);
+    four.retain(|e| e.2 == 1);
+    [
+        sent(&sinks.pointer, &buttons),
+        sent(&sinks.extras, &buttons),
+        four,
+    ]
+}
+
+fn click(code: u16) -> Vec<(u16, u16, i32)> {
+    vec![(EV_KEY, code, 1), (EV_KEY, code, 0)]
+}
+
+const ONE_FRAME: [(u16, u16, i32); 1] = [(EV_KEY, BTN_TOOL_QUADTAP, 1)];
+
+#[test]
+fn a_plain_left_click_is_the_pads_own_press() {
+    // The second finger lands during the click, to drag further.
+    let frames = [(1, false), (1, true), (2, true), (2, true), (0, false)];
+    let sent = press_on_clickpad(&Config::default(), &frames);
+    assert_eq!(sent, [click(BTN_LEFT), vec![], vec![]]);
+}
+
+#[test]
+fn other_buttons_come_from_the_mouse_and_are_no_tap() {
+    // libinput ignores right and middle from a clickpad, and a press it does
+    // not see could count as a tap: a fourth finger, once, rules that out.
+    for (count, code) in [(2, BTN_RIGHT), (3, BTN_MIDDLE)] {
+        let frames = [(count, false), (count, true), (count, true), (0, false)];
+        let sent = press_on_clickpad(&Config::default(), &frames);
+        assert_eq!(sent, [vec![], click(code), ONE_FRAME.to_vec()], "{count}");
+    }
+    // Also when fewer are shown than touch.
+    let mut cfg = Config::default();
+    cfg.click.click_4 = "right".into();
+    cfg.spoof.slide.insert(4, 1);
+    cfg.spoof.click.insert(4, 1);
+    let sent = press_on_clickpad(&cfg, &[(4, false), (4, true), (4, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_RIGHT), ONE_FRAME.to_vec()]);
+    // Left under two shown fingers would be a right click on the pad.
+    let mut cfg = Config::default();
+    cfg.spoof.click.insert(1, 2);
+    let sent = press_on_clickpad(&cfg, &[(1, false), (1, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
+    // And the other way round, one shown finger does not make it a left click.
+    let mut cfg = Config::default();
+    cfg.spoof.click.insert(2, 1);
+    let sent = press_on_clickpad(&cfg, &[(2, false), (2, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_RIGHT), ONE_FRAME.to_vec()]);
+    let mut cfg = Config::default();
+    cfg.click.click_2 = "left".into();
+    let sent = press_on_clickpad(&cfg, &[(2, false), (2, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
+}
+
+#[test]
+fn combos_and_slides_on_a_clickpad_use_the_mouse() {
+    let mut combo = Config::default();
+    combo.click.click_1 = "super+left".into();
+    let sent = press_on_clickpad(&combo, &[(1, false), (1, true), (1, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
+
+    let mut slide = Config::default();
+    slide.slide.slide_3 = "left".into();
+    let sent = press_on_clickpad(&slide, &[(3, false), (3, false), (3, false), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
 }

@@ -1309,8 +1309,9 @@ fn spawn_manager(
         RealGrab::new(""),
         DualSink::new(
             RealUinput::new(&uinput_node),
-            RealUinput::new_extras(&uinput_node),
-        ),
+            RealUinput::new_mouse_extras(&uinput_node),
+        )
+        .with_clickpad(),
         AsyncHaptic::new(RealHaptic::new()),
         PumpSource::Idle,
     );

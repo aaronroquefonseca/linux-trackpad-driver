@@ -1,6 +1,8 @@
 //! Virtual uinput devices: ioctl layout, pointer/extras role split
 //! ([`DualSink`]) and the [`RealUinput`] backend.
 
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+
 use super::*;
 
 /// uinput ioctl numbers (linux/uinput.h, `_IOW('U', nr, int)` etc).
@@ -58,8 +60,9 @@ pub const UINPUT_PRODUCT: u16 = 0x0324;
 pub const UINPUT_VERSION: u16 = 1;
 
 /// Which of the two virtual nodes a [`RealUinput`] drives. The pointer
-/// node is the touchpad (MT axes + 9 key bits + `POINTER` prop); extras
-/// is the keyboard outlet (combo codes only, no axes, no prop).
+/// node is the touchpad (MT axes + touch bits + `BTN_LEFT` + the `POINTER` and
+/// `BUTTONPAD` props); extras is the keyboard outlet (combo codes only, no
+/// axes, no prop).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UinputRole {
     Pointer,
@@ -110,8 +113,9 @@ pub enum SplitRoute {
     Both,
 }
 
-/// Key codes emitted on the POINTER node: exactly the old-service 9
-/// (buttons + touch classification). No keyboard code may ever appear
+/// Key codes that belong to a touchpad: exactly the old-service 9 (buttons +
+/// touch classification). A clickpad has only `BTN_LEFT` of the buttons, see
+/// [`pointer_keybits`]. No keyboard code may ever appear
 /// here — the kernel classifies a node advertising `1..=255` as KEYBOARD
 /// and libinput never drives a pointer from it (owner hardware 2026-10-16).
 /// Pinned exact by test, including the regression pin (no `KEY_A..Z`).
@@ -144,13 +148,27 @@ pub fn split_route(ev_type: u16, code: u16) -> SplitRoute {
 /// Two-node emit handle: owns the pointer sink plus the extras sink and
 /// routes every event via [`split_route`]. `is_ready` reflects the POINTER
 /// node only — the touch path is the emit path grab safety depends on; an
-/// extras-only failure retires that node and degrades to pointer-only output
-/// while motion/buttons keep working. `destroy` tears down BOTH nodes.
+/// extras-only failure retires that node and degrades to pointer-only output:
+/// motion and the pad's own press keep working, on a clickpad other buttons do
+/// not. `destroy` tears down BOTH nodes.
 pub struct DualSink<P, E> {
     pointer: P,
     extras: E,
-    /// Buttons from actions go to `extras`; the pointer keeps the pad's own.
-    mouse_extras: bool,
+    buttons: Buttons,
+    /// `BTN_LEFT` is down on `pointer`, so its release goes there too.
+    pad_left: AtomicBool,
+}
+
+/// Which node of a [`DualSink`] gets the mouse buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Buttons {
+    /// All on the pointer, a pad with three buttons.
+    Pointer,
+    /// From actions on extras; the pointer keeps the pad's own press.
+    PadOwn,
+    /// On extras, but a press the desktop should treat as the pad's own goes
+    /// to the pointer ([`UinputSink::press_pad`]).
+    Clickpad,
 }
 
 impl<P, E> DualSink<P, E> {
@@ -158,13 +176,22 @@ impl<P, E> DualSink<P, E> {
         Self {
             pointer,
             extras,
-            mouse_extras: false,
+            buttons: Buttons::Pointer,
+            pad_left: AtomicBool::new(false),
         }
     }
 
-    /// For a clickpad: `extras` is a [`UinputRole::MouseExtras`] node.
+    /// For a clickpad whose own press is passed on: `extras` is a
+    /// [`UinputRole::MouseExtras`] node.
     pub fn with_mouse_extras(mut self) -> Self {
-        self.mouse_extras = true;
+        self.buttons = Buttons::PadOwn;
+        self
+    }
+
+    /// For a clickpad whose presses are all this driver's: `extras` is a
+    /// [`UinputRole::MouseExtras`] node.
+    pub fn with_clickpad(mut self) -> Self {
+        self.buttons = Buttons::Clickpad;
         self
     }
 
@@ -184,7 +211,10 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
 
     fn emit(&self, ev_type: u16, code: u16, value: i32) -> Result<()> {
         let button = ev_type == EV_KEY && matches!(code, BTN_LEFT | BTN_RIGHT | BTN_MIDDLE);
-        let route = if self.mouse_extras && button {
+        if code == BTN_LEFT && button && value == 0 && self.pad_left.swap(false, SeqCst) {
+            return self.pointer.emit(ev_type, code, value);
+        }
+        let route = if self.buttons != Buttons::Pointer && button {
             SplitRoute::Extras
         } else {
             split_route(ev_type, code)
@@ -213,13 +243,25 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     }
 
     fn destroy(&self) {
+        self.pad_left.store(false, SeqCst);
         self.pointer.destroy();
         self.extras.destroy();
     }
 
     fn clickpad_button(&self) -> Option<&dyn UinputSink> {
-        self.mouse_extras
-            .then_some(&self.pointer as &dyn UinputSink)
+        (self.buttons == Buttons::PadOwn).then_some(&self.pointer as &dyn UinputSink)
+    }
+
+    fn hides_buttons(&self) -> bool {
+        self.buttons == Buttons::Clickpad
+    }
+
+    fn press_pad(&self) -> Result<()> {
+        if self.buttons != Buttons::Clickpad {
+            return self.emit(EV_KEY, BTN_LEFT, 1);
+        }
+        self.pad_left.store(true, SeqCst);
+        self.pointer.emit(EV_KEY, BTN_LEFT, 1)
     }
 }
 
@@ -238,10 +280,12 @@ impl<P, E: UinputSink> DualSink<P, E> {
     }
 }
 
-/// Key bits for the POINTER node: exactly the 9 classification-safe codes
-/// ([`POINTER_KEYBITS`], sorted). Pinned exact by test.
+/// Key bits for the POINTER node: the classification-safe codes
+/// ([`POINTER_KEYBITS`], sorted) without right and middle, which libinput
+/// ignores on a clickpad. Pinned exact by test.
 pub fn pointer_keybits() -> Vec<u16> {
     let mut keys = POINTER_KEYBITS.to_vec();
+    keys.retain(|key| ![BTN_RIGHT, BTN_MIDDLE].contains(key));
     keys.sort_unstable();
     keys
 }
@@ -249,9 +293,8 @@ pub fn pointer_keybits() -> Vec<u16> {
 /// Key bits for the EXTRAS node: every keyboard code the click maps can
 /// emit (`1..=255` covers letters/digits/modifiers/nav/media/app/F-keys;
 /// the four above-255 codes cover `back`/`forward`/`favorites`/`player`).
-/// Pointer-routed buttons (`BTN_LEFT/RIGHT/MIDDLE`) and the touch
-/// classification bits are deliberately absent — extras carries no
-/// pointer traffic. `EV_FF` is never set (no 2026 consumer).
+/// `BTN_LEFT/RIGHT/MIDDLE` ([`UinputRole::MouseExtras`] adds them) and the
+/// touch classification bits are deliberately absent. `EV_FF` is never set (no 2026 consumer).
 pub fn extras_keybits() -> Vec<u16> {
     let mut keys: Vec<u16> = (1u16..=255).collect();
     for extra in [BTN_SIDE, BTN_EXTRA, 364, 387] {
@@ -447,8 +490,10 @@ impl RealUinput {
     /// Ordered create plan per role. Pointer: evbits → keybits →
     /// (absbit + abs-setup per axis) → propbit → dev-setup → dev-create.
     /// Matches the working `evdev` crate `VirtualDeviceBuilder` sequence
-    /// (hardware-verified), plus `UI_SET_PROPBIT(INPUT_PROP_POINTER)` for
-    /// the old-service pointer classification. Extras: evbits → keybits →
+    /// (hardware-verified), plus `UI_SET_PROPBIT` for the pointer
+    /// classification and to be a clickpad like the real trackpad: only then
+    /// does libinput move the pointer with a second finger during a click and
+    /// offer button areas. Extras: evbits → keybits →
     /// dev-setup → dev-create (no axes, no prop — a pure keyboard outlet).
     /// A single-node failure must not break the other: the daemon creates
     /// each role independently and continues pointer-only when extras
@@ -459,7 +504,7 @@ impl RealUinput {
                 pointer_evbits(),
                 &pointer_keybits(),
                 &uinput_abs_setup(),
-                &[INPUT_PROP_POINTER],
+                &[INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD],
             ),
             UinputRole::Extras => Self::create_plan(extras_evbits(), &extras_keybits(), &[], &[]),
             UinputRole::MouseExtras => {

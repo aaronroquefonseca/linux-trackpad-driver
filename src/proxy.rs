@@ -22,13 +22,13 @@
 //! - TWO virtual nodes (old-service parity, hardware-proven 2026-10-16):
 //!   a single node advertising keys `1..=255` is classified KEYBOARD by
 //!   the kernel (`Handlers=sysrq kbd eventN`) and libinput never drives a
-//!   pointer from it. So the pointer node carries EXACTLY the 9
-//!   touchpad key bits (`BTN_LEFT/RIGHT/MIDDLE/TOUCH/TOOL_FINGER..QUINTTAP`)
-//!   with `SYN`/`ABS` plus `INPUT_PROP_POINTER` and the 8 Type-B MT axes,
-//!   while a separate `Extras` node carries the keyboard click-map codes
-//!   (`SYN`/`KEY` only, no `ABS`, no pointer prop). Touch frames,
-//!   `BTN_LEFT`, and mouse buttons route to the pointer node; key-combo
-//!   codes route to extras ([`DualSink`] owns the split).
+//!   pointer from it. So the pointer node carries EXACTLY the
+//!   touchpad key bits (`BTN_LEFT/TOUCH/TOOL_FINGER..QUINTTAP`) with
+//!   `SYN`/`ABS` plus the `POINTER` and `BUTTONPAD` props and the 8 Type-B MT
+//!   axes, while a separate `Extras` node carries the keyboard click-map codes
+//!   and the mouse buttons (no `ABS`, no pointer prop). Touch frames and a
+//!   plain one-finger left click route to the pointer node; everything else
+//!   routes to extras ([`DualSink`] owns the split).
 //! - Pointer-node positions carry the old-service physical density
 //!   (`ABS_MT_POSITION_X/Y` resolution 48/44); every down contact carries
 //!   the old-service normalized values (`ABS_MT_PRESSURE` 60,
@@ -176,6 +176,8 @@ pub const BTN_TOUCH: u16 = 330;
 /// `INPUT_PROP_POINTER` (`linux/input.h`): marks the virtual node as a
 /// pointer device (old-service `PropType::POINTER` parity).
 pub const INPUT_PROP_POINTER: u16 = 0;
+/// The pad itself is the button.
+pub const INPUT_PROP_BUTTONPAD: u16 = 2;
 /// Physical position density, units/mm at 1:1 (old-service
 /// `(48 * 100) / speed` at the default `speed = 100`; Y scaled by
 /// 44/48). Fixed here: pointer `speed` is applied in software
@@ -240,6 +242,16 @@ pub trait UinputSink: Send {
     /// to another one.
     fn clickpad_button(&self) -> Option<&dyn UinputSink> {
         None
+    }
+    /// The pad is a clickpad that shows the desktop only [`Self::press_pad`];
+    /// other buttons come from another node.
+    fn hides_buttons(&self) -> bool {
+        false
+    }
+    /// `BTN_LEFT` down as the pad's own press, so the desktop's touchpad
+    /// settings apply. The release is a normal `emit`.
+    fn press_pad(&self) -> Result<()> {
+        self.emit(EV_KEY, BTN_LEFT, 1)
     }
 }
 
@@ -345,6 +357,9 @@ pub struct ClickProxy<G, U, H, S> {
     /// Last frame's spoofed count and touching real-id mask (`None` = real
     /// contacts emitted).
     spoof_key: Option<(u8, u16)>,
+    /// libinput no longer takes this touch for a tap: it saw a press of the
+    /// pad or a fourth finger. Until all fingers lift.
+    tap_over: bool,
     /// Hardware/synthetic contact id owning each live virtual slot. Report
     /// ordering and hovering contacts must never move a touching contact.
     contact_slots: [Option<VirtualContact>; 16],
@@ -477,6 +492,7 @@ where
             feed: Default::default(),
             auto_rate: None,
             spoof_key: None,
+            tap_over: false,
             contact_slots: [None; 16],
             next_tracking_id: 1,
             max_slot: 0,
@@ -856,6 +872,7 @@ where
         self.auto_rate = None;
         self.contact_slots.fill(None);
         self.spoof_key = None;
+        self.tap_over = false;
         self.max_slot = 0;
         self.pump_ready = false;
         self.attached = false;
@@ -1077,7 +1094,15 @@ where
         // Touch slots first (post-update latch is visible to buttons below;
         // the spoof map follows the live status: force > first > slide).
         let new_click = !was_first && self.machine.active().is_some();
-        self.emit_touch_frame(&frame, cfg, now, new_click)?;
+        let hidden_press = if self.uinput.clickpad_button().is_some() {
+            new_click
+        } else {
+            [&edges.slide, &edges.first, &edges.force]
+                .into_iter()
+                .flatten()
+                .any(|press| self.is_hidden_press(press, &frame, cfg))
+        };
+        self.emit_touch_frame(&frame, cfg, now, hidden_press)?;
         if self.native_pad.is_some() {
             self.emit_native_buttons(frame.clicks)?;
         }
@@ -1646,7 +1671,16 @@ where
         // exists to remove.
         if pair == (EV_KEY, BTN_LEFT) {
             if !self.btn_left_down {
-                self.uinput.emit(ty, code, 1)?;
+                let shown = self.contact_slots.iter().flatten().count();
+                let first = self.machine.active();
+                if level == ClickLevel::First
+                    && first.is_some_and(|press| Self::is_pad_press(press, shown))
+                {
+                    self.uinput.press_pad()?;
+                    self.tap_over = true;
+                } else {
+                    self.uinput.emit(ty, code, 1)?;
+                }
                 self.btn_left_down = true;
             }
         } else if !self.is_down(pair) {
@@ -1664,6 +1698,29 @@ where
             held.push(pair);
         }
         Ok(())
+    }
+
+    /// A plain left click under one shown finger is the pad's own press. With
+    /// more, the desktop would pick the button by finger count, and combos,
+    /// slides and force presses must not become a right click in a corner.
+    fn is_pad_press(press: &ClickEvent, shown: usize) -> bool {
+        use crate::config::ActionKind;
+        press.level == ClickLevel::First
+            && shown == 1
+            && matches!(&press.action.kind, ActionKind::Keys(keys)
+                if Self::resolve_keys(keys) == [(EV_KEY, BTN_LEFT)])
+    }
+
+    /// Whether `press` sends a button that libinput does not see as a press of
+    /// the pad, in a touch that could still be a tap.
+    fn is_hidden_press(&self, press: &ClickEvent, frame: &TouchFrame, cfg: &Config) -> bool {
+        if !self.uinput.hides_buttons() || self.tap_over {
+            return false;
+        }
+        let real = frame.fingers.iter().filter(|f| clicks::touch_present(f));
+        let shown = cfg.spoofed_count("click", real.count().min(255) as u8);
+        !Self::partition_combo_keys(&press.action).1.is_empty()
+            && !Self::is_pad_press(press, shown.into())
     }
 
     /// The level's own haptic pulse for a cut staged press.
@@ -2057,7 +2114,7 @@ where
         frame: &TouchFrame,
         cfg: &Config,
         now: std::time::Instant,
-        new_click: bool,
+        hidden_press: bool,
     ) -> Result<()> {
         use std::borrow::Cow;
         use std::collections::HashSet;
@@ -2082,10 +2139,12 @@ where
         let speed = if quiet { 0 } else { cfg.pointer.speed };
         let mapped = if quiet {
             real_touching.min(255) as u8
-        } else if new_click && real_touching < 4 && self.uinput.clickpad_button().is_some() {
+        } else if hidden_press {
             // libinput does not see this press of the pad, so a quick one would
             // also be a tap. A fourth finger rules that out until all lift.
-            4
+            self.tap_over = true;
+            cfg.spoofed_count(status, real_touching.min(255) as u8)
+                .max(4)
         } else {
             cfg.spoofed_count(status, real_touching.min(255) as u8)
         };
@@ -2136,6 +2195,7 @@ where
             self.spoof_key = key;
         }
         let any_touch = present_count > 0;
+        self.tap_over &= any_touch;
         // Release missing/lifted owners before allocating slots to newcomers.
         // Hovering records have no slot and cannot displace a live contact.
         let previously_free = self.contact_slots.map(|contact| contact.is_none());
