@@ -668,3 +668,77 @@ fn a_drag_goes_on_when_a_finger_starts_another_stroke() {
     assert_eq!(x[11] - x[1], POSITION_MAX_X - x[1], "{x:?}");
     assert_eq!(x[23] - x[14], 9 * 480, "{x:?}");
 }
+
+/// Two fingers rest at the right while the pressure changes; how far the one
+/// shown contact strays, and the buttons on the pointer node.
+fn hold_with_pressures(cfg: &Config, pressures: &[u8]) -> (i32, Vec<(u16, u16, i32)>) {
+    let sinks = TestSinks::new();
+    let at = |&pressure: &u8| {
+        let fingers = [(0, 2000), (1, 3000)].map(|(id, x)| finger(id, pressure, x, 0));
+        Ok(Some(frame(fingers.to_vec(), 0)))
+    };
+    let mut px = ClickProxy::new(
+        settings(true),
+        SharedGrab(Arc::new(FakeGrab::ok())),
+        sinks.dual().with_clickpad(),
+        SharedHaptic(Arc::new(FakeHaptic::new())),
+        ScriptSource::new(pressures.iter().map(at).collect()),
+    );
+    px.set_pump_ready(true);
+    px.attach(&usb_ready("/dev/hidraw1"));
+    let t0 = std::time::Instant::now();
+    let (mut last, mut strayed) = (None, 0);
+    for i in 0..pressures.len() {
+        let before = sinks.pointer.events.lock().unwrap().len();
+        px.handle_frame_at(cfg, spaced_at(t0, i as u64)).unwrap();
+        let events = sinks.pointer.events.lock().unwrap();
+        let sent = &events[before..];
+        let one = sent.contains(&(EV_KEY, BTN_TOOL_FINGER, 1));
+        let x = sent.iter().rfind(|e| (e.0, e.1) == (EV_ABS, ABS_X));
+        let x = x.filter(|_| one).map(|e| e.2);
+        if let (Some(from), Some(to)) = (last, x) {
+            strayed = strayed.max(i32::abs(to - from));
+        }
+        last = x;
+    }
+    let events = sinks.pointer.events.lock().unwrap();
+    let buttons = [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE];
+    let buttons = events
+        .iter()
+        .filter(|e| e.0 == EV_KEY && buttons.contains(&e.1));
+    (strayed, buttons.copied().collect())
+}
+
+#[test]
+fn a_drag_takes_over_a_spoofed_single_contact_where_it_is() {
+    // Click, press through to force, ease off again.
+    let pressures = [10, 100, 100, 100, 240, 240, 240, 100, 100, 100];
+    for transition in ["cut", "continuous"] {
+        for spoofed in ["click", "force"] {
+            let mut cfg = Config::default();
+            cfg.pointer.output_rate_hz = Some(0);
+            cfg.force.force_offset = 130;
+            cfg.force.transition_mode = transition.to_string();
+            cfg.force.force_2 = "middle".into();
+            if spoofed == "click" {
+                cfg.spoof.click.insert(2, 1);
+            } else {
+                cfg.spoof.force.insert(2, 1);
+            }
+            let (strayed, _) = hold_with_pressures(&cfg, &pressures);
+            assert_eq!(strayed, 0, "{transition} {spoofed}");
+        }
+    }
+}
+
+#[test]
+fn a_left_click_with_two_fingers_stays_on_the_mouse_after_a_force_click() {
+    let mut cfg = Config::default();
+    cfg.click.click_2 = "left".into();
+    cfg.force.force_offset = 130;
+    cfg.force.transition_mode = "cut".to_string();
+    cfg.force.force_2 = "right".into();
+    let pressures = [10, 100, 100, 240, 240, 240, 100, 100, 100];
+    let (_, buttons) = hold_with_pressures(&cfg, &pressures);
+    assert_eq!(buttons, []);
+}

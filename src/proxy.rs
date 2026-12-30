@@ -1747,7 +1747,9 @@ where
             if !self.btn_left_down {
                 let shown = self.contact_slots.iter().flatten().count();
                 let first = self.machine.active();
+                // A drag shows one contact, but several fingers click.
                 if level == ClickLevel::First
+                    && self.drag.is_none()
                     && first.is_some_and(|press| Self::is_pad_press(press, shown))
                 {
                     self.uinput.press_pad()?;
@@ -1799,6 +1801,14 @@ where
             && !Self::is_pad_press(press, shown.into())
     }
 
+    /// The shown contacts follow something else from now on: keep them in place
+    /// instead of moving them there.
+    fn rebase_shown(&mut self) {
+        if let Some((_, fingers)) = &mut self.spoof_key {
+            *fingers = 0;
+        }
+    }
+
     /// Follow a drag with several fingers on a button from the mouse node.
     /// A spoofed count for the press (also the real one, `2 = 2`) turns it off.
     fn track_drag(&mut self, frame: &TouchFrame, cfg: &Config, status: &str) {
@@ -1813,7 +1823,9 @@ where
         let count = touching.len();
         let held = clickpad && status != "slide" && count > 0 && held.any(on_mouse);
         if !held || cfg.spoof_cell(status, count.min(255) as u8) != 0 {
-            self.drag = None;
+            if self.drag.take().is_some() {
+                self.rebase_shown();
+            }
             return;
         }
         let pad = self.geometry();
@@ -1824,7 +1836,10 @@ where
             }
             None if count > 1 => {
                 self.drag = Some(ButtonDrag::new(&touching, &pad));
-                true
+                self.rebase_shown();
+                // A spoofed single contact goes on from where it is: without a
+                // change of the count, a jump would be motion.
+                self.spoof_key.is_none_or(|(shown, _)| shown != 1)
             }
             None => false,
         };
