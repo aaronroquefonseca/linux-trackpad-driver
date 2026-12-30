@@ -19,8 +19,12 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
 - Clicks subscribes to init's device-ready events (`DeviceReadyHub` in
   `src/daemon.rs`); never drives init.
 - Clicks failure mode: log, release grab, passthrough continues.
-- Bluetooth bring-up is single-node: no init reports, no rate tuning
-  (`init_bluetooth` in `src/init.rs`).
+- Bluetooth bring-up is single-node, without rate tuning (`init_bluetooth` in
+  `src/init.rs`).
+- Init switches the trackpad to host clicks: it waits for the driver to click for
+  it. When the daemon stops it switches that off (`release_host_click`), or the
+  trackpad could not click until it is switched off and on. A crash or `kill -9`
+  skips this; `ltd reconnect <node> -d` does it by hand.
 - Polling is an Apple-USB-only setting (default 110 Hz, usable 16..110):
   config values above 110 are rejected, `-p` above 110 is sent as 110 and warns;
   requests below ~16 Hz are rejected instead of rounding up.
