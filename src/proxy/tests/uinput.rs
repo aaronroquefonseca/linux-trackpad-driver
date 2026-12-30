@@ -563,3 +563,63 @@ fn combos_and_slides_on_a_clickpad_use_the_mouse() {
     let sent = press_on_clickpad(&slide, &[(3, false), (3, false), (3, false), (0, false)]);
     assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
 }
+
+/// Two or more fingers press, then all move right by `step` per frame.
+/// Returns the pointer node's X positions and shown finger counts from there.
+fn drag_on_clickpad(cfg: &Config, count: u8, step: i32) -> (Vec<i32>, Vec<u16>) {
+    let sinks = TestSinks::new();
+    let at = |pressure: u8, moved: i32| {
+        let fingers = (0..count).map(|id| finger(id, pressure, i32::from(id) * 1000 + moved, 0));
+        Ok(Some(frame(fingers.collect(), 0)))
+    };
+    let mut script = vec![at(10, 0), at(200, 0), at(200, 0)];
+    script.extend((1..=10).map(|i| at(200, i * step)));
+    let frames = script.len();
+    let mut px = ClickProxy::new(
+        settings(true),
+        SharedGrab(Arc::new(FakeGrab::ok())),
+        sinks.dual().with_clickpad(),
+        SharedHaptic(Arc::new(FakeHaptic::new())),
+        ScriptSource::new(script),
+    );
+    px.set_pump_ready(true);
+    px.attach(&usb_ready("/dev/hidraw1"));
+    let t0 = std::time::Instant::now();
+    let mut before = 0;
+    for i in 0..frames {
+        if i == 3 {
+            before = sinks.pointer.events.lock().unwrap().len();
+        }
+        px.handle_frame_at(cfg, spaced_at(t0, i as u64)).unwrap();
+    }
+    let events = sinks.pointer.events.lock().unwrap();
+    let sent = &events[before..];
+    let x = sent
+        .iter()
+        .filter(|e| (e.0, e.1) == (EV_ABS, ABS_MT_POSITION_X));
+    let tools = sent
+        .iter()
+        .filter(|e| e.0 == EV_KEY && e.2 == 1 && e.1 != BTN_TOUCH);
+    let mut tools: Vec<u16> = tools.map(|e| e.1).collect();
+    tools.dedup();
+    (x.map(|e| e.2).collect(), tools)
+}
+
+#[test]
+fn fingers_holding_a_mouse_button_drag_instead_of_scrolling() {
+    let mut cfg = Config::default();
+    cfg.pointer.output_rate_hz = Some(0);
+    for count in [2, 3] {
+        // 1 mm per frame: one frame of rest, then the pointer follows.
+        let (x, tools) = drag_on_clickpad(&cfg, count, POSITION_RES_X);
+        assert_eq!(tools, [BTN_TOOL_FINGER], "{count}");
+        assert_eq!(x.last().unwrap() - x[0], 9 * POSITION_RES_X, "{count}");
+    }
+    // A trembling finger, 1 mm in all, does not move the pointer.
+    let (x, _) = drag_on_clickpad(&cfg, 2, POSITION_RES_X / 10);
+    assert!(x.iter().all(|&at| at == x[0]), "{x:?}");
+    // Asking for the real count keeps the two fingers.
+    cfg.spoof.click.insert(2, 2);
+    let (_, tools) = drag_on_clickpad(&cfg, 2, POSITION_RES_X);
+    assert_eq!(tools, [BTN_TOOL_DOUBLETAP]);
+}
