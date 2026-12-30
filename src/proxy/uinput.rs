@@ -148,8 +148,9 @@ pub fn split_route(ev_type: u16, code: u16) -> SplitRoute {
 /// Two-node emit handle: owns the pointer sink plus the extras sink and
 /// routes every event via [`split_route`]. `is_ready` reflects the POINTER
 /// node only — the touch path is the emit path grab safety depends on; an
-/// extras-only failure retires that node and degrades to pointer-only output
-/// while motion/buttons keep working. `destroy` tears down BOTH nodes.
+/// extras-only failure retires that node and degrades to pointer-only output:
+/// motion and the pad's own press keep working, on a clickpad other buttons do
+/// not. `destroy` tears down BOTH nodes.
 pub struct DualSink<P, E> {
     pointer: P,
     extras: E,
@@ -242,6 +243,7 @@ impl<P: UinputSink, E: UinputSink> UinputSink for DualSink<P, E> {
     }
 
     fn destroy(&self) {
+        self.pad_left.store(false, SeqCst);
         self.pointer.destroy();
         self.extras.destroy();
     }
