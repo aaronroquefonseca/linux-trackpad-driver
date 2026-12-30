@@ -440,6 +440,12 @@ repeats, stop it. Without a working pointer, press Ctrl+Alt+F3, log in and run
   **`docs/KEYS.md`** (generated from `src/proxy.rs` + `src/config.rs` +
   kernel headers — read it, not duplicated here).
 
+**Click areas and dragging.** When you click a Magic Trackpad with one finger
+and that action is `"left"`, the desktop handles it as a press of the trackpad.
+If its touchpad settings offer click areas, pressing the bottom right or bottom
+middle gives a right or middle click. While you hold that click, a second
+finger can continue the drag. Other clicks always do what is set here.
+
 ## Per-binding timing
 
 All fifteen `click_N`, `force_N`, and `slide_N` settings and the three

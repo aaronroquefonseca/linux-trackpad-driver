@@ -107,6 +107,13 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   from actions come from the extras node, which is then a mouse too (bus
   virtual, so it does not count as an external one). The virtual pad sends only
   the pad's own press.
+- The virtual Magic Trackpad is a clickpad too, so a second finger keeps
+  dragging during a click and the desktop's button areas work. There the pad's
+  own press is a plain `left` click with one finger shown (`is_pad_press`).
+  With more, libinput would choose the button by finger count; combos, slides
+  and force presses must not turn into a right click in a corner. When another
+  button goes down, the pad shows a fourth finger for one frame, or libinput
+  could take the same touch for a tap.
 
 ## Click state machine (spec)
 
