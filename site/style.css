@@ -59,7 +59,7 @@ h3 { font-size: 1.25rem; line-height: 1.2; letter-spacing: -.01em; }
 .try { display: grid; grid-template-columns: minmax(0, 1fr) 340px; padding: 0; overflow: hidden; border: 1px solid var(--line); }
 .picture { position: relative; background: var(--card); display: grid; align-items: center; padding: 24px 28px; }
 #stage { display: block; width: 100%; height: 398px; }
-#pad { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; border-radius: 20px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#pad { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: none; border-radius: 20px; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 .tune { padding: 28px; display: grid; gap: 8px; align-content: center; }
 .tune h2 { font-size: 1.7rem; letter-spacing: -.025em; line-height: 1.1; }
 .tune > p { color: var(--muted); }
