@@ -2343,12 +2343,10 @@ impl ResumeWatch {
                 continue;
             }
             let verify = hardware.verify(&dev.devnode);
+            // Where no setup follows below: `ltd reconnect` and `ltd resume` do
+            // not know the user's own file and may have set it differently.
             if !resume::needs_reinit(&verify) {
-                if !cfg.enhanced_clicks {
-                    // `ltd reconnect` and `ltd resume` do not know the user's
-                    // own file and may have turned it on.
-                    hardware.set_host_click(dev, false);
-                }
+                hardware.set_host_click(dev, cfg.enhanced_clicks);
                 state.unreadable_streak = 0;
                 actions.push(TickAction::UpToDate(dev.devnode.clone()));
                 continue;
@@ -2371,6 +2369,7 @@ impl ResumeWatch {
                                 prior + 1,
                             );
                         }
+                        hardware.set_host_click(dev, cfg.enhanced_clicks);
                         actions.push(TickAction::AssumedArmed(dev.devnode.clone()));
                         continue;
                     }
@@ -2650,11 +2649,10 @@ mod tests {
     }
 
     #[test]
-    fn with_the_click_engine_off_usb_trackpads_keep_clicking_by_themselves() {
-        // A one-shot may have turned host-click on. Bluetooth is set up again
-        // on every pass anyway.
-        for (enhanced_clicks, expected) in [(false, vec![("/dev/hidraw1", false)]), (true, vec![])]
-        {
+    fn every_pass_corrects_who_clicks_on_usb() {
+        // A one-shot may have set host-click differently. Bluetooth is set up
+        // again on every pass anyway.
+        for enhanced_clicks in [false, true] {
             let hub = hub();
             let hardware = TestHardware::new(&hub);
             let cfg = Config {
@@ -2663,10 +2661,15 @@ mod tests {
             };
             let mut watch = ResumeWatch::new(&fixture_devs());
             let never = |_: &str| false;
+            let sent = ("/dev/hidraw1".to_string(), enhanced_clicks);
             watch.tick_with_hardware(&cfg, &hub, fixture_devs(), &never, &hardware);
-            let sent = hardware.host_clicks.borrow();
-            let sent: Vec<_> = sent.iter().map(|(node, on)| (node.as_str(), *on)).collect();
-            assert_eq!(sent, expected, "{enhanced_clicks}");
+            assert_eq!(hardware.host_clicks.take(), vec![sent.clone()]);
+            // Unreadable: the first pass sets it up again, the next ones do not.
+            hardware.verify.set(None);
+            for expected in [vec![], vec![sent.clone()], vec![sent]] {
+                watch.tick_with_hardware(&cfg, &hub, fixture_devs(), &never, &hardware);
+                assert_eq!(hardware.host_clicks.take(), expected);
+            }
         }
     }
 
