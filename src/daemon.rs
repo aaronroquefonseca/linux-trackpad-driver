@@ -1715,8 +1715,9 @@ pub fn run_daemon(mut cfg: Config, mut reloader: Reloader) -> Result<()> {
         outcome.pump_join_timed_out,
         outcome.cleanup_incomplete
     );
-    // Also after a failed shutdown: the grab ends with the process.
-    for state in watch.known.iter().filter(|state| state.initialized) {
+    // Also after a failed shutdown: the grab ends with the process. And also when
+    // setup failed, which can be after host-click was turned on.
+    for state in &watch.known {
         let DiscoveredDevice {
             devnode, transport, ..
         } = &state.dev;
