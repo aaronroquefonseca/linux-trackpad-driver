@@ -117,7 +117,10 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   With more, libinput would choose the button by finger count; combos, slides
   and force presses must not turn into a right click in a corner. When another
   button goes down, the pad shows a fourth finger for one frame, or libinput
-  could take the same touch for a tap.
+  could take the same touch for a tap. While several fingers hold such a button,
+  the pad shows one contact in their middle (`ButtonDrag`), which rests until
+  they have moved 1.5 mm. So they drag, as on a pressed clickpad, and do not
+  scroll.
 
 ## Click state machine (spec)
 
