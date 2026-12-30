@@ -2203,11 +2203,12 @@ where
         let speed = if resting { 0 } else { cfg.pointer.speed };
         let mapped = if quiet {
             real_touching.min(255) as u8
-        } else if hidden_press && real_touching < 4 {
+        } else if hidden_press {
             // libinput does not see this press of the pad, so a quick one would
             // also be a tap. A fourth finger rules that out until all lift.
             self.tap_over = true;
-            4
+            cfg.spoofed_count(status, real_touching.min(255) as u8)
+                .max(4)
         } else if self.drag.is_some() {
             1
         } else {

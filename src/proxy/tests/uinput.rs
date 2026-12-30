@@ -475,6 +475,16 @@ fn buttons_from_actions_on_a_clickpad_come_from_a_mouse_node() {
     }
 }
 
+#[test]
+fn a_new_clickpad_does_not_remember_the_press_of_the_last_one() {
+    let sink = DualSink::new(FakeUinput::new(), FakeUinput::new()).with_clickpad();
+    sink.press_pad().unwrap();
+    sink.destroy();
+    sink.emit(EV_KEY, BTN_LEFT, 1).unwrap();
+    sink.emit(EV_KEY, BTN_LEFT, 0).unwrap();
+    assert_eq!(*sink.extras().events.lock().unwrap(), click(BTN_LEFT));
+}
+
 /// Finger counts per frame, all pressing or all resting; returns what each
 /// node sent of the buttons and how often four fingers were shown.
 fn press_on_clickpad(cfg: &Config, frames: &[(u8, bool)]) -> [Vec<(u16, u16, i32)>; 3] {
@@ -535,6 +545,13 @@ fn other_buttons_come_from_the_mouse_and_are_no_tap() {
         let sent = press_on_clickpad(&Config::default(), &frames);
         assert_eq!(sent, [vec![], click(code), ONE_FRAME.to_vec()], "{count}");
     }
+    // Also when fewer are shown than touch.
+    let mut cfg = Config::default();
+    cfg.click.click_4 = "right".into();
+    cfg.spoof.slide.insert(4, 1);
+    cfg.spoof.click.insert(4, 1);
+    let sent = press_on_clickpad(&cfg, &[(4, false), (4, true), (4, true), (0, false)]);
+    assert_eq!(sent, [vec![], click(BTN_RIGHT), ONE_FRAME.to_vec()]);
     // Left under two shown fingers would be a right click on the pad.
     let mut cfg = Config::default();
     cfg.spoof.click.insert(1, 2);
