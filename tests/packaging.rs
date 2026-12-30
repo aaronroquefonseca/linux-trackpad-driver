@@ -658,6 +658,7 @@ fn service_unit_shape() {
         SERVICE.contains("RuntimeDirectory=linux-trackpad-driver"),
         "RuntimeDirectory must create the socket dir for driver.sock"
     );
+    assert_active_directive(SERVICE, "service", "RuntimeDirectoryPreserve=yes");
     assert!(
         SERVICE.contains("ExecStart=/usr/bin/ltd run"),
         "service must exec the daemon entry"

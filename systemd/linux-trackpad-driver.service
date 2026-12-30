@@ -17,6 +17,9 @@ RestartSec=2
 # DRIVER_SOCK). $LTD_SOCKET overrides for tests/unprivileged runs.
 RuntimeDirectory=linux-trackpad-driver
 RuntimeDirectoryMode=0755
+# Keep it after a stop or a failed start. It holds the lock that allows only one
+# driver at a time, and one started by hand may still be using it.
+RuntimeDirectoryPreserve=yes
 
 # Finding #19 containment (incremental, verified subset — NOT a generic
 # hardening paste). Each restriction below preserves the daemon's audited
