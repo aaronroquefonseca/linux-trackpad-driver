@@ -190,7 +190,15 @@ fn send_feature_report_hidraw_inner(devnode: &str, report: &[u8], strict: bool) 
         let err = std::io::Error::last_os_error();
         let raw = err.raw_os_error().unwrap_or(0);
         if !strict && (raw == libc::EPIPE || raw == libc::EIO) {
-            log::warn!(
+            // Only one USB interface takes host-click, and it is sent to all of
+            // them again on every pass.
+            let level = if report.first() == HOST_CLICK_USB_ON.first() {
+                log::Level::Debug
+            } else {
+                log::Level::Warn
+            };
+            log::log!(
+                level,
                 "feature report {:02X?} on {devnode} returned {} — treating as mode-switch success",
                 report,
                 err
