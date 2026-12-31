@@ -447,8 +447,8 @@ struct ButtonDrag {
     /// The finger to follow. Another one takes over when it moves and this one
     /// rests.
     leader: u8,
-    /// The shown contact. It starts where the leader is, so that one stroke
-    /// always has room.
+    /// The shown contact. It starts where the leader is, so that the leader's
+    /// stroke has room.
     at: (i32, i32),
     /// `at` was running out of room and went to the leader. Showing another
     /// count for one frame keeps libinput from seeing that as motion. Not two
@@ -481,7 +481,8 @@ impl ButtonDrag {
 
     /// `shown` is where the contact was shown last.
     fn follow(&mut self, fingers: &[&FingerContact], shown: Option<(i32, i32)>, pad: &PadGeometry) {
-        self.recentered = false;
+        // Twice in a row would not change the count, so the jump would show.
+        let again = std::mem::take(&mut self.recentered);
         let mm = |(ax, ay): (i32, i32), (bx, by): (i32, i32)| {
             let mm = |d: i32, axis: clicks::AxisRange| f64::from(d) / f64::from(axis.resolution);
             mm(ax - bx, pad.x).hypot(mm(ay - by, pad.y))
@@ -530,6 +531,7 @@ impl ButtonDrag {
         };
         let leader = Self::inside(*leader, pad);
         if self.moving
+            && !again
             && (near_edge(shown.0, pad.x) || near_edge(shown.1, pad.y))
             && mm(leader, shown) > f64::from(DRAG_EDGE_MM)
         {

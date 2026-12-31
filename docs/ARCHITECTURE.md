@@ -122,8 +122,8 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   the pad shows one contact that moves along with one of them (`ButtonDrag`),
   after a rest of 1.5 mm. So they drag, as on a pressed clickpad, and do not
   scroll. Another finger takes over when it moves and the followed one rests.
-  The contact starts where that finger is, so one stroke always has room; when a
-  later stroke would run out, it goes to the finger. A report in which a finger
+  The contact starts where that finger is, so its stroke has room; when another
+  stroke would run out, it goes to the finger. A report in which a finger
   lands or lifts moves nothing: the trackpad shows fingers close together as one
   contact, which jumps when they part.
 

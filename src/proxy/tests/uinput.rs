@@ -765,6 +765,33 @@ fn hold_with_pressures(cfg: &Config, pressures: &[u8]) -> (i32, Vec<(u16, u16, i
 }
 
 #[test]
+fn a_drag_goes_to_the_finger_only_when_out_of_room() {
+    let pad = PadGeometry::APPLE;
+    let mm = pad.y.resolution;
+    let top = pad.y.min + 5 * mm;
+    let at = |y0: i32, y1: i32| [finger(0, 200, 0, y0), finger(1, 200, 0, y1)];
+    let mut drag = ButtonDrag::new(&at(top, 0).iter().collect::<Vec<_>>(), &pad);
+    assert_eq!(drag.at, (0, pad.y.min + DRAG_EDGE_MM * mm));
+    let mut follow = |y0: i32, y1: i32, shown: i32| {
+        let fingers = at(y0, y1);
+        drag.follow(&fingers.iter().collect::<Vec<_>>(), Some((0, shown)), &pad);
+        (drag.leader, drag.recentered, drag.at.1)
+    };
+    // Not before the drag moves.
+    assert!(!follow(top, 0, top).1);
+    // Finger 1 is only a bit ahead, so finger 0 stays the one to follow.
+    assert_eq!(follow(top + 2 * mm, 3 * mm, 0).0, 0);
+    // Now only finger 1 moves: it takes over, and the contact goes to it.
+    assert_eq!(follow(top + 2 * mm, 5 * mm, top), (1, true, 5 * mm));
+    // Not twice in a row: with the same count shown, the jump would be motion.
+    assert!(!follow(top + 2 * mm, 5 * mm, top).1);
+    assert!(follow(top + 2 * mm, 5 * mm, top).1);
+    // Near the edge, but the finger is there too.
+    follow(top, top, 0);
+    assert!(!follow(top, top, top).1);
+}
+
+#[test]
 fn a_drag_takes_over_a_spoofed_single_contact_where_it_is() {
     // Click, press through to force, ease off again.
     let pressures = [10, 100, 100, 100, 240, 240, 240, 100, 100, 100];
