@@ -177,9 +177,10 @@ itself falls seconds behind. The last message of a touch has no `touches` and no
 locked, as far as logind knows, is not sent, from at most two seconds after
 locking. An app that reads slowly can still get the last message from before.
 
-With `"reports": true` in `params`, each trackpad also has `reports`, for tests
-and recordings that need more than 60 values a second: everything it reported
-since the last message, in order, also when nothing changed.
+With `"reports": true` in `params`, each trackpad also has `reports`, for what
+needs more than 60 values a second: everything it reported since the last
+message, in order, also when nothing changed. Then there are at most 125 messages
+a second.
 
 | field | meaning |
 | --- | --- |

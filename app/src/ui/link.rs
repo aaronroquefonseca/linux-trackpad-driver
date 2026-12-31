@@ -3,7 +3,7 @@
 use super::test::Test;
 use super::Ctx;
 use crate::demo;
-use crate::driver::{self, Live, Message};
+use crate::driver::{self, Live, Message, Touch};
 use crate::file;
 use crate::lang;
 use crate::press::Event;
@@ -66,6 +66,12 @@ enum Missing {
     ValidFile(String),
     ValidSystemFile(String),
     ReadableSystemFile { path: String, why: String },
+}
+
+/// How many fingers touch it, and how hard the hardest one presses.
+fn pressing(touches: &[Touch]) -> (u8, Option<f64>) {
+    let hardest = touches.iter().filter_map(|t| t.pressure);
+    (touches.len().min(5) as u8, hardest.max_by(f64::total_cmp))
 }
 
 fn config_path() -> PathBuf {
@@ -511,8 +517,7 @@ impl Ctx {
 
     /// Asks the driver for touches while someone can see them.
     pub fn watch(&self, on: bool) {
-        let reports = self.link.test.borrow().is_some();
-        self.with_session(|s| s.send("watch", json!({ "on": on, "reports": reports })));
+        self.with_session(|s| s.send("watch", json!({ "on": on, "reports": true })));
         if !on && self.read(|s| !s.pads.is_empty() && s.press.touching > 0) {
             let mut s = self.state.borrow_mut();
             let feel = s.feel();
@@ -534,11 +539,18 @@ impl Ctx {
                 return;
             };
             let feel = s.feel();
-            let hardest = pad.touches.iter().filter_map(|t| t.pressure);
-            let hardest = hardest.max_by(f64::total_cmp);
-            let fingers = pad.touches.len().min(5) as u8;
-            s.press
-                .touch(fingers, hardest, pad.pressed.as_deref(), &feel)
+            let mut tries = vec![];
+            for report in &pad.reports {
+                let (fingers, hardest) = pressing(&report.touches);
+                let pressed = report.pressed.as_deref();
+                tries.extend(s.press.touch(fingers, hardest, pressed, &feel));
+                s.press.report(report.at as f64 / 1000.);
+            }
+            // The same as the last one, and all that older drivers send.
+            let (fingers, hardest) = pressing(&pad.touches);
+            let pressed = pad.pressed.as_deref();
+            tries.extend(s.press.touch(fingers, hardest, pressed, &feel));
+            tries
         };
         if self.page() == 1 && self.window.visible_dialog().is_none() {
             tries.into_iter().for_each(|n| self.show_fingers(n));
