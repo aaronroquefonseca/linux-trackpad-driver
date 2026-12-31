@@ -1,3 +1,9 @@
+linux-trackpad-driver (0.1.13-1) unstable; urgency=medium
+
+  * A force click that replaces the click no longer clicks a second time.
+
+ -- Aarón Roque Fonseca <aaronroquefonseca@gmail.com>  Thu, 31 Dec 2026 18:24:01 +0000
+
 linux-trackpad-driver (0.1.12-1) unstable; urgency=medium
 
   * Clicks and drags with several fingers are more consistent.

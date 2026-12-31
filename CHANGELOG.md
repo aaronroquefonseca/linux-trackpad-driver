@@ -1,3 +1,34 @@
+## [0.1.13] - 2026-12-31
+
+### Highlights
+
+- A force click with two or three fingers no longer repeats when pressure moves from one finger to another. 0.1.12 fixed this only for normal clicks ([#183](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/183)).
+- A force click that replaces the click no longer clicks a second time when you ease off. That second click could count as a double click, or close the menu that a right click had just opened ([#189](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/189)).
+- With swapped mouse buttons (left-handed mode), a two-finger click is a right click again ([#179](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/179)).
+- The pressure picture in Trackpad Studio follows your finger much more closely. It now shows every report of the trackpad, about 90 to 110 a second, without steps in the line ([#184](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/184), [#186](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/186)).
+- Trackpad Studio has two tests that record how you press, under **Tests…** in the main menu. They help to make the driver better for more people than its developer. Nothing is sent: you get a file, see exactly what is in it, and decide whether to share it ([#181](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/181), [#187](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/187)).
+- Experimental: a force click can skip the normal click before it. It is off by default, only for Magic Trackpads, and may still change or go away. To try it, set `direct_rise = 15` under `[force]` in the config file ([#185](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/185), [#188](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/188)). Thanks to Stropitor for the idea ([#155](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/155)).
+
+### Details
+
+#### Features
+
+- Add a press test for tuning the direct force click ([#187](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/187)) (app) ([d441359](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/d44135950fd4d68b62dfefddc91e4ef39e6eafbf))
+- Click sooner when a press is no direct force click ([#188](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/188)) (clicks) ([4b0d913](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/4b0d9137d71f5115653720a4ad34640241ceaa4f))
+- Add an experimental way straight to a force click ([#185](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/185)) (clicks) ([4c96981](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/4c96981d706a052849a5c521fc1a03149158022f))
+- Draw slow presses without steps ([#186](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/186)) (app) ([d9a50bf](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/d9a50bff61b7953288f9f621fb99cc489bebe2a2))
+- Draw every report of the trackpad in the pressure preview ([#184](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/184)) (app) ([1ed3215](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/1ed3215f8d6697be7d18fe55826433428e8cd456))
+- Add an interaction test that records finger pressure ([#181](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/181)) (app) ([0b5c5c7](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/0b5c5c790c2b883f6d2ab42bde7d33e3b35a6f7d))
+- Send every report to an app that asks for them ([#180](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/180)) (control) ([2996f41](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/2996f418096f4b4f8d7974c1a07e46618f6ebd35))
+
+#### Bug Fixes
+
+- Do not click again after a force click that replaced the click ([#189](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/189)) (proxy) ([6056370](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/605637054f5afe227044f776ded0508c99365add))
+- Do not force click twice when pressure moves between fingers ([#183](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/183)) (clicks) ([4d76553](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/4d7655345f27d21dab37e6a9d6b16a40b32bac78))
+- Keep the right click with swapped mouse buttons ([#179](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/179)) (udev) ([bf17178](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/bf171781c19b4d37cafd920455d048d067445b41))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.12...v0.1.13
+
 ## [0.1.12] - 2026-12-31
 
 ### Highlights
