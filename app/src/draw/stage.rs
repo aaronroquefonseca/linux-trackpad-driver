@@ -76,9 +76,8 @@ fn layout(w: f64) -> Layout {
 }
 
 /// The points to draw. The trackpad only knows whole numbers, so a slow press
-/// comes as steps of one. The real pressure is on the way from one to the next
-/// then: the line goes from the middle of a step to the middle of the next one,
-/// never more than half a unit off.
+/// comes as steps of one. Where one changes to the next, the real pressure is
+/// between both, so the line goes through there: never more than half a unit off.
 fn smooth(trace: &[Sample]) -> Vec<Sample> {
     /// How far a step gives way to a long rest at one value.
     const WAY_MS: f64 = 60.;
@@ -98,10 +97,15 @@ fn smooth(trace: &[Sample]) -> Vec<Sample> {
         let is_step = |by: f64| by != 0. && by.abs() <= 1.;
         let start = if is_step(before) { from + way } else { from };
         let end = if is_step(after) { to - way } else { to };
-        points.push((start, value));
-        let is_repeat = run.len() <= REPEATS && before * after < 0.;
-        if end > start && !is_repeat {
+        let goes_on = before * after < 0.;
+        if start < end || !goes_on || !is_step(before) || !is_step(after) {
+            points.push((start, value));
+        }
+        if start < end && !(goes_on && run.len() <= REPEATS) {
             points.push((end, value));
+        }
+        if let Some(next) = runs.get(i + 1).filter(|_| is_step(after)) {
+            points.push(((to + next[0].0) / 2., value + after / 2.));
         }
     }
     points
@@ -599,8 +603,9 @@ mod tests {
             12., 12., 12., 13., 13., 13., 14., 14., 14., 14., 14., 13., 13., 12.,
         ]);
         let line = smooth(&slow);
-        // One point for each value, and the one where it begins.
-        assert_eq!(line.len(), 6);
+        assert!(line
+            .windows(2)
+            .all(|p| p[0].0 < p[1].0 && p[0].1 != p[1].1 || p[0].0 == 0.));
         for (at, pressure) in &slow {
             let i = line.partition_point(|p| p.0 < *at).max(1);
             let (a, b) = (line[i - 1], line[i]);
