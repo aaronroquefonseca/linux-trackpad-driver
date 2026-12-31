@@ -229,17 +229,17 @@ pub fn open(ctx: &Ctx) {
     test.end.set_title(tr!("Done, Thank You!"));
     test.end
         .set_child(Some(&column(24, &[save.upcast_ref(), share.upcast_ref()])));
-    ground.set_vexpand(true);
-    let task = column(
-        6,
-        &[test.note.upcast_ref(), test.title.upcast_ref(), &ground],
-    );
-    ground.set_margin_top(12);
-    task.add_css_class("page");
-    let task = gtk::ScrolledWindow::builder()
+    ground.add_css_class("page");
+    let ground = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&task)
+        .vexpand(true)
+        .child(&ground)
         .build();
+    // The task stays in sight while the things scroll.
+    test.note.set_margin_top(12);
+    let labels = [test.note.upcast_ref(), test.title.upcast_ref()];
+    let task = column(6, &labels);
+    task.append(&ground);
     test.stack.add_named(&intro, Some("intro"));
     test.stack.add_named(&task, Some("task"));
     test.stack.add_named(&test.end, Some("end"));
@@ -504,6 +504,11 @@ impl Test {
                     true => "asked-force",
                     false => "asked",
                 });
+                // It can be out of sight in a small window.
+                if let Some(view) = thing.ancestor(gtk::Viewport::static_type()) {
+                    let view = view.downcast_ref::<gtk::Viewport>();
+                    view.unwrap().scroll_to(thing, None);
+                }
             }
         }
         self.record.borrow_mut().ask(now(), ask);
