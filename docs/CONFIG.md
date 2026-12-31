@@ -180,9 +180,9 @@ needs a restart.**
 | `force.force_3` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 3-finger force-level action. |
 | `force.force_4` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 4-finger force-level action. |
 | `force.force_5` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 5-finger force-level action. |
-| `force.transition_mode` | string enum | `continuous\|cut` | `"cut"` | `enhanced_clicks` | Force-edge behavior over an active click. `continuous`: force keys join held click keys. `cut` (default): release click keys first, then press force keys. |
+| `force.transition_mode` | string enum | `continuous\|cut` | `"cut"` | `enhanced_clicks` | Force-edge behavior over an active click. `continuous`: force keys join held click keys. `cut` (default): release click keys first, then press force keys. They stay released when the force press ends. |
 | `force.transitions.1` through `force.transitions.5` | string enum | `default\|continuous\|cut` | `"default"` | `enhanced_clicks` | Override the transition for the selected `force_N` action. Omit the row or use `"default"` to follow `force.transition_mode`. Set `"default"` explicitly to reset an override from a lower config layer. |
-| `force.release_mode` | string enum | `step\|all` | `"step"` | `enhanced_clicks` | What easing off a force press does. `step` (default): back to the held click, for example to keep dragging. `all`: ends the click too, with one release pulse; all fingers must ease off before the next click. |
+| `force.release_mode` | string enum | `step\|all` | `"step"` | `enhanced_clicks` | What easing off a force press does. `step` (default): back to the held click, for example to keep dragging. With `cut` that click already ended, so nothing is held then. `all`: ends the click too, with one release pulse; all fingers must ease off before the next click. |
 | `force.combo_stagger_ms` | integer (ms) | `0..=500` | `50` | `enhanced_clicks` | Fallback gap for fresh mixed slides, gestures and cut-force fresh presses when the selected binding omits `stagger_ms`. |
 | `slide` | table | — | — | `enhanced_clicks` | Touch-but-not-pressed maps. |
 | `slide.slide_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger slide action (contact present, every pressure at/below `sensitivity - margin`). Fires/holds while sliding; silent (never pulses). |
@@ -617,7 +617,7 @@ force_3 = "forward"
 force_4 = "alt+f4"
 ```
 
-Window menu under GNOME (one-finger force, cut restarts the ordinary hold):
+Window menu under GNOME (one-finger force, cut ends the ordinary click first):
 
 ```toml
 schema_version = 1
