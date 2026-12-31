@@ -67,9 +67,10 @@ html, body { overflow-x: clip; }
 .sheet.click { --face: #ee7657; --edge: #c4502f; transform: translateZ(calc(8px + var(--gap) * var(--gap-force))); }
 .sheet.top { --face: #26262a; --edge: #b9bbc2; transform: translateZ(calc(16px + var(--gap) * (var(--gap-force) + var(--gap-click)))); }
 .sheet::after, .plate, .side { position: absolute; inset: 0; border-radius: 5% / 7%; }
-.sheet:not(.top)::after { content: ""; background: var(--face); }
-.side { background: var(--edge); transform: translateZ(calc(var(--i) * -1px)); }
-.plate { width: 100%; height: 100%; padding: 0; border: 1.5px solid #c9cacf; background: linear-gradient(160deg, #3a3a40, #1d1d20 70%); pointer-events: auto; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+/* A browser does not smooth the edges of tilted layers. The faint blur in the shadows does it. */
+.sheet:not(.top)::after { content: ""; background: var(--face); box-shadow: 0 0 1.5px .5px var(--face); }
+.side { background: var(--edge); box-shadow: 0 0 1.5px var(--edge); transform: translateZ(calc(var(--i) * -1px)); }
+.plate { width: 100%; height: 100%; padding: 0; border: 0; box-shadow: inset 0 0 1.5px 1.5px #9b9ca3, 0 0 1.5px .5px #9b9ca3; background: linear-gradient(160deg, #3a3a40, #1d1d20 70%); pointer-events: auto; touch-action: none; cursor: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 div.plate { pointer-events: none; }
 .plate:focus-visible { border-radius: 5% / 7%; }
 .finger, .wave { position: absolute; width: 8%; aspect-ratio: 1; margin: -4%; border-radius: 50%; pointer-events: none; }
@@ -83,7 +84,7 @@ div.plate { pointer-events: none; }
 .switches { display: flex; flex-wrap: wrap; gap: 0 18px; }
 .map-hint .sound { margin-inline: 8px 10px; }
 
-.desk { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: .9cqw solid light-dark(#1d1d20, #4a484f); border-radius: 2.4cqw; background: radial-gradient(circle at 78% 112%, #ee7657 0 34%, #c4502f 34.2% 50%, #a8436a 50.2% 68%, #74243f 68.2%); }
+.desk { position: relative; aspect-ratio: 16 / 10; overflow: hidden; --frame: light-dark(#1d1d20, #4a484f); border: .9cqw solid var(--frame); border-radius: 2.4cqw; box-shadow: 0 0 1.5px .5px var(--frame); background: radial-gradient(circle at 78% 112%, #ee7657 0 34%, #c4502f 34.2% 50%, #a8436a 50.2% 68%, #74243f 68.2%); }
 .desk::before { content: ""; position: absolute; inset: 0 0 auto; height: 4.5%; background: #1d1d20cc; }
 .win { position: absolute; overflow: hidden; border-radius: 1.4cqw; background: var(--bg); color: var(--line); box-shadow: 0 1cqw 2.4cqw #0004; filter: brightness(.8); transition: transform .22s, box-shadow .22s, opacity .22s, filter .22s; }
 .win.focus { filter: none; box-shadow: 0 1.6cqw 4cqw #0007; }
