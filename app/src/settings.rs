@@ -418,6 +418,16 @@ impl Settings {
         self.view().own_keys(pad)
     }
 
+    /// What the user's file would have with `values` for `pad` alone.
+    pub fn with(&self, pad: &Trackpad, values: &[(&str, Value)]) -> Layers {
+        let mut next = self.now.clone();
+        for (key, value) in values {
+            next.own_mut(pad, key)
+                .insert(key.to_string(), value.clone());
+        }
+        next
+    }
+
     fn edit(&mut self, name: &str, change: impl FnOnce(&mut Layers)) {
         self.showing_before = false;
         let was = self.now.clone();

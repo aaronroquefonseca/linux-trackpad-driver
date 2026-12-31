@@ -10,6 +10,7 @@ mod draw;
 mod driver;
 mod file;
 mod press;
+mod record;
 mod session;
 mod settings;
 mod state;
