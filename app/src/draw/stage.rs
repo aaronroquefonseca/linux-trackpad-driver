@@ -3,7 +3,7 @@
 
 use super::pad::{look, LAPTOP_CASE, LAPTOP_PAD};
 use super::*;
-use crate::press::{Event, Feel, Press, WINDOW_MS};
+use crate::press::{Event, Feel, Press, Sample, WINDOW_MS};
 use crate::trackpad::{Finish, Trackpad};
 use std::f64::consts::PI;
 
@@ -73,6 +73,38 @@ fn layout(w: f64) -> Layout {
         half,
         wide,
     }
+}
+
+/// The points to draw. The trackpad only knows whole numbers, so a slow press
+/// comes as steps of one. The real pressure is on the way from one to the next
+/// then: the line goes from the middle of a step to the middle of the next one,
+/// never more than half a unit off.
+fn smooth(trace: &[Sample]) -> Vec<Sample> {
+    /// How far a step gives way to a long rest at one value.
+    const WAY_MS: f64 = 60.;
+    /// It also sends one value again while its own buzz shakes it. On the way
+    /// up or down only the first of them is real.
+    const REPEATS: usize = 4;
+    let runs: Vec<_> = trace.chunk_by(|a, b| a.1 == b.1).collect();
+    let mut points = vec![];
+    for (i, run) in runs.iter().enumerate() {
+        let (from, to, value) = (run[0].0, run[run.len() - 1].0, run[0].1);
+        let step = |other: Option<&&[Sample]>| other.map_or(0., |o| o[0].1 - value);
+        let (before, after) = (
+            step(i.checked_sub(1).map(|h| &runs[h])),
+            step(runs.get(i + 1)),
+        );
+        let way = ((to - from) / 2.).min(WAY_MS);
+        let is_step = |by: f64| by != 0. && by.abs() <= 1.;
+        let start = if is_step(before) { from + way } else { from };
+        let end = if is_step(after) { to - way } else { to };
+        points.push((start, value));
+        let is_repeat = run.len() <= REPEATS && before * after < 0.;
+        if end > start && !is_repeat {
+            points.push((end, value));
+        }
+    }
+    points
 }
 
 /// The level whose handle is at this point.
@@ -231,12 +263,10 @@ impl Stage<'_> {
 
     fn line(&self, cr: &Context, l: &Layout, x_at: &dyn Fn(f64) -> f64, y: (f64, Option<f64>)) {
         let (pal, feel) = (&self.pal, self.feel);
-        let seen = self
-            .press
-            .trace
-            .iter()
-            .filter(|s| x_at(s.0) >= l.start - 2.);
-        let points: Vec<_> = seen
+        let trace = &self.press.trace;
+        let first = trace.partition_point(|s| x_at(s.0) < l.start - 2.);
+        let points: Vec<_> = smooth(&trace[first..])
+            .into_iter()
             .map(|s| (x_at(s.0), TOP + depth(s.1, feel.max)))
             .collect();
         let (Some(first), Some(last)) = (points.first(), points.last()) else {
@@ -552,5 +582,40 @@ impl Stage<'_> {
         if !through {
             stem(HEIGHT);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_press_is_no_stairs_and_stays_true() {
+        let trace = |pressures: &[f64]| -> Vec<Sample> {
+            let at = |(i, p): (usize, &f64)| (i as f64 * 9., *p);
+            pressures.iter().enumerate().map(at).collect()
+        };
+        let slow = trace(&[
+            12., 12., 12., 13., 13., 13., 14., 14., 14., 14., 14., 13., 13., 12.,
+        ]);
+        let line = smooth(&slow);
+        // One point for each value, and the one where it begins.
+        assert_eq!(line.len(), 6);
+        for (at, pressure) in &slow {
+            let i = line.partition_point(|p| p.0 < *at).max(1);
+            let (a, b) = (line[i - 1], line[i]);
+            let drawn = a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0);
+            assert!((drawn - pressure).abs() <= 0.5, "{at}: {drawn}");
+        }
+        // Quick presses, peaks and rests stay as they are.
+        let quick = trace(&[12., 20., 45., 90., 60., 25., 5., 5., 5.]);
+        assert_eq!(smooth(&quick), [&quick[..7], &quick[8..]].concat());
+        // A long rest gives way only near its ends.
+        let rest = trace(&[&[12.; 2][..], &[13.; 40], &[14.; 2]].concat());
+        assert!(smooth(&rest).contains(&(18. + 60., 13.)));
+        // What repeats while the buzz shakes the trackpad.
+        let buzz = trace(&[20., 31., 31., 31., 49.]);
+        assert_eq!(smooth(&buzz), [buzz[0], buzz[1], buzz[4]]);
+        assert!(smooth(&[]).is_empty());
     }
 }
