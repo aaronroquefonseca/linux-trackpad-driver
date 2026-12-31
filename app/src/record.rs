@@ -161,7 +161,9 @@ impl Ask {
 /// One press as the driver saw it, from its first click level to its end.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Press {
-    pub is_force: bool,
+    /// How often it got to the force click. Two force clicks can be one press,
+    /// when the finger does not let go enough in between.
+    pub forces: u32,
     /// On the trackpad when it began.
     pub fingers: u8,
 }
@@ -173,6 +175,8 @@ pub struct Record {
     about: Json,
     events: Vec<Json>,
     press: Option<Press>,
+    /// Whether the last report was at the force click.
+    is_deep: bool,
     pub done: u32,
 }
 
@@ -185,6 +189,7 @@ impl Record {
             about,
             events: vec![],
             press: None,
+            is_deep: false,
             done: 0,
         }
     }
@@ -209,7 +214,7 @@ impl Record {
     /// How the last ask ended.
     pub fn done(&mut self, at: u64, press: Press) {
         self.done += 1;
-        let got = if press.is_force { "force" } else { "click" };
+        let got = if press.forces > 0 { "force" } else { "click" };
         self.add(at, json!({ "got": got, "fingers": press.fingers }));
     }
 
@@ -224,18 +229,24 @@ impl Record {
                 event["pressed"] = level.as_str().into();
             }
             self.add(report.at, event);
-            match report.pressed.as_deref() {
-                Some(level @ ("click" | "force")) => {
+            let level = report.pressed.as_deref();
+            let was_deep = std::mem::replace(&mut self.is_deep, level == Some("force"));
+            match level {
+                Some("click" | "force") => {
                     let press = self.press.get_or_insert(Press {
-                        is_force: false,
+                        forces: 0,
                         fingers: report.touches.len() as u8,
                     });
-                    press.is_force |= level == "force";
+                    press.forces += u32::from(self.is_deep && !was_deep);
                 }
                 _ => ended = self.press.take().or(ended),
             }
         }
         ended
+    }
+
+    pub fn is_pressed(&self) -> bool {
+        self.press.is_some()
     }
 
     /// The file: JSON with one event in each line.
@@ -282,7 +293,7 @@ mod tests {
         // Easing off goes back to the click first.
         let end = [report(130, &[90.], click), report(140, &[8.], None)];
         let press = Press {
-            is_force: true,
+            forces: 1,
             fingers: 2,
         };
         assert_eq!(record.reports(&end), Some(press));
@@ -292,6 +303,22 @@ mod tests {
             record.events.last(),
             Some(&json!({ "t": 60, "got": "force", "fingers": 2 }))
         );
+    }
+
+    #[test]
+    fn two_force_clicks_can_be_one_press() {
+        let mut record = Record::new(0, json!({}));
+        let levels = ["click", "force", "force", "click", "force", "click"];
+        for (at, level) in levels.into_iter().enumerate() {
+            assert_eq!(
+                record.reports(&[report(at as u64, &[60.], Some(level))]),
+                None
+            );
+            assert!(record.is_pressed());
+        }
+        let press = record.reports(&[report(9, &[5.], None)]).unwrap();
+        assert_eq!(press.forces, 2);
+        assert!(!record.is_pressed());
     }
 
     #[test]
