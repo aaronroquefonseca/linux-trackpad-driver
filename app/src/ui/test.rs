@@ -26,6 +26,21 @@ const SENTENCE: &str = "The quick brown fox jumps over the lazy dog.";
 const TILES: [&str; 6] = ["Notes", "Budget", "Photo", "Letter", "Recipe", "Plan"];
 const DAYS: [&str; 5] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const FORCE_OFFSET: i64 = 130;
+/// What must not start by accident: it could close the window, and the recording.
+const OFF: [&str; 12] = [
+    "click.click_4",
+    "click.click_5",
+    "force.force_4",
+    "force.force_5",
+    "slide.slide_1",
+    "slide.slide_2",
+    "slide.slide_3",
+    "slide.slide_4",
+    "slide.slide_5",
+    "gesture.tap_5",
+    "gesture.pinch_in_5",
+    "gesture.pinch_out_5",
+];
 
 pub struct Test {
     ctx: Ctx,
@@ -53,7 +68,8 @@ fn now() -> u64 {
     glib::monotonic_time() as u64
 }
 
-/// What the test changes: known clicks, and force clicks that do nothing.
+/// What the test changes: known clicks, force clicks that do nothing, and no
+/// other actions.
 fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
     let mut values = vec![
         ("click.click_1", Value::action("left")),
@@ -66,7 +82,10 @@ fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
         ("force.transitions.1", Value::text("continuous")),
         ("force.transitions.2", Value::text("continuous")),
         ("force.transitions.3", Value::text("continuous")),
+        // Or another finger count could choose the action.
+        ("spoof.actions_follow_spoof", Value::Bool(false)),
     ];
+    values.extend(OFF.map(|key| (key, Value::action("none"))));
     let is_off = ctx.read(|s| s.settings.int(pad, "force.force_offset")) == 0;
     if pad.pressure == Pressure::Magic && is_off {
         values.push(("force.force_offset", Value::Int(FORCE_OFFSET)));
