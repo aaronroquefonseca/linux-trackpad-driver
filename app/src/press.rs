@@ -205,6 +205,8 @@ pub struct Press {
     pub mine: bool,
     pub held: bool,
     pub target: f64,
+    /// What the trackpad reported since the last frame.
+    reported: Vec<Sample>,
     /// How many fingers touch the trackpad.
     pub touching: u8,
     /// The most that touched it in this press. 0 for the example.
@@ -229,6 +231,7 @@ impl Press {
             self.pressure = 0.;
         }
         self.replay = None;
+        self.reported.clear();
         self.tapped = false;
         self.mine = true;
         self.idle = 0.;
@@ -278,6 +281,13 @@ impl Press {
         let pressure = pressure.unwrap_or(pressing);
         self.target = pressure.max(least).min(feel.max);
         tries.then_some(fingers)
+    }
+
+    /// Keeps where `touch` got for the line, with its time in ms.
+    pub fn report(&mut self, at: f64) {
+        if self.touching > 0 {
+            self.reported.push((at, self.target));
+        }
     }
 
     pub fn hold(&mut self, feel: &Feel) {
@@ -334,6 +344,7 @@ impl Press {
             }
         };
         self.replay = Some((source, 0.));
+        self.reported.clear();
         self.trace.clear();
         self.time = 0.;
         self.pressure = 0.;
@@ -343,6 +354,17 @@ impl Press {
 
     /// Advances by `dt` ms. None when nothing moves.
     pub fn advance(&mut self, dt: f64, feel: &Feel) -> Option<Vec<(Event, Option<Buzz>)>> {
+        let mut events = vec![];
+        // The last one is as of now, the ones before it as long ago as they were.
+        let reported = std::mem::take(&mut self.reported);
+        let last = reported.last().copied();
+        for (at, pressure) in reported {
+            let ago = last.map_or(0., |l| l.0 - at);
+            if ago > 0. {
+                let time = (self.time + dt - ago).max(self.time);
+                self.add((time, pressure), feel, &mut events);
+            }
+        }
         if let Some((source, at)) = &mut self.replay {
             *at += dt;
             match source.iter().find(|s| s.0 >= *at) {
@@ -353,6 +375,8 @@ impl Press {
                     self.idle = TAIL_MS;
                 }
             }
+        } else if let Some((_, pressure)) = last {
+            self.pressure = pressure;
         } else if self.touching > 0 {
             self.pressure = self.target;
         } else if self.held || self.tapped {
@@ -368,16 +392,20 @@ impl Press {
             return None;
         }
         self.time += dt;
-        self.trace.push((self.time, self.pressure));
+        self.add((self.time, self.pressure), feel, &mut events);
         let start = self.time - WINDOW_MS - 300.;
         let old = self.trace.iter().take_while(|s| s.0 < start).count();
         for sample in self.trace.drain(..old) {
             self.before.step(sample, feel);
         }
-        self.peak = self.peak.max(self.pressure);
-        let events = self.level.step((self.time, self.pressure), feel);
         self.tapped &= !self.level.click && self.target >= feel.click;
         Some(events)
+    }
+
+    fn add(&mut self, sample: Sample, feel: &Feel, events: &mut Vec<(Event, Option<Buzz>)>) {
+        self.trace.push(sample);
+        self.peak = self.peak.max(sample.1);
+        events.extend(self.level.step(sample, feel));
     }
 }
 
@@ -597,6 +625,41 @@ mod tests {
             assert_eq!(run(&mut press, 3000), [Event::Click, Event::Release]);
             assert!(press.advance(10., &feel).is_none());
         }
+    }
+
+    #[test]
+    fn the_line_has_every_report_when_it_came() {
+        let (pads, s) = (demo::trackpads(), demo::settings());
+        let feel = Feel::of(&pads[0], &s);
+        let mut press = Press::default();
+        let report = |press: &mut Press, at, pressure, pressed| {
+            press.touch((pressure > 0.) as u8, Some(pressure), pressed, &feel);
+            press.report(at);
+        };
+        report(&mut press, 5000., 10., None);
+        press.advance(16., &feel);
+        // A click and its end, all in one frame.
+        report(&mut press, 5009., 40., Some("click"));
+        report(&mut press, 5018., 70., Some("click"));
+        report(&mut press, 5027., 12., None);
+        let events = press.advance(20., &feel).unwrap();
+        let names: Vec<_> = events.into_iter().map(|e| e.0).collect();
+        assert_eq!(names, [Event::Click, Event::Release]);
+        let line = [(16., 10.), (18., 40.), (27., 70.), (36., 12.)];
+        assert_eq!(press.trace, line);
+        assert_eq!((press.time, press.peak), (36., 70.));
+        // Never back in time, also when several come late, and nothing twice.
+        report(&mut press, 5036., 13., None);
+        report(&mut press, 5080., 14., None);
+        press.advance(8., &feel);
+        press.advance(8., &feel);
+        assert_eq!(press.trace[4..], [(36., 13.), (44., 14.), (52., 14.)]);
+        // The finger lifted since: the line still gets to where it was.
+        report(&mut press, 5090., 35., Some("click"));
+        report(&mut press, 5099., 0., None);
+        press.advance(8., &feel);
+        assert_eq!(press.trace.last(), Some(&(60., 35.)));
+        assert_eq!(press.touching, 0);
     }
 
     #[test]
