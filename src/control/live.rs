@@ -177,6 +177,10 @@ pub struct Pads {
 }
 
 impl Pads {
+    pub fn wants_reports(&self) -> bool {
+        self.wants_reports
+    }
+
     /// Whether to send each report, also those in between two messages.
     pub fn set_wants_reports(&mut self, wanted: bool) {
         self.wants_reports = wanted;

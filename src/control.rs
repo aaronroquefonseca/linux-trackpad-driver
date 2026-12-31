@@ -42,6 +42,9 @@ const WRITE_LIMIT: Duration = Duration::from_secs(5);
 
 /// Between two messages with touches.
 const LIVE_INTERVAL: Duration = Duration::from_millis(17);
+/// The same for an app that wants every report. Shorter than between two
+/// reports, so that most come by themselves and a fast screen shows them all.
+const REPORT_INTERVAL: Duration = Duration::from_millis(8);
 const BUZZ_INTERVAL: Duration = Duration::from_millis(100);
 /// Long enough to try something, short enough to sit out clicks that do not
 /// work.
@@ -137,7 +140,6 @@ impl Control {
             clients: Vec::new(),
             accepted: 0,
             feed,
-            live_due: Instant::now(),
             screen: Screen::new(screen_is_locked),
             screen_is_locked,
             switches: 0,
@@ -242,8 +244,17 @@ struct Client {
     subscribed: bool,
     /// Touches on their way to it, while it watches.
     pads: Option<Pads>,
+    /// When touches may be sent again.
+    live_due: Instant,
     /// The last state this client was sent.
     revision: u64,
+}
+
+fn interval(pads: &Pads) -> Duration {
+    match pads.wants_reports() {
+        true => REPORT_INTERVAL,
+        false => LIVE_INTERVAL,
+    }
 }
 
 struct Server {
@@ -254,8 +265,6 @@ struct Server {
     clients: Vec<Client>,
     accepted: u64,
     feed: Arc<Feed>,
-    /// When touches may be sent again.
-    live_due: Instant,
     screen: Screen,
     screen_is_locked: fn() -> bool,
     /// The last [`Shared::switches`] seen.
@@ -296,9 +305,7 @@ impl Server {
         self.feed.set_watched(open);
         let (samples, is_complete) = self.feed.take();
         let now = Instant::now();
-        let is_due = now >= self.live_due;
         let shared = &self.shared;
-        let mut sent = false;
         self.clients.retain_mut(|client| {
             let Some(pads) = &mut client.pads else {
                 return true;
@@ -313,17 +320,14 @@ impl Server {
             } else {
                 pads.lift_all();
             }
-            if !is_due || !client.output.is_empty() {
+            if now < client.live_due || !client.output.is_empty() {
                 return true;
             }
             let Some(news) = pads.news() else { return true };
             let has_lost = pads.take_lost();
-            sent = true;
+            client.live_due = now + interval(pads);
             client.send_live(&news, has_lost, shared).is_ok()
         });
-        if sent {
-            self.live_due = now + LIVE_INTERVAL;
-        }
     }
 
     /// Until a client, the daemon loop or the clock needs something.
@@ -347,8 +351,9 @@ impl Server {
             };
             fds.push(poll(client.stream.as_raw_fd(), events));
         }
-        if self.clients.iter().any(|client| client.pads.is_some()) {
-            timeout = LIVE_INTERVAL.as_millis() as libc::c_int;
+        let watching = self.clients.iter().filter_map(|c| c.pads.as_ref());
+        if let Some(soonest) = watching.map(interval).min() {
+            timeout = soonest.as_millis() as libc::c_int;
         }
         // SAFETY: `fds` is valid for its length, and every descriptor in it is
         // open for as long as `self` is borrowed.
@@ -397,6 +402,7 @@ impl Server {
                 progress: Instant::now(),
                 subscribed: false,
                 pads: None,
+                live_due: Instant::now(),
                 revision: 0,
             });
         }
@@ -884,6 +890,7 @@ mod tests {
             progress: Instant::now(),
             subscribed: false,
             pads: None,
+            live_due: Instant::now(),
             revision: 0,
         };
         (client, other)
@@ -957,6 +964,36 @@ mod tests {
         fx.feed.report(pressed("force"));
         let event = app.read().unwrap();
         assert!(event["data"]["hidraw4"].get("reports").is_none());
+    }
+
+    #[test]
+    fn an_app_that_wants_every_report_gets_more_messages() {
+        let fx = Fixture::new();
+        let (mut all, mut some) = (fx.connect(), fx.connect());
+        all.ask(r#"{"method":"watch","params":{"reports":true}}"#);
+        some.ask(r#"{"method":"watch"}"#);
+        wait_until(|| fx.feed.is_watched());
+        let start = Instant::now();
+        for level in ["click", "force"].into_iter().cycle().take(60) {
+            fx.feed.report(pressed(level));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let most = start.elapsed().as_millis() / LIVE_INTERVAL.as_millis() + 2;
+        // An action comes last, whatever was sent before.
+        let mut last = pressed("click");
+        last.fired = vec![live::Fired {
+            key: "end".into(),
+            action: "left".into(),
+        }];
+        fx.feed.report(last);
+        let count = |app: &mut App| {
+            let is_end = |m: &Value| m["data"]["hidraw4"]["fired"][0]["key"] == "end";
+            1 + std::iter::from_fn(|| app.read())
+                .take_while(|m| !is_end(m))
+                .count() as u128
+        };
+        let (all, some) = (count(&mut all), count(&mut some));
+        assert!(some <= most && some < all, "{some} {all}, at most {most}");
     }
 
     #[test]

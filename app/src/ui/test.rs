@@ -275,13 +275,11 @@ pub fn open(ctx: &Ctx) {
     ctx.link.test_settings.replace(Some(settings));
     ctx.link.test.replace(Some(test));
     ctx.push();
-    ctx.watch(ctx.window.is_active());
     let c = ctx.clone();
     dialog.connect_closed(move |_| {
         c.link.test.take();
         c.link.test_settings.take();
         c.push();
-        c.watch(c.window.is_active());
     });
     dialog.present(Some(&ctx.window));
 }
