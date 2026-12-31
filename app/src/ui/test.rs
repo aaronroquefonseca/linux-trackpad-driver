@@ -62,6 +62,10 @@ fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
         ("force.force_1", Value::action("empty")),
         ("force.force_2", Value::action("empty")),
         ("force.force_3", Value::action("empty")),
+        // The click stays held, or a drag would end when it gets to the force click.
+        ("force.transitions.1", Value::text("continuous")),
+        ("force.transitions.2", Value::text("continuous")),
+        ("force.transitions.3", Value::text("continuous")),
     ];
     let is_off = ctx.read(|s| s.settings.int(pad, "force.force_offset")) == 0;
     if pad.pressure == Pressure::Magic && is_off {
@@ -357,7 +361,12 @@ impl Test {
             let on = t.thing_at(&ground, x, y).unwrap_or_default();
             // The gesture's own count starts anew when something in the window
             // takes the press.
-            let limit = 1000 * ground.settings().gtk_double_click_time() as u64;
+            let asked = t.asks.get(t.at.get()).map(|ask| ask.what);
+            let limit = match asked {
+                // Takes longer than two clicks.
+                Some(Do::DoubleForce) => 1_000_000,
+                _ => 1000 * ground.settings().gtk_double_click_time() as u64,
+            };
             let (at, last) = (now(), t.pressed.take());
             let again = last.filter(|(last, then, _)| *last == on && at - then <= limit);
             let count = again.map_or(1, |(_, _, count)| count + 1);
@@ -368,17 +377,25 @@ impl Test {
             t.pressed.replace(Some((on, at, count)));
         });
         ground.add_controller(press);
-        let motion = gtk::EventControllerMotion::builder()
-            .propagation_phase(gtk::PropagationPhase::Capture)
-            .build();
         let t = Rc::downgrade(self);
-        motion.connect_motion(move |_, x, y| {
+        let moved = move |x: f64, y: f64| {
             if let Some(t) = t.upgrade().filter(|t| t.running.get()) {
                 let at = json!({ "x": x.round(), "y": y.round() });
                 t.record.borrow_mut().add(now(), at);
             }
-        });
+        };
+        // The first one gets nothing while something is dragged.
+        let motion = gtk::EventControllerMotion::builder()
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        let m = moved.clone();
+        motion.connect_motion(move |_, x, y| m(x, y));
         ground.add_controller(motion);
+        let dragged = gtk::DropControllerMotion::builder()
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        dragged.connect_motion(move |_, x, y| moved(x, y));
+        ground.add_controller(dragged);
         let drop = gtk::DropTarget::new(glib::Type::STRING, gdk::DragAction::COPY);
         let t = Rc::downgrade(self);
         drop.connect_drop(move |_, name, _, _| {
@@ -513,8 +530,10 @@ impl Test {
         let thing = &self.things[ask.on];
         match ask.what {
             Do::Click | Do::Force | Do::Deepen => on.is_some(),
-            Do::Double => on.is_some_and(|(.., count)| *count >= 2),
-            Do::Drag => self.dropped.borrow().as_deref() == Some(ask.on),
+            Do::Double | Do::DoubleForce => on.is_some_and(|(.., count)| *count >= 2),
+            Do::Drag | Do::ForceDrag | Do::DragDeepen => {
+                self.dropped.borrow().as_deref() == Some(ask.on)
+            }
             Do::Slide => thing
                 .downcast_ref::<gtk::Scale>()
                 .is_some_and(|s| (s.value() - MARK).abs() <= MARK_WIDTH),

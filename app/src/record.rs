@@ -10,8 +10,13 @@ pub enum Do {
     /// A click that is held first, and pressed harder then.
     Deepen,
     Double,
+    DoubleForce,
     /// Into the folder.
     Drag,
+    /// A force click that is dragged from its start.
+    ForceDrag,
+    /// A drag that is pressed harder on its way.
+    DragDeepen,
     /// To the mark.
     Slide,
     /// The whole sentence.
@@ -34,7 +39,7 @@ const fn ask(what: Do, on: &'static str, fingers: u8) -> Ask {
 /// The same for everyone, so that recordings can be compared. Mixed, so that
 /// nobody gets used to one of them. Most are force clicks: how those begin is
 /// what we know the least about.
-const ASKS: [Ask; 47] = [
+const ASKS: [Ask; 55] = [
     ask(Do::Click, "Budget", 1),
     ask(Do::Force, "Photo", 1),
     ask(Do::Click, "Tuesday", 1),
@@ -48,10 +53,12 @@ const ASKS: [Ask; 47] = [
     ask(Do::Drag, "Letter", 1),
     ask(Do::Force, "Plan", 2),
     ask(Do::Click, "Plan", 3),
+    ask(Do::ForceDrag, "Budget", 1),
     ask(Do::Force, "Monday", 1),
     ask(Do::Deepen, "Wednesday", 1),
     ask(Do::Slide, "Slider", 1),
     ask(Do::Force, "Letter", 1),
+    ask(Do::DoubleForce, "Notes", 1),
     ask(Do::Click, "Switch", 1),
     ask(Do::Force, "Notes", 3),
     ask(Do::Click, "Letter", 1),
@@ -59,6 +66,7 @@ const ASKS: [Ask; 47] = [
     ask(Do::Deepen, "Recipe", 2),
     ask(Do::Select, "Sentence", 1),
     ask(Do::Force, "Budget", 1),
+    ask(Do::DragDeepen, "Recipe", 1),
     ask(Do::Click, "Wednesday", 2),
     ask(Do::Force, "Folder", 1),
     ask(Do::Click, "Friday", 1),
@@ -66,29 +74,32 @@ const ASKS: [Ask; 47] = [
     ask(Do::Double, "Photo", 1),
     ask(Do::Force, "Photo", 2),
     ask(Do::Click, "Recipe", 3),
+    ask(Do::DoubleForce, "Tuesday", 1),
     ask(Do::Force, "Plan", 1),
     ask(Do::Drag, "Notes", 1),
     ask(Do::Deepen, "Monday", 1),
     ask(Do::Force, "Budget", 3),
+    ask(Do::ForceDrag, "Photo", 1),
     ask(Do::Click, "Switch", 1),
     ask(Do::Force, "Thursday", 1),
     ask(Do::Force, "Recipe", 1),
     ask(Do::Slide, "Slider", 1),
     ask(Do::Click, "Photo", 2),
+    ask(Do::DragDeepen, "Plan", 1),
     ask(Do::Deepen, "Letter", 3),
     ask(Do::Force, "Friday", 2),
     ask(Do::Click, "Folder", 1),
     ask(Do::Force, "Notes", 1),
+    ask(Do::DoubleForce, "Folder", 1),
     ask(Do::Deepen, "Plan", 1),
     ask(Do::Click, "Thursday", 1),
+    ask(Do::ForceDrag, "Letter", 1),
     ask(Do::Force, "OK", 1),
 ];
 
 /// What this trackpad can be asked for.
 pub fn asks(max_fingers: u8, has_force: bool) -> Vec<Ask> {
-    let can = |a: &&Ask| {
-        a.fingers <= max_fingers && (has_force || !matches!(a.what, Do::Force | Do::Deepen))
-    };
+    let can = |a: &&Ask| a.fingers <= max_fingers && (has_force || !a.is_force());
     ASKS.iter().filter(can).copied().collect()
 }
 
@@ -110,7 +121,10 @@ impl Ask {
             Do::Force => format!("Force click {on}{with}"),
             Do::Deepen => format!("Click {on}{with}, then force click"),
             Do::Double => format!("Double-click {on}"),
+            Do::DoubleForce => format!("Double force click {on}"),
             Do::Drag => format!("Drag {on} into the folder"),
+            Do::ForceDrag => format!("Force click {on} and drag it into the folder"),
+            Do::DragDeepen => format!("Drag {on} into the folder and press harder on the way"),
             Do::Slide => "Move the slider to the mark".into(),
             Do::Select => "Select the whole sentence".into(),
         }
@@ -121,6 +135,9 @@ impl Ask {
         match self.what {
             Do::Force => "Press straight through to the force click.",
             Do::Deepen => "Feel the click first, wait a moment, then press harder.",
+            Do::DoubleForce => "Two force clicks, one right after the other.",
+            Do::ForceDrag => "Press straight through first, then drag without letting go.",
+            Do::DragDeepen => "Start with a normal click. Press harder once it moves.",
             Do::Select => "Drag over it from one end to the other.",
             _ => "The way you always do.",
         }
@@ -128,7 +145,10 @@ impl Ask {
 
     /// Whether a force click is part of it.
     pub fn is_force(&self) -> bool {
-        matches!(self.what, Do::Force | Do::Deepen)
+        matches!(
+            self.what,
+            Do::Force | Do::Deepen | Do::DoubleForce | Do::ForceDrag | Do::DragDeepen
+        )
     }
 
     fn name(&self) -> &'static str {
@@ -137,7 +157,10 @@ impl Ask {
             Do::Force => "force",
             Do::Deepen => "click, then force",
             Do::Double => "double click",
+            Do::DoubleForce => "double force",
             Do::Drag => "drag",
+            Do::ForceDrag => "force, then drag",
+            Do::DragDeepen => "drag, then force",
             Do::Slide => "slide",
             Do::Select => "select",
         }
