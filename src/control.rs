@@ -317,8 +317,9 @@ impl Server {
                 return true;
             }
             let Some(news) = pads.news() else { return true };
+            let has_lost = pads.take_lost();
             sent = true;
-            client.send_live(&news, shared).is_ok()
+            client.send_live(&news, has_lost, shared).is_ok()
         });
         if sent {
             self.live_due = now + LIVE_INTERVAL;
@@ -462,12 +463,21 @@ impl Client {
         Ok(())
     }
 
-    fn send_live(&mut self, news: &Value, shared: &Mutex<Shared>) -> std::io::Result<()> {
+    fn send_live(
+        &mut self,
+        news: &Value,
+        has_lost: bool,
+        shared: &Mutex<Shared>,
+    ) -> std::io::Result<()> {
         // The user may have changed since this round began.
         if lock(shared).switches != self.switches {
             return Err(ErrorKind::ConnectionAborted.into());
         }
-        self.send(&json!({ "event": "live", "data": news }))
+        let mut message = json!({ "event": "live", "data": news });
+        if has_lost {
+            message["lost"] = true.into();
+        }
+        self.send(&message)
     }
 
     fn receive(&mut self) -> std::io::Result<()> {
@@ -538,13 +548,17 @@ impl Client {
                 self.subscribed = true;
                 json!({})
             }
-            "watch" => match params.get("on").map_or(Some(true), Value::as_bool) {
-                Some(on) => {
-                    self.pads = on.then(|| self.pads.take().unwrap_or_default());
-                    json!({})
+            "watch" => {
+                let flag = |name, default| params.get(name).map_or(Some(default), Value::as_bool);
+                let (Some(on), Some(reports)) = (flag("on", true), flag("reports", false)) else {
+                    return error(id, "bad_request", "want on and reports: true or false");
+                };
+                self.pads = on.then(|| self.pads.take().unwrap_or_default());
+                if let Some(pads) = &mut self.pads {
+                    pads.set_wants_reports(reports);
                 }
-                None => return error(id, "bad_request", "want on: true or false"),
-            },
+                json!({})
+            }
             "buzz" => {
                 let node = params.get("node").and_then(Value::as_str);
                 let kind = params
@@ -886,6 +900,7 @@ mod tests {
     fn pressed(level: &'static str) -> live::Sample {
         live::Sample {
             node: "hidraw4".into(),
+            at: live::clock_micros(),
             touches: None,
             pressed: Some(level),
             fired: Vec::new(),
@@ -917,6 +932,31 @@ mod tests {
         wait_until(|| fx.feed.is_watched());
         drop(app);
         wait_until(|| !fx.feed.is_watched());
+    }
+
+    #[test]
+    fn an_app_can_ask_for_every_report() {
+        let fx = Fixture::new();
+        let mut app = fx.connect();
+        let wrong = r#"{"method":"watch","params":{"reports":1}}"#;
+        assert_eq!(app.ask(wrong)["error"]["code"], "bad_request");
+        app.ask(r#"{"method":"watch","params":{"reports":true}}"#);
+        wait_until(|| fx.feed.is_watched());
+        for _ in 0..5 {
+            fx.feed.report(pressed("click"));
+        }
+        let mut times = Vec::new();
+        while times.len() < 5 {
+            let event = app.read().unwrap();
+            assert!(event.get("lost").is_none());
+            let reports = event["data"]["hidraw4"]["reports"].as_array().cloned();
+            times.extend(reports.unwrap().iter().map(|r| r["at"].as_u64().unwrap()));
+        }
+        assert!(times.len() == 5 && times.is_sorted());
+        app.ask(r#"{"method":"watch"}"#);
+        fx.feed.report(pressed("force"));
+        let event = app.read().unwrap();
+        assert!(event["data"]["hidraw4"].get("reports").is_none());
     }
 
     #[test]
