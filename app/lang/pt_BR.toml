@@ -348,6 +348,8 @@
 "Tap time" = "Duração máxima do toque"
 "Pinch distance" = "Distância do gesto de pinça"
 "Use the action of the number Linux sees" = "Usar a ação do número de dedos que o Linux detecta"
+"External touchpad" = "Touchpad externo"
+"Touchpad" = "Touchpad"
 "Built-in touchpad" = "Touchpad integrado"
 # For example: Three fingers, click: fingers Linux sees
 "{fingers}, {touch}: fingers Linux sees" = "{fingers}, {touch}: dedos que o Linux detecta"
@@ -363,7 +365,7 @@
 # The number of fingers.
 "as they are" = "quantidade real"
 # The built-in touchpad.
-"the only one there is" = "o único disponível"
+"the only built-in touchpad" = "o único touchpad integrado"
 "handled by Linux" = "controlado pelo Linux"
 "automatic" = "automática"
 # Values of: When a click becomes a force click. Replace or add to the click.
@@ -413,7 +415,7 @@
 "Use trackpad features" = "Usar recursos do trackpad"
 "Use your settings on this touchpad" = "Usar suas configurações neste touchpad"
 "Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept." = "Se você desativar esta opção, o Linux vai controlar todos os trackpads. Seus ajustes de clique, vibração e ações ficarão salvos, mas sem efeito."
-"Off means Linux handles it by itself. Only one built-in touchpad can be on." = "Se você desativar esta opção, o Linux vai controlar o touchpad. Só um touchpad integrado pode ficar ativo por vez."
+"Off means Linux handles it by itself. Only one touchpad can be on." = "Se você desativar esta opção, o Linux vai controlar o touchpad. Só um touchpad pode ficar ativo por vez."
 "Find this trackpad" = "Localizar este trackpad"
 # Button: makes the trackpad buzz, to find out which one it is.
 "Buzz It" = "Vibrar"

@@ -231,12 +231,12 @@ fn merge(base: &mut toml::Table, over: toml::Table) {
     }
 }
 
-/// Opt-in for a laptop's own touchpad. The Magic Trackpad does not
+/// Opt-in for one built-in or external touchpad. The Magic Trackpad does not
 /// need it and is not affected by it.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct TouchpadConfig {
-    /// `""` = off (default), `"auto"` = the only supported touchpad, else its
+    /// `""` = off (default), `"auto"` = the only supported built-in touchpad, else its
     /// exact name as `ltd doctor` prints it.
     pub device: String,
     /// Pressure that counts as a click, in the pad's own units. `0` = off

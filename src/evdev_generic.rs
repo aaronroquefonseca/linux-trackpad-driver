@@ -1,6 +1,6 @@
-//! Built-in multitouch touchpads read through evdev (tiers L0 and L1).
+//! Multitouch touchpads read through evdev (tiers L0, L1 and L2s).
 //!
-//! [`scan`] decides from sysfs which event nodes are built-in touchpads this
+//! [`scan`] decides from sysfs which event nodes are touchpads this
 //! driver can serve; it opens nothing, so `ltd doctor` can use it without
 //! root. [`EvdevPad`] decodes one such node into [`TouchFrame`]s for the
 //! shared proxy: Type B slots, `SYN_DROPPED` recovery, hover and palm
@@ -27,7 +27,7 @@ use anyhow::{ensure, Context, Result};
 use crate::apple_parse::{CapabilityTier, FingerContact, PressureUnits, TouchFrame, TouchSource};
 use crate::clicks::{AxisRange, PadGeometry};
 use crate::config::{PadId, TouchpadConfig};
-use crate::discovery::{self, BUS_USB, VID_APPLE_USB};
+use crate::discovery::{self, BUS_BLUETOOTH, BUS_USB, VID_APPLE_USB};
 use crate::haptic_pad::{FF_HAPTIC, PRESS_GRAMS, RELEASE_GRAMS};
 use crate::proxy::{
     PadMirror, ABS_MT_ORIENTATION, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_PRESSURE,
@@ -106,6 +106,25 @@ pub struct PadInfo {
 }
 
 impl PadInfo {
+    /// Preserve the devices eligible for existing `device = "auto"` configs.
+    pub fn is_builtin(&self) -> bool {
+        self.is_macbook || BUILT_IN_BUSES.contains(&self.id[0])
+    }
+
+    /// The kernel can reuse an event number between discovery and open.
+    pub fn verify_node(&self, file: &std::fs::File) -> Result<()> {
+        let mut id = [0u16; 4];
+        read_ioctl(file, 0x02, &mut id)?; // EVIOCGID
+        let mut name = [0u8; 256];
+        read_ioctl(file, 0x06, &mut name)?; // EVIOCGNAME
+        let name = std::ffi::CStr::from_bytes_until_nul(&name)?;
+        ensure!(
+            id == self.id && name.to_bytes() == self.name.as_bytes(),
+            "touchpad changed during discovery"
+        );
+        Ok(())
+    }
+
     /// What the user's `[[trackpad]]` sections can call this touchpad.
     pub fn pad_id(&self) -> PadId {
         PadId {
@@ -217,12 +236,16 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
     // Apple's only external USB trackpads have their own path, so USB means
     // built-in here. The `applespi` driver reports Synaptics as the vendor.
     let is_macbook = (vendor == VID_APPLE_USB && (bus == BUS_USB || BUILT_IN_BUSES.contains(&bus)))
-        || name == "Apple SPI Touchpad";
+        || (bus == 0x1c && name == "Apple SPI Touchpad");
+    // BlueZ can expose Bluetooth HID devices through UHID. Never follow
+    // our own uinput mirrors, even when they copy the Bluetooth bus ID.
+    let path = device.to_string_lossy();
+    let bluetooth_uhid = bus == BUS_BLUETOOTH && path.contains("/devices/virtual/misc/uhid/");
     if !keys.has(BTN_TOOL_FINGER)
         || keys.has(BTN_TOOL_PEN)
         || props.has(INPUT_PROP_DIRECT)
         || !(abs.has(ABS_X) || abs.has(ABS_MT_POSITION_X))
-        || device.to_string_lossy().contains("/devices/virtual/")
+        || (path.contains("/devices/virtual/") && !bluetooth_uhid)
         || discovery::is_supported_trackpad(vendor, product)
     {
         return None;
@@ -233,10 +256,12 @@ fn classify(input_root: &str, event: &str) -> Option<PadInfo> {
         ABS_MT_POSITION_X,
         ABS_MT_POSITION_Y,
     ];
-    let unsupported = if !is_macbook && !BUILT_IN_BUSES.contains(&bus) {
-        Some(format!(
-            "only built-in touchpads are supported, and this one is on bus {bus:#04x} (USB is 0x03, Bluetooth 0x05)"
-        ))
+    let external = matches!(bus, BUS_USB | BUS_BLUETOOTH) && !is_macbook;
+    let unsupported = if !external && !is_macbook && !BUILT_IN_BUSES.contains(&bus) {
+        Some(format!("unsupported touchpad bus {bus:#04x}"))
+    } else if external && (1..0x100).any(|key| keys.has(key)) {
+        // Grabbing a shared node would swallow keys we do not forward.
+        Some("the touchpad shares its event node with keyboard keys".to_string())
     } else if props.has(INPUT_PROP_SEMI_MT) {
         Some("it reports only the area around the fingers (semi-mt), not each finger".to_string())
     } else if !multitouch.iter().all(|&axis| abs.has(axis)) {
@@ -611,6 +636,7 @@ impl<I: PadIo> EvdevPad<I> {
         );
         let mirror = PadMirror {
             name: info.name.clone(),
+            external: !info.is_builtin(),
             id: info.id,
             keys,
             axes,

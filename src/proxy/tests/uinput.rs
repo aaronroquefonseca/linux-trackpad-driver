@@ -181,16 +181,15 @@ fn uinput_create_plan_pins_working_sequence() {
 
 #[test]
 fn mirrored_node_is_created_as_the_pad_describes_itself() {
-    let node = RealUinput::new_mirror(
-        "/dev/null",
-        PadMirror {
-            name: "Pad".to_string(),
-            id: [0x18, 0x04f3, 0x3140, 0x100],
-            keys: vec![BTN_LEFT],
-            axes: vec![(ABS_X, 0, 3200, 31)],
-            props: vec![INPUT_PROP_POINTER, 2],
-        },
-    );
+    let mut mirror = PadMirror {
+        name: "Pad".to_string(),
+        external: false,
+        id: [0x18, 0x04f3, 0x3140, 0x100],
+        keys: vec![BTN_LEFT],
+        axes: vec![(ABS_X, 0, 3200, 31)],
+        props: vec![INPUT_PROP_POINTER, 2],
+    };
+    let node = RealUinput::new_mirror("/dev/null", mirror.clone());
     let (setup, plan) = node.description();
     assert_eq!(&setup.name[..4], b"Pad\0");
     let id = &setup.id;
@@ -208,6 +207,10 @@ fn mirrored_node_is_created_as_the_pad_describes_itself() {
         CreateOp::DevCreate,
     ];
     assert_eq!(plan[pointer_evbits().len()..], rest);
+    mirror.external = true;
+    let (_, external) = RealUinput::new_mirror("/dev/null", mirror).description();
+    assert_eq!(external[0], CreateOp::ExternalPhys);
+    assert_eq!(external[1..], plan);
 }
 
 #[test]

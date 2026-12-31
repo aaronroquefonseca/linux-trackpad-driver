@@ -613,10 +613,11 @@ fn selection_never_guesses() {
     let one = evdev_generic::scan(&sysfs(dir.path(), &[usb.clone(), l0_device()]));
     assert_eq!(select("auto", &one).unwrap().name, l0_device().name);
     assert_eq!(select(l0_device().name, &one).unwrap().event, "event1");
-    for (device, reason) in [("USB Touchpad", "not supported"), ("other", "no touchpad")] {
-        let error = select(device, &one).unwrap_err().to_string();
-        assert!(error.contains(reason), "{error}");
-    }
+    assert_eq!(select(usb.name, &one).unwrap().event, "event0");
+    assert!(select("other", &one)
+        .unwrap_err()
+        .to_string()
+        .contains("no touchpad"));
 
     let dir = tempfile::tempdir().unwrap();
     let two = evdev_generic::scan(&sysfs(dir.path(), &[l0_device(), l1_device(), l1_device()]));
@@ -782,4 +783,33 @@ fn state_says_why_a_touchpad_is_native() {
         .collect();
     places.sort_unstable();
     assert_eq!(places, [("built_in", "macbook"), ("usb", "other")]);
+}
+
+#[test]
+fn external_clickpad_needs_a_name_and_can_return_on_another_node() {
+    for bus in [crate::discovery::BUS_USB, crate::discovery::BUS_BLUETOOTH] {
+        let mut pad = l0_device();
+        pad.id[0] = bus;
+        pad.name = "External Touchpad";
+        let dir = tempfile::tempdir().unwrap();
+        let class = sysfs(dir.path(), &[pad.clone()]);
+        let pads = evdev_generic::scan(&class);
+        assert!(select("auto", &pads).is_err());
+        assert_eq!(select(pad.name, &pads).unwrap().event, "event0");
+        let mut cfg = Config::default();
+        cfg.touchpad.device = pad.name.into();
+        assert!(report(Some(&cfg), &class).selected);
+        let mut rig = Rig::new(&pad, "[click]\nclick_3 = \"super+left\"");
+        rig.frame(&fingers(3));
+        assert_eq!(values(&rig.frame(&[key(BTN_LEFT, 1)]), 125), [1]);
+        rig.node.fail(libc::ENODEV);
+        rig.step();
+        assert!(!rig.grabbed());
+        assert_eq!(rig.health(false), Health::Ended);
+
+        let dir = tempfile::tempdir().unwrap();
+        let pads = evdev_generic::scan(&sysfs(dir.path(), &[l1_device(), pad.clone()]));
+        assert_eq!(select(pad.name, &pads).unwrap().event, "event1");
+        assert_eq!(select("auto", &pads).unwrap().event, "event0");
+    }
 }

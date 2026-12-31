@@ -23,6 +23,7 @@ fn model_name(pad: &Trackpad) -> &'static str {
     match pad.model {
         Model::MagicUsbC => "Apple Magic Trackpad (USB-C)",
         Model::MagicLightning => "Apple Magic Trackpad 2 (Lightning)",
+        Model::Laptop if pad.connection != "Built in" => tr!("External touchpad"),
         Model::Laptop => tr!("Built-in touchpad"),
     }
 }
@@ -135,7 +136,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         .subtitle(if magic {
             tr!("Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept.")
         } else {
-            tr!("Off means Linux handles it by itself. Only one built-in touchpad can be on.")
+            tr!("Off means Linux handles it by itself. Only one touchpad can be on.")
         })
         .build();
     let c = ctx.clone();
