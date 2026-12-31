@@ -405,8 +405,8 @@ pub struct ClickMachine {
     /// Fingers touching at the first-level press edge, and their pressure
     /// together.
     press_group: (Vec<u8>, u16),
-    /// How hard the fingers of that click pressed together when the force
-    /// level began.
+    /// How hard the fingers of that click pressed together when one of them
+    /// began the force level. They hold it while they press as hard.
     force_together: u16,
 }
 
@@ -610,18 +610,22 @@ impl ClickMachine {
         let mut force_write = Vec::new();
         let mut newly_force = Vec::new();
         let together = self.together(fingers);
-        let force_holds =
-            self.force_active.is_some() && together > 0 && together >= self.force_together;
+        let force_holds = self.force_active.is_some() && together >= self.force_together;
         if let (Some(fp), Some(fr)) = (force_press, force_release) {
             for f in fingers {
                 if !touch_present(f) {
                     force_write.push((f.id, false));
                     continue;
                 }
+                // Any of them, so the one that began it may lift.
+                if force_holds && self.in_press_group(f.id) {
+                    force_write.push((f.id, true));
+                    continue;
+                }
                 let p = u16::from(f.pressure);
                 let was = self.finger_force_pressed(f.id);
                 if was {
-                    if p <= fr && !force_holds {
+                    if p <= fr {
                         force_write.push((f.id, false));
                     }
                 } else if p >= fp {
@@ -833,7 +837,9 @@ impl ClickMachine {
                     level: ClickLevel::Force,
                 };
                 self.force_active = Some(ev.clone());
-                self.force_together = together;
+                // Not theirs to hold if a finger that landed later began it.
+                let is_theirs = newly_force.iter().any(|id| self.in_press_group(*id));
+                self.force_together = if is_theirs { together } else { u16::MAX };
                 out.force = Some(ev);
             }
         }
@@ -2493,7 +2499,9 @@ mod tests {
         let t0 = Instant::now();
         let mut started = (0, 0);
         for (i, p) in pressures.iter().enumerate() {
-            let fingers = [finger(1, p[0]), finger(2, p[1]), finger(3, p[2])];
+            // 0 is a finger that is not there.
+            let there = (1..).zip(p).filter(|(_, p)| **p > 0);
+            let fingers: Vec<_> = there.map(|(id, p)| finger(id, *p)).collect();
             let now = t0 + std::time::Duration::from_millis(10 * i as u64);
             let out = machine.update_at(&fingers, 0, &cfg, now).unwrap();
             started.0 += usize::from(out.first.is_some());
@@ -2526,6 +2534,20 @@ mod tests {
         let (hard, less) = ([170, 5, 5], [150, 20, 5]);
         let one = [&[[40, 5, 5], hard][..], &[less; 5], &[hard, [6, 1, 1]]].concat();
         assert_eq!(started_from(&one, 130), (1, 2));
+        // The finger that began it lifts, and the others take over.
+        let taken = [
+            &[[40; 3], [160, 40, 40]][..],
+            &[[0, 120, 120]; 5],
+            &[[0, 160, 120]],
+        ];
+        assert_eq!(started_from(&taken.concat(), 130), (1, 1));
+        // A finger that landed after the click force clicks by itself.
+        let late = [
+            &[[45, 45, 0], [45, 45, 170]][..],
+            &[[45, 45, 60]; 5],
+            &[[45, 45, 170]],
+        ];
+        assert_eq!(started_from(&late.concat(), 130), (1, 2));
     }
 
     #[test]
