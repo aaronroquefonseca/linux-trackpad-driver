@@ -230,7 +230,7 @@ fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offs
 kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .8125rem/1.6 "Schibsted Grotesk", system-ui, sans-serif; white-space: nowrap; }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }
 .know { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
-.facts p, .pads p, .install p { margin-top: 8px; color: var(--muted); }
+.facts p, .install p { margin-top: 8px; color: var(--muted); }
 
 /* Trackpad Studio */
 .shots { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: auto auto; gap: 24px 28px; align-content: start; }
@@ -239,16 +239,28 @@ kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px sol
 figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .after { margin-top: 28px; max-width: 44em; }
 
-.pads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.pads > li > svg { width: 190px; margin-bottom: 24px; }
-.laptops { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.laptops > li { padding: 24px; }
-.pads h4 { font-size: 1.125rem; line-height: 1.2; }
-.pads .state { margin-top: 6px; color: light-dark(#ad4029, #ee8269); font-weight: 600; }
-.pads ul { margin-top: 12px; }
-.pads ul li { position: relative; padding: 5px 0 5px 26px; }
-.pads ul li::before { content: "✓"; content: "✓" / ""; position: absolute; left: 0; color: var(--click); font-weight: 700; }
-.sub { margin: 48px 0 20px; }
+.clicks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.clicks p { margin-top: 8px; color: var(--muted); }
+.best { grid-column: 1 / -1; display: grid; grid-template-columns: 2fr 3fr; gap: 24px 48px; align-items: center; }
+.clicks h3 { font-size: 1.5rem; }
+.cut { width: 100%; max-width: 420px; margin-bottom: 20px; overflow: visible; }
+.does { margin: 14px 0; }
+.does li { position: relative; padding: 4px 0 4px 26px; }
+.does li::before { content: "✓"; content: "✓" / ""; position: absolute; left: 0; color: var(--click); font-weight: 700; }
+.devices { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; padding-top: 28px; border-top: 1px solid var(--line); }
+.devices svg { width: 120px; margin-bottom: 14px; }
+.devices strong { display: block; line-height: 1.25; }
+.devices span { display: block; margin-top: 4px; color: var(--muted); font-size: 1rem; }
+/* One press, the same for all three. They stand still, pressed, unless the page may move. */
+.tip { --up: translateY(-7px); --down: translateY(2px); }
+.pad-hinge { --down: rotate(4.6deg); transform-origin: 56px 78px; }
+.pad-hinge ~ .tip { --down: translateY(15px); }
+.dome { --down: scaleY(.35); transform-origin: 236px 96px; }
+:is(.tip, .pad-hinge, .dome) { transform: var(--down); }
+.moving :is(.tip, .pad-hinge, .dome) { animation: press 3s infinite; }
+.moving :is(.buzz, .signal) { animation: play 3s infinite; }
+@keyframes press { 0%, 25%, 65%, 100% { transform: var(--up, none); } 35%, 55% { transform: var(--down); } }
+@keyframes play { 0%, 33%, 48%, 100% { opacity: 0; } 35%, 42% { opacity: 1; } }
 
 .systems { flex-wrap: wrap; gap: 8px; margin: 0 0 32px; }
 .systems label { flex: 0 1 auto; }
@@ -279,7 +291,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .levels li { margin-bottom: 10px; }
   .try { grid-template-columns: minmax(0, 1fr); }
   .know { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .shots, .laptops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shots, .devices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main-shot { grid-column: 1 / -1; grid-row: auto; }
   .steps { grid-template-columns: minmax(0, 1fr); }
 }
@@ -292,8 +304,9 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   #race, #map-scene { grid-template-columns: minmax(0, 1fr); }
   #race canvas { height: 220px; }
   #map-scene .pad3d { width: 62%; margin: 0 auto; }
-  .facts, .shots, .pads { grid-template-columns: minmax(0, 1fr); }
-  .pads > li > svg { width: 130px; margin-bottom: 16px; }
+  .facts, .shots, .clicks, .best { grid-template-columns: minmax(0, 1fr); }
+  .devices { gap: 24px 16px; }
+  .devices svg { width: 100px; }
   .map { font-size: .9375rem; }
   .map thead th { font-size: .875rem; }
   .map .dot { display: block; margin-bottom: 6px; }

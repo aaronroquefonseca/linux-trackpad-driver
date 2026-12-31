@@ -395,7 +395,10 @@ function sound(level, before) {
 }
 
 const pauses = document.querySelectorAll(".pause");
-const label = () => pauses.forEach((button) => { button.textContent = paused ? "Play animations" : "Pause animations"; });
+const label = () => {
+  document.documentElement.classList.toggle("moving", !paused);
+  pauses.forEach((button) => { button.textContent = paused ? "Play animations" : "Pause animations"; });
+};
 pauses.forEach((button) => button.addEventListener("click", () => {
   paused = !paused;
   label();
