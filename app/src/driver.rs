@@ -176,6 +176,9 @@ impl Pad {
             _ if model.is_magic() && !self.name.is_empty() => self.name.clone(),
             _ if model.is_magic() => "Magic Trackpad".into(),
             "macbook" => "MacBook trackpad".into(),
+            _ if self.connection == "usb" || self.connection == "bluetooth" => {
+                "External touchpad".into()
+            }
             _ => "Laptop touchpad".into(),
         };
         Trackpad {

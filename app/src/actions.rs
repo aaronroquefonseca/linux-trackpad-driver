@@ -333,7 +333,7 @@ pub fn setting_name(key: &str) -> String {
         "gesture.tap_time_ms" => tr!("Tap time"),
         "gesture.pinch_distance_mm" => tr!("Pinch distance"),
         "spoof.actions_follow_spoof" => tr!("Use the action of the number Linux sees"),
-        "touchpad.device" => tr!("Built-in touchpad"),
+        "touchpad.device" => tr!("Touchpad"),
         _ => {
             let n = key.chars().last().and_then(|c| c.to_digit(10));
             let fingers = finger_name(n.unwrap_or(0) as u8);
@@ -377,7 +377,7 @@ pub fn value_name(key: &str, value: &Value) -> String {
         Value::Int(v) if key == "pointer.speed" => format!("{v}%"),
         Value::Int(v) => v.to_string(),
         Value::Text(t) => match (key, t.as_str()) {
-            ("touchpad.device", "auto") => tr!("the only one there is").into(),
+            ("touchpad.device", "auto") => tr!("the only built-in touchpad").into(),
             ("touchpad.device", "") => tr!("handled by Linux").into(),
             (_, "auto") => tr!("automatic").into(),
             (_, "cut") => tr!("replace").into(),

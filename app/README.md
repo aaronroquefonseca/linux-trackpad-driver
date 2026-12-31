@@ -165,5 +165,5 @@ After changing the driver's settings, update the copy from the repository root:
 
 - One trackpad used by USB and by Bluetooth can show up as two, each with its
   own settings.
-- Two built-in touchpads share one pressure setting although their units differ.
-  The driver uses only one built-in touchpad at a time.
+- Built-in and external touchpads share one pressure setting although their units differ.
+  The driver uses only one generic touchpad at a time.
