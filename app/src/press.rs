@@ -207,6 +207,8 @@ pub struct Press {
     pub target: f64,
     /// What the trackpad reported since the last frame.
     reported: Vec<Sample>,
+    /// Between the trackpad's clock and `time`, once it reported in this touch.
+    clock: Option<f64>,
     /// How many fingers touch the trackpad.
     pub touching: u8,
     /// The most that touched it in this press. 0 for the example.
@@ -218,6 +220,8 @@ pub struct Press {
     idle: f64,
 }
 
+/// How late a report may show before the line catches up with it.
+const LATE_MS: f64 = 40.;
 /// How long the line keeps running after a press ends.
 const TAIL_MS: f64 = 700.;
 
@@ -232,6 +236,7 @@ impl Press {
         }
         self.replay = None;
         self.reported.clear();
+        self.clock = None;
         self.tapped = false;
         self.mine = true;
         self.idle = 0.;
@@ -355,14 +360,17 @@ impl Press {
     /// Advances by `dt` ms. None when nothing moves.
     pub fn advance(&mut self, dt: f64, feel: &Feel) -> Option<Vec<(Event, Option<Buzz>)>> {
         let mut events = vec![];
-        // The last one is as of now, the ones before it as long ago as they were.
         let reported = std::mem::take(&mut self.reported);
         let last = reported.last().copied();
-        for (at, pressure) in reported {
-            let ago = last.map_or(0., |l| l.0 - at);
-            if ago > 0. {
-                let time = (self.time + dt - ago).max(self.time);
-                self.add((time, pressure), feel, &mut events);
+        if let Some((at, _)) = last {
+            let now = self.time + dt;
+            let clock = self
+                .clock
+                .filter(|c| (now - LATE_MS..=now).contains(&(at + c)));
+            let clock = *self.clock.insert(clock.unwrap_or(now - at));
+            for (at, pressure) in reported {
+                let before = self.trace.last().map_or(0., |s| s.0);
+                self.add(((at + clock).max(before), pressure), feel, &mut events);
             }
         }
         if let Some((source, at)) = &mut self.replay {
@@ -392,7 +400,10 @@ impl Press {
             return None;
         }
         self.time += dt;
-        self.add((self.time, self.pressure), feel, &mut events);
+        // The next report brings the next point, not each frame until then.
+        if last.is_none() && (self.touching == 0 || self.clock.is_none()) {
+            self.add((self.time, self.pressure), feel, &mut events);
+        }
         let start = self.time - WINDOW_MS - 300.;
         let old = self.trace.iter().take_while(|s| s.0 < start).count();
         for sample in self.trace.drain(..old) {
@@ -653,13 +664,13 @@ mod tests {
         report(&mut press, 5080., 14., None);
         press.advance(8., &feel);
         press.advance(8., &feel);
-        assert_eq!(press.trace[4..], [(36., 13.), (44., 14.), (52., 14.)]);
+        assert_eq!(press.trace[4..], [(36., 13.), (44., 14.)]);
         // The finger lifted since: the line still gets to where it was.
         report(&mut press, 5090., 35., Some("click"));
         report(&mut press, 5099., 0., None);
         press.advance(8., &feel);
-        assert_eq!(press.trace.last(), Some(&(60., 35.)));
-        assert_eq!(press.touching, 0);
+        assert_eq!(press.trace.last(), Some(&(54., 35.)));
+        assert_eq!((press.time, press.touching), (60., 0));
     }
 
     #[test]
