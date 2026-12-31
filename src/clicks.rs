@@ -758,9 +758,12 @@ impl ClickMachine {
         let lets_go = hardest <= release;
         let mut out = FrameOutcome::default();
         let mut is_late = false;
+        let has_force = force_action
+            .as_ref()
+            .is_some_and(|action| !matches!(action.kind, ActionKind::None));
         match self.direct.take() {
-            Some(Direct::Force) if lets_go => self.last_release_at = now,
-            Some(Direct::Waiting { .. }) if !newly_force.is_empty() => {
+            Some(Direct::Force) if hardest <= let_go => self.last_release_at = now,
+            Some(Direct::Waiting { .. }) if has_force => {
                 self.direct = Some(Direct::Force);
             }
             Some(Direct::Waiting { since, click }) => {
@@ -768,7 +771,9 @@ impl ClickMachine {
                 let slows = now.is_none_or(|t| self.speeds(hardest, t)[0] < DIRECT_GIVES_UP);
                 let halfway = u16::midpoint(press.into(), direct);
                 let lags = waited >= DIRECT_HALFWAY && u16::from(hardest) < halfway;
-                is_late = lets_go || slows || lags || waited >= DIRECT_LIMIT;
+                // The number of fingers changed to one without a force action.
+                let is_none = !newly_force.is_empty();
+                is_late = lets_go || slows || lags || is_none || waited >= DIRECT_LIMIT;
                 if is_late {
                     first_select = click.finger_count;
                     first_action = Some(click.action);
@@ -828,6 +833,7 @@ impl ClickMachine {
         if is_late {
             for f in fingers {
                 self.pressed.insert(f.id, f.pressure > release);
+                self.force_pressed.insert(f.id, false);
             }
         }
         if press_suppressed {
@@ -847,7 +853,7 @@ impl ClickMachine {
         // same-frame force edge: revert its fresh bits so the next frame
         // re-edges (identical to staged arrival). An already-latched
         // first level still takes the force edge immediately.
-        let force_action = force_action.filter(|_| !out.keeps_back);
+        let force_action = force_action.filter(|_| !out.keeps_back && !is_late);
         let first_fired = first_action.is_some() && !press_suppressed;
         let force_deferred = first_fired && force_action.is_some();
         if force_deferred {
@@ -2745,6 +2751,41 @@ mod tests {
         // Nothing to wait for.
         cfg.force.force_1 = "none".into();
         assert_eq!(starts(&cfg, &light), [(2, First)]);
+    }
+
+    #[test]
+    fn a_direct_force_click_with_several_fingers_keeps_its_action() {
+        let mut cfg = Config::default();
+        cfg.force.force_offset = 130;
+        cfg.force.direct_offset = 20;
+        cfg.force.direct_rise = 10;
+        let run = |cfg: &Config, press: &[[u8; 3]]| {
+            let mut machine = ClickMachine::new();
+            let t0 = Instant::now();
+            let mut starts = vec![];
+            for (i, p) in press.iter().enumerate() {
+                let there = (1..).zip(p).filter(|(_, p)| **p > 0);
+                let fingers: Vec<_> = there.map(|(id, p)| finger(id, *p)).collect();
+                let now = t0 + Duration::from_millis(10 * i as u64);
+                let out = machine.update_at(&fingers, 0, cfg, now).unwrap();
+                let all = out.first.into_iter().chain(out.force);
+                starts.extend(all.map(|e| (i, e.level, e.finger_count)));
+            }
+            (starts, machine.force_active().is_some())
+        };
+        // The pressure moves between the fingers: still the same force click.
+        cfg.force.force_3 = "back".into();
+        let begin = [[12, 11, 11], [16, 11, 11], [35, 11, 11], [50, 11, 11]];
+        let moved = [&begin[..], &[[24, 24, 24]; 8]].concat();
+        let force = vec![(3, ClickLevel::Force, 3)];
+        assert_eq!(run(&cfg, &moved), (force.clone(), true));
+        let lifted = [&moved[..], &[[4, 4, 4]; 5]].concat();
+        assert_eq!(run(&cfg, &lifted), (force, false));
+        // Another finger lands and that many have no force action: a click.
+        cfg.force.force_1 = "back".into();
+        let lands = [[12, 0, 0], [16, 0, 0], [35, 0, 0], [52, 11, 0], [60, 12, 0]];
+        let click = vec![(3, ClickLevel::First, 1)];
+        assert_eq!(run(&cfg, &lands), (click, false));
     }
 
     #[test]
