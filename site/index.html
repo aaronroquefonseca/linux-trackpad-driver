@@ -20,6 +20,14 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
+<button type="button" class="sound" hidden aria-label="Mute sound">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 9h4l5-4v14l-5-4H3z"/>
+    <path class="waves" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>
+    <path class="mute" d="m16 10 5 5m0-5-5 5"/>
+  </svg>
+</button>
+
 <header class="wrap top">
   <a class="brand" href="./"><img src="assets/icon.svg" width="34" height="34" alt="">linux-trackpad-driver</a>
   <nav aria-label="Sections">
@@ -51,7 +59,7 @@
           <div class="sheet click"></div>
           <div class="sheet top"><button class="plate" type="button" aria-label="Try the trackpad. Arrow keys move the pointer. Space clicks. Hold Space for a force click."></button></div>
         </div>
-      <div class="say"><strong id="say" data-level="0">Touch</strong><span>On the demo trackpad, click to focus a window. Hold to simulate a force click, then drag.</span><span class="switches"><button type="button" class="sound">Turn on sound</button><button type="button" class="pause">Pause animations</button></span></div>
+      <div class="say"><strong id="say" data-level="0">Touch</strong><span>On the demo trackpad, click to focus a window. Hold to simulate a force click, then drag.</span><span class="switches"><button type="button" class="pause">Pause animations</button></span></div>
     </div>
   </section>
 
@@ -61,7 +69,6 @@
       <div class="wrap sink-body">
         <div>
           <h2 id="sink-title">Scroll to press harder</h2>
-          <button type="button" class="sound">Turn on sound</button>
           <ol class="levels">
             <li>Touch<small>Move the pointer</small></li>
             <li>Click<small>Left click by default</small></li>
@@ -99,7 +106,7 @@
         <label><input type="radio" name="quiet" value="false"><span>Crisp</span></label>
       </fieldset>
       <div class="code"><button type="button" data-copy="config">Copy</button><pre id="config" tabindex="0" aria-label="Config file for this example"></pre></div>
-      <p class="small-print">This demo does not change your trackpad settings. <button type="button" class="sound">Turn on sound</button></p>
+      <p class="small-print">This demo does not change your trackpad settings.</p>
     </form>
   </section>
 
@@ -134,7 +141,7 @@
         </div>
         <div class="desk"></div>
       </div>
-      <p class="map-hint">Select an action to preview it. <button type="button" class="sound">Turn on sound</button> <button type="button" class="pause">Pause animations</button></p>
+      <p class="map-hint">Select an action to preview it. <button type="button" class="pause">Pause animations</button></p>
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
         <tbody>

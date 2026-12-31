@@ -82,7 +82,14 @@ div.plate { pointer-events: none; }
 .wave.deep { border-color: #e06a94; border-width: 5px; }
 .desk > .wave { z-index: 99; width: 4%; margin: -2%; }
 .switches { display: flex; flex-wrap: wrap; gap: 0 18px; }
-.map-hint .sound { margin-inline: 8px 10px; }
+.map-hint .pause { margin-inline-start: 10px; }
+.sound {
+  position: fixed; z-index: 110; right: max(14px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom));
+  width: 44px; height: 44px; padding: 10px; border-radius: 50%; cursor: pointer;
+  background: var(--card); color: var(--fg); border: 1px solid var(--line); box-shadow: 0 3px 14px #15092120;
+}
+.sound:hover { color: var(--force); }
+.sound.silent .waves, .sound:not(.silent) .mute { display: none; }
 
 .desk { position: relative; aspect-ratio: 16 / 10; overflow: hidden; --frame: light-dark(#1d1d20, #4a484f); border: .9cqw solid var(--frame); border-radius: 2.4cqw; box-shadow: 0 0 1.5px .5px var(--frame); background: radial-gradient(circle at 78% 112%, #ee7657 0 34%, #c4502f 34.2% 50%, #a8436a 50.2% 68%, #74243f 68.2%); }
 .desk::before { content: ""; position: absolute; inset: 0 0 auto; height: 4.5%; background: #1d1d20cc; }
@@ -121,7 +128,7 @@ div.plate { pointer-events: none; }
 .menu i { display: block; height: 1.3cqw; margin: .8cqw 0; border-radius: 9px; background: currentColor; }
 .menu i:first-child { background: var(--button); }
 .arrow { position: absolute; z-index: 100; width: 4cqw; margin: -.4cqw; overflow: visible; fill: #1d1d20; stroke: #fff; stroke-width: 1.4; paint-order: stroke; }
-.pause, .sound { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.pause { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 
 #play { margin-right: -2vw; }
 #play .desk { width: 84%; margin-left: 13%; transform: rotateY(-15deg) rotateX(5deg) rotateZ(1deg); }

@@ -19,10 +19,46 @@ function ring(el, left, top, deep) {
     { duration: deep ? 620 : 420, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => wave.remove();
 }
 
-// Sound stands in for the buzz. Off until asked for, and only for the visitor's own presses.
-let audio = null, loud = false;
+// A browser may suspend audio until the first gesture. Never queue clicks
+// from a silent animation to play together when audio becomes available.
+const speaker = $(".sound");
+const muteKey = "ltd-demo-muted";
+let audio, muted = false;
+try { muted = localStorage.getItem(muteKey) === "true"; } catch {}
+const audible = () => !muted && audio?.state === "running" && !document.hidden;
+function showSound() {
+  const silent = muted || audio?.state !== "running";
+  speaker.classList.toggle("silent", silent);
+  speaker.title = silent ? "Enable sound" : "Mute sound";
+  speaker.setAttribute("aria-label", speaker.title);
+}
+function enableAudio() {
+  if (muted || !window.AudioContext) return;
+  if (!audio) {
+    try { audio = new AudioContext(); } catch { return; }
+    audio.addEventListener("statechange", showSound);
+  }
+  if (audio.state !== "running") audio.resume().catch(showSound);
+}
+if (window.AudioContext) {
+  speaker.hidden = false;
+  enableAudio();
+  showSound();
+  for (const type of ["pointerdown", "pointerup", "keydown"]) {
+    document.addEventListener(type, (event) => {
+      if (!speaker.contains(event.target)) enableAudio();
+    }, true);
+  }
+  speaker.addEventListener("click", () => {
+    muted = audible();
+    try { localStorage.setItem(muteKey, String(muted)); } catch {}
+    enableAudio();
+    showSound();
+  });
+}
+
 function buzz({ deep = false, crisp = false, release = false }) {
-  if (!loud) return;
+  if (!audible()) return;
   const now = audio.currentTime, length = deep ? 0.075 : 0.035, out = audio.createGain();
   out.gain.value = (deep ? 0.6 : 0.4) * (release ? 0.5 : 1);
   out.connect(audio.destination);
@@ -169,6 +205,9 @@ function sound(level, before) {
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };
 
+  // Only the first automatic cycle gets sound. Start on a fresh press,
+  // never on the release of a press that happened before audio was ready.
+  let firstCycle = true, autoPress = false;
   function updatePressure() {
     const next = pad.press(p);
     if (next !== null) {
@@ -178,7 +217,16 @@ function sound(level, before) {
       // Phones that can vibrate let you feel it.
       if (next > level) desk.ring(next === 2);
       if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
-      if (mine) sound(next, level);
+      if (!mine && level === 0) autoPress = firstCycle && audible();
+      if (mine && next === 1 && level === 0 && audio && !muted && !audible()) {
+        // The first press may itself unlock audio. Drop it if the browser
+        // waits for a later gesture instead of resuming promptly.
+        const start = performance.now();
+        audio.resume().then(() => {
+          if (performance.now() - start < 150) sound(1, 0);
+        }).catch(showSound);
+      } else if (mine || autoPress) sound(next, level);
+      if (!next) autoPress = false;
       level = next;
       say.textContent = words[level];
       say.dataset.level = level;
@@ -204,7 +252,7 @@ function sound(level, before) {
     } else if (paused) return;
     else {
       time += dt;
-      if (time > END) { time = 0; desk.reset(); }
+      if (time > END) { firstCycle = false; time = 0; desk.reset(); }
       [, goal.x, goal.y, goal.p] = script.findLast(([t]) => t <= time);
     }
     const near = 1 - Math.exp(-dt / (mine ? 28 : 190));
@@ -216,7 +264,16 @@ function sound(level, before) {
   });
   show();
 
-  const take = () => { if (!mine) { desk.drop(); goal.p = 0; } mine = true; away = 0; };
+  const take = () => {
+    if (!mine) {
+      // Hover can interrupt a scripted press. Reset it without a release sound.
+      firstCycle = autoPress = false;
+      p = goal.p = 0;
+      updatePressure();
+      mine = true;
+    }
+    away = 0;
+  };
   const follow = (e) => {
     take();
     goal.x = clamp(e.offsetX / pad.plate.offsetWidth, 0.03, 0.97);
@@ -287,7 +344,7 @@ function sound(level, before) {
     sink.style.setProperty("--weight", Math.round(400 + Math.sqrt(p / 215) * 300));
     return pad.press(p);
   };
-  const press = () => {
+  const press = (event) => {
     if (passing) return wait();
     const box = sink.getBoundingClientRect(), at = clamp(-box.top / (box.height - view.offsetHeight), 0, 1);
     const i = Math.max(points.findIndex(([q]) => q >= at), 1), [a, from] = points[i - 1], [b, to] = points[i];
@@ -299,7 +356,7 @@ function sound(level, before) {
     if (level === null) return;
     view.dataset.level = level;
     if (box.bottom <= 0 || box.top > 0) return; // a link jumped past
-    sound(level, before);
+    if (event?.type === "scroll") sound(level, before);
     if (level && !still.matches) {
       const far = level * 5;
       $(".sink-body", view).animate([0, far, -far * 0.7, far * 0.4, 0].map((y) => ({ transform: `translateY(${y}px)` })), 170);
@@ -431,12 +488,4 @@ function setPaused(value) {
 pauses.forEach((button) => button.addEventListener("click", () => setPaused(!paused)));
 still.addEventListener("change", () => { if (still.matches) setPaused(true); });
 label();
-
-const speakers = document.querySelectorAll(".sound");
-speakers.forEach((button) => button.addEventListener("click", () => {
-  loud = !loud;
-  audio ??= new AudioContext();
-  audio.resume().then(() => buzz({}));
-  speakers.forEach((other) => { other.textContent = loud ? "Turn off sound" : "Turn on sound"; });
-}));
 }
