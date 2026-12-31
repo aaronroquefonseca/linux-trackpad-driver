@@ -46,10 +46,9 @@ https://github.com/cb22/macbook12-spi-driver ,
 https://www.phoronix.com/news/Linux-5.3-MacBook-Key-Trackpads
 Force + actuation handled in-device/firmware. No `0x0D` pressure nor `0x0E`
 haptic exposed to host by the standard kernel.
-- Host control is possible on some Intel models, but needs a patched kernel
-  driver: on MacBook8,1 (SPI), feature report `0x21` = 1 switches it on and
-  output report `0x53` plays the click, as on the Magic Trackpad. Not tested on
-  other SPI models. https://github.com/ukbodypilot/applespi-haptic
+- A patched kernel driver gives host control on the one Intel model it was
+  tested on, MacBook8,1 (SPI): feature report `0x21` = 1 switches it on and
+  output report `0x53` plays the click, as on the Magic Trackpad. https://github.com/ukbodypilot/applespi-haptic
 - T2 (`05ac:0277`, tested from Windows): `0x53` only adds pulses, and the
   firmware keeps its own click. https://github.com/t2linux/wiki/issues/791
 

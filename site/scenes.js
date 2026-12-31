@@ -166,7 +166,7 @@ function sound(level, before) {
     [5700, 0.42, 0.29, 0], [6700, 0.42, 0.29, LIGHT], [7100, 0.42, 0.29, 0],
     [7900, 0.86, 0.42, 0], [8900, 0.86, 0.42, DEEP], [9500, 0.8, 0.7, DEEP], [10700, 0.8, 0.7, 0],
   ];
-  const END = 11500, words = ["Resting: moves the pointer", "Click", "Force click: moves the window from anywhere"];
+  const END = 11500, words = ["Resting: moves the pointer", "Click", "Force click: moves the window, no title bar needed"];
   let time = 0, x = 0.3, y = 0.3, p = 0, mine = false, down = 0, away = 0, level = 0;
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };

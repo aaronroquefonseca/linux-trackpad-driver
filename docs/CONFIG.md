@@ -339,8 +339,9 @@ What works:
 | `[haptics]`, `[device]` | inactive | inactive | inactive |
 
 **L2s (pressure and driver haptics)**, as in Chromebooks: everything in the last
-column works without setting pressures, and `haptic_strength` sets how strong
-clicks feel. See below.
+column works, and `haptic_strength` sets how strong clicks feel. Clicks need no
+pressure settings. The force level does: set `force_pressure`, with
+`press_pressure` and `release_pressure`. See below.
 
 `[pointer]`, `[click]`, `[slide]`, `[force]`, `[gesture]` and `[spoof]` are shared with an
 Apple trackpad if you use both. Tap to click, natural scrolling and similar
@@ -381,7 +382,7 @@ pad you press down. The pad decides when it clicks and how that feels, so leave
 and SPI) and Apple silicon with the Asahi kernel. None has been tested on real
 hardware yet. Apple silicon models are L2s. Intel models are L0, as they report
 no pressure per finger. The driver does not play the click on Intel models with
-a haptic engine. Many click by themselves, but the 12-inch MacBook from 2015
+a haptic engine. Some click by themselves, but the 12-inch MacBook from 2015
 [gives no click you can feel](https://github.com/ukbodypilot/applespi-haptic)
 with the standard kernel.
 
