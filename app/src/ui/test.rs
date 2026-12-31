@@ -169,7 +169,8 @@ pub fn open(ctx: &Ctx) {
         .build();
     let intro = column(12, &[]);
     for text in [
-        "Click, press and drag what you are asked for, the way you always do. If something comes out differently, just go on. It takes about three minutes.",
+        "This records how you use your trackpad, so do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about four minutes.",
+        "A force click is a deeper press: you feel a second click when you keep pressing.",
         "Recorded: the pressure of each finger, your clicks, how the pointer moves in this window, the trackpad model, and your click settings.",
         "Not recorded: keys, where your fingers are, what you do in other apps, names, and serial numbers.",
         "Nothing is sent. You get a file at the end and decide whether to share it.",
@@ -448,12 +449,8 @@ impl Test {
         self.progress
             .set_fraction(self.at.get() as f64 / self.asks.len() as f64);
         self.title.set_label(&ask.text());
-        self.note.set_label(&format!(
-            "{} of {}. {}",
-            self.at.get() + 1,
-            self.asks.len(),
-            ask.note()
-        ));
+        self.note
+            .set_label(&format!("{} of {}", self.at.get() + 1, self.asks.len()));
         for (name, thing) in &self.things {
             thing.remove_css_class("asked");
             thing.remove_css_class("asked-force");
@@ -475,14 +472,9 @@ impl Test {
     fn end(&self) {
         self.running.set(false);
         self.skip.set_visible(false);
-        let record = self.record.borrow();
-        self.result.set_label(&match record.different {
-            0 => format!("You did {}, and all came out as asked.", record.done),
-            n => format!(
-                "{n} of {} came out differently than asked. That is what we want to learn from.",
-                record.done
-            ),
-        });
+        let done = self.record.borrow().done;
+        self.result
+            .set_label(&format!("Your recording has {done} interactions."));
         self.stack.set_visible_child_name("end");
     }
 
@@ -520,7 +512,7 @@ impl Test {
         if !self.running.get() || !self.is_done(ask) {
             return;
         }
-        self.record.borrow_mut().done(now(), ask, press);
+        self.record.borrow_mut().done(now(), press);
         self.next();
     }
 
