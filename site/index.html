@@ -51,7 +51,7 @@
           <div class="sheet click"></div>
           <div class="sheet top"><button class="plate" type="button" aria-label="Try the trackpad. Arrow keys move the pointer. Space clicks. Hold Space for a force click."></button></div>
         </div>
-      <div class="say"><strong id="say" data-level="0">Resting: moves the pointer</strong><span>Move over this trackpad. Click it, or hold for a force click. Here it moves a window, but you choose what it does.</span><span class="switches"><button type="button" class="sound">Turn on sound</button><button type="button" class="pause">Pause animations</button></span></div>
+      <div class="say"><strong id="say" data-level="0">Touch</strong><span>On the demo trackpad, click to focus a window. Hold to simulate a force click, then drag.</span><span class="switches"><button type="button" class="sound">Turn on sound</button><button type="button" class="pause">Pause animations</button></span></div>
     </div>
   </section>
 
@@ -63,9 +63,9 @@
           <h2 id="sink-title">Scroll to press harder</h2>
           <button type="button" class="sound">Turn on sound</button>
           <ol class="levels">
-            <li>Rest<small>Moves the pointer</small></li>
-            <li>Click<small>Left click, or any action you choose</small></li>
-            <li>Force click<small>A second action that you choose</small></li>
+            <li>Touch<small>Move the pointer</small></li>
+            <li>Click<small>Left click by default</small></li>
+            <li>Force click<small>Trigger a custom action</small></li>
           </ol>
         </div>
         <div class="sink-pad" aria-hidden="true">
@@ -119,7 +119,7 @@
     <figure id="race">
       <div><h3>Linux alone</h3><canvas id="raw" role="img" aria-label="A pointer that jumps from one report to the next"></canvas></div>
       <div><h3>With the driver</h3><canvas id="smooth" role="img" aria-label="The same movement with the steps filled in"></canvas></div>
-      <figcaption>The same quick movement on a 240 Hz screen, 14 times slower. The driver fills in the steps between the trackpad's updates. This delays the pointer by about a hundredth of a second. <button type="button" class="pause">Pause animations</button></figcaption>
+      <figcaption>Pointer motion on a 240 Hz display, slowed down 14×. Smoothing fills in the gaps between trackpad updates and adds about 10 ms of delay. <button type="button" class="pause">Pause animations</button></figcaption>
     </figure>
   </section>
 
@@ -134,7 +134,7 @@
         </div>
         <div class="desk"></div>
       </div>
-      <p class="map-hint">Choose an action in the table to see what it does. <button type="button" class="sound">Turn on sound</button> <button type="button" class="pause">Pause animations</button></p>
+      <p class="map-hint">Select an action to preview it. <button type="button" class="sound">Turn on sound</button> <button type="button" class="pause">Pause animations</button></p>
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
         <tbody>
@@ -165,11 +165,11 @@
   </section>
 
   <section id="trackpads">
-    <div class="head"><h2>Which trackpads work</h2><p>The Magic Trackpad comes first. The goal is to bring all these features to every haptic trackpad that lets Linux play the click.</p></div>
+    <div class="head"><h2>Which trackpads work</h2><p>You can adjust how a click feels when Linux controls the haptic engine.</p></div>
     <!-- Grouped by what makes the click. In each picture, the part that decides lights up. -->
     <div class="clicks">
       <article class="tile best">
-        <div class="open" data-kind="linux" role="img" aria-label="An open trackpad. A finger presses, the signal goes to Linux, and Linux makes the haptic engine under the glass play the click">
+        <div class="open" data-kind="linux" role="img" aria-label="Linux receives the pressure reading and triggers the haptic engine.">
           <div class="rig">
             <div class="block tray"><b><svg viewBox="0 0 160 115"><path class="trace" d="M80 57H146"/><path class="spark" pathLength="100" d="M80 57H146"/></svg></b></div>
             <div class="block engine"><b></b></div>
@@ -180,19 +180,19 @@
           <span class="tag" style="left:47%;top:86%">Haptic engine</span>
         </div>
         <div>
-          <h3>Haptic, and Linux plays the click</h3>
-          <p>The pad doesn't go down when you press. A haptic engine under it vibrates for a moment, and that feels like a click. The driver decides when it plays and how strong it is.</p>
-          <ul class="does"><li>Force click you can feel</li><li>Click pressure and strength</li><li>Actions for each number of fingers</li><li>Pointer speed and smoothing</li></ul>
+          <h3>Linux controls the click</h3>
+          <p>A brief vibration under the glass feels like a click. You can set how hard to press and how strong the vibration feels.</p>
+          <ul class="does"><li>Haptic feedback on force click</li><li>Adjustable click pressure and strength</li><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li></ul>
         </div>
         <ul class="devices">
           <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/><g fill="#ee7657"><circle cx="80" cy="56" r="18.0" opacity=".25"/><circle cx="80" cy="56" r="12.0" opacity=".5"/><circle cx="80" cy="56" r="6.8999999999999995"/></g></svg><strong>Magic Trackpad (USB-C)</strong><span>Works over USB and Bluetooth. The maintainer uses it every day.</span></li>
           <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/><g fill="#ee7657"><circle cx="80" cy="56" r="18.0" opacity=".25"/><circle cx="80" cy="56" r="12.0" opacity=".5"/><circle cx="80" cy="56" r="6.8999999999999995"/></g></svg><strong>Magic Trackpad 2 (Lightning)</strong><span>Users report that it works over Bluetooth. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us about yours</a>.</span></li>
           <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="81" y="7" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="8" y="17" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="81" y="17" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="8" y="27" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="81" y="27" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="8" y="37" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="37" width="12.6" height="8" rx="1.6"/><rect x="81" y="37" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="37" width="12.6" height="8" rx="1.6"/></g><rect x="36" y="52" width="88" height="57" rx="4" fill="#b1b3b9"/><g fill="#ee7657"><circle cx="80.0" cy="80.5" r="12" opacity=".25"/><circle cx="80.0" cy="80.5" r="8" opacity=".5"/><circle cx="80.0" cy="80.5" r="4.6"/></g></svg><strong>Haptic Chromebooks</strong><span>Experimental, tested only in simulation. Needs Linux 6.18 or newer.</span></li>
-          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#c9cacf"/><g fill="#2b2b2f"><rect x="8" y="7" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="81" y="7" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="8" y="17" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="81" y="17" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="8" y="27" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="81" y="27" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="8" y="37" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="37" width="12.6" height="8" rx="1.6"/><rect x="81" y="37" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="37" width="12.6" height="8" rx="1.6"/></g><rect x="30" y="50" width="100" height="61" rx="4" fill="#dcdde1"/><g fill="#ee7657"><circle cx="80.0" cy="80.5" r="12" opacity=".25"/><circle cx="80.0" cy="80.5" r="8" opacity=".5"/><circle cx="80.0" cy="80.5" r="4.6"/></g></svg><strong>Apple silicon MacBooks</strong><span>Experimental, not tested on a real one yet. Needs a recent Asahi kernel.</span></li>
+          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#c9cacf"/><g fill="#2b2b2f"><rect x="8" y="7" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="81" y="7" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="8" y="17" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="81" y="17" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="8" y="27" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="81" y="27" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="8" y="37" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="37" width="12.6" height="8" rx="1.6"/><rect x="81" y="37" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="37" width="12.6" height="8" rx="1.6"/></g><rect x="30" y="50" width="100" height="61" rx="4" fill="#dcdde1"/><g fill="#ee7657"><circle cx="80.0" cy="80.5" r="12" opacity=".25"/><circle cx="80.0" cy="80.5" r="8" opacity=".5"/><circle cx="80.0" cy="80.5" r="4.6"/></g></svg><strong>Apple silicon MacBooks</strong><span>Experimental. Untested on hardware. Needs a recent Asahi kernel.</span></li>
         </ul>
       </article>
       <article class="tile">
-        <div class="open" data-kind="pad" role="img" aria-label="An open touchpad. A finger presses, and a chip inside the touchpad makes the haptic engine play the click">
+        <div class="open" data-kind="pad" role="img" aria-label="The touchpad controller triggers the haptic engine directly.">
           <div class="rig">
             <div class="block tray"><b><svg viewBox="0 0 160 115"><path class="trace" d="M34 30V57H60"/><path class="spark" pathLength="100" d="M34 30V57H60"/></svg><i class="chip"></i></b></div>
             <div class="block engine"><b></b></div>
@@ -200,12 +200,12 @@
           </div>
           <svg class="cable" viewBox="0 0 100 64"><path class="trace" d="M65 38C73 46 84 44 84 26"/><path class="spark" pathLength="100" d="M65 38C73 46 84 44 84 26"/><path class="lead" d="M38 37L47 56M16 34L10 56"/></svg>
           <div class="host"><span>Linux</span></div>
-          <span class="tag" style="left:47%;top:86%">Haptic engine</span><span class="tag" style="left:2%;top:86%">Its own chip</span>
+          <span class="tag" style="left:47%;top:86%">Haptic engine</span><span class="tag" style="left:2%;top:86%">Controller</span>
         </div>
-        <h3>Haptic, but plays its own click</h3>
-        <p>It has a haptic engine too, but a chip in the touchpad runs it. The driver can't change how the click feels.</p>
-        <ul class="does"><li>Actions for each number of fingers</li><li>Pointer speed and smoothing</li><li>If it reports pressure: a force click, but you won't feel it</li></ul>
-        <p>Some newer laptops, and some Intel MacBooks with Force Touch. Experimental.</p>
+        <h3>The touchpad controls the click</h3>
+        <p>A chip inside the touchpad controls the haptic engine. The driver can change what a click does, but not how it feels.</p>
+        <ul class="does"><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li><li>Force click without haptic feedback on models that report pressure</li></ul>
+        <p>Experimental on some laptops, including some Intel MacBooks with Force Touch.</p>
       </article>
       <article class="tile">
         <div class="open" data-kind="switch" role="img" aria-label="An open touchpad. A finger pushes the front of the pad down until it presses a switch">
@@ -219,12 +219,12 @@
           <span class="tag" style="left:47%;top:86%">Switch</span>
         </div>
         <h3>Mechanical click</h3>
-        <p>The pad really goes down and presses a switch. This kind is also called a clickpad.</p>
-        <ul class="does"><li>Actions for each number of fingers</li><li>Pointer speed and smoothing</li><li>If it reports pressure: a force click, but you won't feel it</li></ul>
-        <p>Most other laptops, and older MacBooks. Experimental.</p>
+        <p>The surface of a clickpad moves down when you press it, closing a switch.</p>
+        <ul class="does"><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li><li>Force click without haptic feedback on models that report pressure</li></ul>
+        <p>Experimental on most other laptops, including older MacBooks.</p>
       </article>
     </div>
-    <p class="after">The driver leaves laptop touchpads alone until you <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">turn it on for them</a>. For a force click, you also set how hard to press. Not sure which kind you have? Run <code>ltd doctor</code> to see what yours supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
+    <p class="after">Laptop support is off by default. To use force click, <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">enable your touchpad and set the pressure thresholds</a>. Run <code>ltd doctor</code> to check what your touchpad supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
     <p class="after small-print">Not supported: the first Magic Trackpad, which uses AA batteries, and other external touchpads. <button type="button" class="pause">Pause animations</button></p>
   </section>
 

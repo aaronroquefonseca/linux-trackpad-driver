@@ -120,13 +120,11 @@ function makeDesk(el) {
       arrow.style.left = `${x * 100}%`;
       arrow.style.top = `${y * 100}%`;
     },
-    // Tells if it brought another window to the front.
     raise(win = desk.under()) {
-      if (!win || win.el.classList.contains("focus")) return false;
+      if (!win || win.el.classList.contains("focus")) return;
       if (!still.matches) win.el.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], 260);
       for (const other of windows) other.el.classList.toggle("focus", other === win);
       win.el.style.zIndex = ++order;
-      return true;
     },
     grab() { held = desk.under(); desk.raise(held); held?.el.classList.add("held"); },
     drop() { held?.el.classList.remove("held"); held = null; },
@@ -166,7 +164,7 @@ function sound(level, before) {
     [5700, 0.42, 0.29, 0], [6700, 0.42, 0.29, LIGHT], [7100, 0.42, 0.29, 0],
     [7900, 0.86, 0.42, 0], [8900, 0.86, 0.42, DEEP], [9500, 0.8, 0.7, DEEP], [10700, 0.8, 0.7, 0],
   ];
-  const END = 11500, words = ["Resting: moves the pointer", "Click", "Force click: moves the window, no title bar needed"];
+  const END = 11500, words = ["Touch", "Click", "Force click"];
   let time = 0, x = 0.3, y = 0.3, p = 0, mine = false, down = 0, away = 0, level = 0;
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };
@@ -189,13 +187,13 @@ function sound(level, before) {
     if (next !== null) {
       if (next === 2) desk.grab();
       else desk.drop();
-      const front = next === 1 && level === 0 && desk.raise();
+      if (next === 1 && level === 0) desk.raise();
       // Phones that can vibrate let you feel it.
       if (next > level) desk.ring(next === 2);
       if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
       if (mine) sound(next, level);
       level = next;
-      say.textContent = front ? "Click: brings the window to the front" : words[level];
+      say.textContent = words[level];
       say.dataset.level = level;
     }
     show();

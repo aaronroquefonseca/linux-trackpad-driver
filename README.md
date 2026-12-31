@@ -95,15 +95,15 @@ every haptic trackpad that lets Linux play the click.
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
-| Haptic Chromebooks | Experimental, tested only in simulation. Force click you can feel, click pressure and strength, actions, pointer speed and smoothing. Needs Linux 6.18 or newer. |
-| Apple silicon MacBooks | Experimental, not tested on a real one yet. The same as haptic Chromebooks. Needs a recent Asahi kernel. |
-| Haptic touchpads that play their own click | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Some newer laptops, and some Intel MacBooks with Force Touch. |
-| Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, and older MacBooks. |
+| Haptic Chromebooks | Experimental, tested only in simulation. Haptic force clicks, adjustable click pressure and strength, actions, pointer speed and smoothing. Needs Linux 6.18 or newer. |
+| Apple silicon MacBooks | Experimental. Untested on hardware. Same features as haptic Chromebooks. Needs a recent Asahi kernel. |
+| Touchpads with built-in haptic control | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Includes some Intel MacBooks with Force Touch. |
+| Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, including older MacBooks. |
 
-Laptop touchpads are [off by default](docs/CONFIG.md#other-touchpads-touchpad),
-and a force click on them needs its
-[pressure levels](docs/CONFIG.md#other-touchpads-touchpad) set first. Touchpads in
-the last two rows can have one if they report pressure, but you won't feel it.
+Laptop support is off by default. For force click,
+[enable the touchpad and set the pressure thresholds](docs/CONFIG.md#other-touchpads-touchpad).
+The last two groups support force click only if the touchpad reports pressure.
+Neither provides haptic feedback for the force click.
 
 Not supported: the first Magic Trackpad, which uses AA batteries, and other
 external touchpads.
