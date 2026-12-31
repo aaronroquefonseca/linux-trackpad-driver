@@ -39,6 +39,8 @@
 //!   the first level). Since the force press sits above the first press by
 //!   `force_offset`, the floor preserves ordering: force release > first
 //!   release, so the force level always drops at or before the first level.
+//!   With several fingers it also holds while they press as hard together as
+//!   when it began: pressure moving between them is not a release.
 //! - Coexistence ordering: first and force latches are independent and can
 //!   both be held. Edges fire in press order (first then force), staged
 //!   across frames old-exact: a deep jump from idle latches first this
@@ -403,6 +405,9 @@ pub struct ClickMachine {
     /// Fingers touching at the first-level press edge, and their pressure
     /// together.
     press_group: (Vec<u8>, u16),
+    /// How hard the fingers of that click pressed together when one of them
+    /// began the force level. They hold it while they press as hard.
+    force_together: u16,
 }
 
 impl ClickMachine {
@@ -451,16 +456,21 @@ impl ClickMachine {
         self.active.is_some() && ids.len() > 1 && ids.contains(&id)
     }
 
+    /// How hard the fingers of a click of several press together. 0 for one.
+    fn together(&self, fingers: &[FingerContact]) -> u16 {
+        let group = fingers
+            .iter()
+            .filter(|f| touch_present(f) && self.in_press_group(f.id));
+        group.map(|f| u16::from(f.pressure)).sum()
+    }
+
     /// Pressure at or below which a finger lets go of the first level. While
     /// the fingers of a click together press as hard as when it began, pressure
     /// only moves between them: letting go there would click again with the
     /// next finger. One more margin of room, so resting fingers never hold it.
     fn let_go_at(&self, fingers: &[FingerContact], cfg: &Config) -> u8 {
         let release = release_threshold(cfg);
-        let group = fingers
-            .iter()
-            .filter(|f| touch_present(f) && self.in_press_group(f.id));
-        let together: u16 = group.map(|f| u16::from(f.pressure)).sum();
+        let together = self.together(fingers);
         if together == 0 || together < self.press_group.1 {
             return release;
         }
@@ -599,10 +609,17 @@ impl ClickMachine {
         // above 255 simply never fires.
         let mut force_write = Vec::new();
         let mut newly_force = Vec::new();
+        let together = self.together(fingers);
+        let force_holds = self.force_active.is_some() && together >= self.force_together;
         if let (Some(fp), Some(fr)) = (force_press, force_release) {
             for f in fingers {
                 if !touch_present(f) {
                     force_write.push((f.id, false));
+                    continue;
+                }
+                // Any of them, so the one that began it may lift.
+                if force_holds && self.in_press_group(f.id) {
+                    force_write.push((f.id, true));
                     continue;
                 }
                 let p = u16::from(f.pressure);
@@ -820,6 +837,9 @@ impl ClickMachine {
                     level: ClickLevel::Force,
                 };
                 self.force_active = Some(ev.clone());
+                // Not theirs to hold if a finger that landed later began it.
+                let is_theirs = newly_force.iter().any(|id| self.in_press_group(*id));
+                self.force_together = if is_theirs { together } else { u16::MAX };
                 out.force = Some(ev);
             }
         }
@@ -2469,21 +2489,65 @@ mod tests {
         }
     }
 
-    /// Clicks started when three fingers with these pressures, 10 ms apart,
-    /// press one Magic Trackpad with the default settings.
-    fn clicks_from(pressures: &[[u8; 3]]) -> usize {
-        let cfg = Config::default();
+    /// Clicks and force clicks started when three fingers with these pressures,
+    /// 10 ms apart, press one Magic Trackpad with the default settings and
+    /// `force_offset`.
+    fn started_from(pressures: &[[u8; 3]], force_offset: u16) -> (usize, usize) {
+        let mut cfg = Config::default();
+        cfg.force.force_offset = force_offset;
         let mut machine = ClickMachine::new();
         let t0 = Instant::now();
-        let at = |i: usize| t0 + std::time::Duration::from_millis(10 * i as u64);
-        let frames = pressures.iter().enumerate();
-        frames
-            .filter(|(i, p)| {
-                let fingers = [finger(1, p[0]), finger(2, p[1]), finger(3, p[2])];
-                let out = machine.update_at(&fingers, 0, &cfg, at(*i)).unwrap();
-                out.first.is_some()
-            })
-            .count()
+        let mut started = (0, 0);
+        for (i, p) in pressures.iter().enumerate() {
+            // 0 is a finger that is not there.
+            let there = (1..).zip(p).filter(|(_, p)| **p > 0);
+            let fingers: Vec<_> = there.map(|(id, p)| finger(id, *p)).collect();
+            let now = t0 + std::time::Duration::from_millis(10 * i as u64);
+            let out = machine.update_at(&fingers, 0, &cfg, now).unwrap();
+            started.0 += usize::from(out.first.is_some());
+            started.1 += usize::from(out.force.is_some());
+        }
+        started
+    }
+
+    fn clicks_from(pressures: &[[u8; 3]]) -> usize {
+        started_from(pressures, 0).0
+    }
+
+    #[test]
+    fn pressure_moving_between_fingers_is_one_force_click() {
+        // Recorded: one press that was three force clicks.
+        #[rustfmt::skip]
+        let press = [
+            [32, 14, 4], [60, 27, 1], [112, 42, 8], [159, 69, 16], [163, 72, 17], [160, 81, 20],
+            [142, 120, 11], [139, 137, 10], [142, 137, 12], [159, 123, 18], [162, 115, 22],
+            [160, 126, 22], [149, 152, 8], [149, 158, 7], [151, 158, 13], [173, 136, 21],
+            [190, 86, 27], [161, 71, 25],
+        ];
+        let end = [[143, 56, 24], [107, 26, 27], [26, 3, 3], [6, 1, 1]];
+        assert_eq!(started_from(&[&press[..], &end].concat(), 130), (1, 1));
+        // Easing off and pressing harder again is a second one, as before.
+        let eased = [[120, 60, 20]; 3];
+        let twice = [&press[..], &eased, &press[3..], &end].concat();
+        assert_eq!(started_from(&twice, 130), (1, 2));
+        // The other fingers cannot hold it once they press less together.
+        let (hard, less) = ([170, 5, 5], [150, 20, 5]);
+        let one = [&[[40, 5, 5], hard][..], &[less; 5], &[hard, [6, 1, 1]]].concat();
+        assert_eq!(started_from(&one, 130), (1, 2));
+        // The finger that began it lifts, and the others take over.
+        let taken = [
+            &[[40; 3], [160, 40, 40]][..],
+            &[[0, 120, 120]; 5],
+            &[[0, 160, 120]],
+        ];
+        assert_eq!(started_from(&taken.concat(), 130), (1, 1));
+        // A finger that landed after the click force clicks by itself.
+        let late = [
+            &[[45, 45, 0], [45, 45, 170]][..],
+            &[[45, 45, 60]; 5],
+            &[[45, 45, 170]],
+        ];
+        assert_eq!(started_from(&late.concat(), 130), (1, 2));
     }
 
     #[test]
