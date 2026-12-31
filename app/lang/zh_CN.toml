@@ -522,7 +522,11 @@
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
 # Entry of the main menu.
-"Interaction Test…" = "交互测试…"
+"Tests…" = "测试…"
+# The window it opens, to choose one of them.
+"Tests" = "测试"
+"They record how you press, to make the driver better. Nothing is sent." = "记录你的按压方式，用来改进驱动程序。不会发送任何数据。"
+"Clicks, drags and selections on ordinary things. About three minutes." = "在普通界面元素上点按、拖移和选择。大约三分钟。"
 "Interaction Test" = "交互测试"
 "The test needs a real trackpad." = "测试需要使用实体触控板。"
 "The test needs the driver and a trackpad." = "测试需要驱动程序和触控板。"

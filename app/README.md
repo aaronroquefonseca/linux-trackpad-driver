@@ -56,7 +56,7 @@ without GTK.
 
 ## Interaction test
 
-**Interaction Test…** in the main menu asks for clicks, force clicks and drags with
+**Tests…** in the main menu has the **Interaction Test**. It asks for clicks, force clicks and drags with
 one to three fingers, and records how hard each finger presses meanwhile. The
 recording is a JSON file that you save yourself. Nothing is sent, and it has no
 keys, finger positions, names or serial numbers. It needs a driver whose `watch`
@@ -68,7 +68,7 @@ off. Your own settings come back when you close it.
 
 ## Press test
 
-**Press Test…** in the main menu records about 160 quick clicks, double clicks and
+**Tests…** in the main menu also has the **Press Test**. It records about 160 quick clicks, double clicks and
 force clicks, for tuning the experimental
 [direct force click](../docs/CONFIG.md). First everything is as always, then the
 direct force click is on, with some practice, and at last a click takes another

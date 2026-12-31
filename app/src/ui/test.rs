@@ -141,7 +141,61 @@ pub fn problem(ctx: &Ctx) -> Option<&'static str> {
     })
 }
 
-pub fn open(ctx: &Ctx) {
+/// One place for all tests.
+pub fn choose(ctx: &Ctx) {
+    if ctx.window.visible_dialog().is_some() {
+        return;
+    }
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let page = column(18, &[]);
+    page.append(&soft(tr!(
+        "They record how you press, to make the driver better. Nothing is sent."
+    )));
+    page.append(&list);
+    page.add_css_class("page");
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&page));
+    let dialog = adw::Dialog::builder()
+        .title(tr!("Tests"))
+        .content_width(440)
+        .child(&view)
+        .build();
+    let tests = [
+        (
+            tr!("Interaction Test"),
+            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
+            open as fn(&Ctx),
+        ),
+        (
+            "Press Test",
+            "Many quick clicks and force clicks, to tune the way straight to a force click. About five minutes.",
+            super::press_test::open,
+        ),
+    ];
+    for (title, text, open) in tests {
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(text)
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let (c, d) = (ctx.clone(), dialog.clone());
+        row.connect_activated(move |_| {
+            // Only one can be open.
+            let c = c.clone();
+            d.connect_closed(move |_| open(&c));
+            d.close();
+        });
+        list.append(&row);
+    }
+    dialog.present(Some(&ctx.window));
+}
+
+fn open(ctx: &Ctx) {
     if ctx.window.visible_dialog().is_some() {
         return;
     }

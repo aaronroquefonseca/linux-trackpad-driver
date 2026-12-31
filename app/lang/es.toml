@@ -522,7 +522,11 @@
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
 # Entry of the main menu.
-"Interaction Test…" = "Prueba de interacción…"
+"Tests…" = "Pruebas…"
+# The window it opens, to choose one of them.
+"Tests" = "Pruebas"
+"They record how you press, to make the driver better. Nothing is sent." = "Graban cómo presionas, para mejorar el controlador. No se envía nada."
+"Clicks, drags and selections on ordinary things. About three minutes." = "Clics, arrastres y selecciones en elementos normales. Unos tres minutos."
 "Interaction Test" = "Prueba de interacción"
 "The test needs a real trackpad." = "Para hacer la prueba necesitas un trackpad real."
 "The test needs the driver and a trackpad." = "Para hacer la prueba necesitas el controlador y un trackpad."
