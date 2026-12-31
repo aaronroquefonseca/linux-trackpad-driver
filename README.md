@@ -7,7 +7,7 @@
 A driver that brings force click to haptic trackpads on Linux. You choose how
 hard to press, how the click feels and what it does.
 
-It is made for the Apple Magic Trackpad first. Laptop touchpads can use it too,
+It is made for the Apple Magic Trackpad first. Built-in and external touchpads can use it too,
 but that is still experimental and
 [what works depends on the touchpad](#which-trackpads-work).
 
@@ -90,6 +90,10 @@ See [more about the app](app/README.md).
 
 The Magic Trackpad comes first. The goal is to bring all these features to
 every haptic trackpad that lets Linux play the click.
+
+Other USB and Bluetooth touchpads have experimental support. Run `ltd doctor`
+and [select a compatible pad by name](docs/CONFIG.md#other-touchpads-touchpad).
+A mechanical clickpad can remap clicks without a pressure sensor.
 
 | Trackpad | Status |
 | --- | --- |

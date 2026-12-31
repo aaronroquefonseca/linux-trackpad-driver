@@ -348,6 +348,8 @@
 "Tap time" = "輕點時限"
 "Pinch distance" = "捏合距離"
 "Use the action of the number Linux sees" = "依 Linux 判定的手指數量執行動作"
+"External touchpad" = "外接觸控板"
+"Touchpad" = "觸控板"
 "Built-in touchpad" = "內建觸控板"
 # For example: Three fingers, click: fingers Linux sees
 "{fingers}, {touch}: fingers Linux sees" = "{fingers}{touch}：Linux 判定的手指數量"
@@ -363,7 +365,7 @@
 # The number of fingers.
 "as they are" = "不變"
 # The built-in touchpad.
-"the only one there is" = "唯一的內建觸控板"
+"the only built-in touchpad" = "唯一的內建觸控板"
 "handled by Linux" = "由 Linux 管理"
 "automatic" = "自動"
 # Values of: When a click becomes a force click. Replace or add to the click.
@@ -413,7 +415,7 @@
 "Use trackpad features" = "啟用觸控板功能"
 "Use your settings on this touchpad" = "在此觸控板上使用你的設定"
 "Off means Linux handles every trackpad by itself, without your clicks, buzz and actions. Your settings are kept." = "關閉後，所有觸控板都由 Linux 直接管理。你設定的點按、震動和動作會保留，但不會生效。"
-"Off means Linux handles it by itself. Only one built-in touchpad can be on." = "關閉後，這個觸控板由 Linux 直接管理。一次只能為一個內建觸控板啟用這項功能。"
+"Off means Linux handles it by itself. Only one touchpad can be on." = "關閉後，這個觸控板由 Linux 直接管理。一次只能為一個觸控板啟用這項功能。"
 "Find this trackpad" = "尋找此觸控板"
 # Button: makes the trackpad buzz, to find out which one it is.
 "Buzz It" = "震動"

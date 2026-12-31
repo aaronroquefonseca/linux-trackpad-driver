@@ -415,10 +415,10 @@ fn rules_hand_off_to_systemd_without_long_run() {
 fn rules_avoid_input_idvendor_trap() {
     for line in rule_lines(RULES) {
         // systemd#37063: ATTRS{idVendor} never matches virtual input nodes.
-        // Input-node matching is by name only (the virtual pointer rule).
+        // Input-node matching uses name or phys, never parent IDs.
         assert!(
             !(line.contains(r#"SUBSYSTEM=="input""#) && line.contains("ATTRS{id")),
-            "input nodes must match by name, never parent IDs: {line}"
+            "input nodes must not match parent IDs: {line}"
         );
         assert!(
             !line.contains(r#"SUBSYSTEMS=="input""#),
@@ -476,6 +476,23 @@ fn virtual_pointer_tagged_external_on_event_node() {
         virtual_input_node(),
     ] {
         assert!(matching_rules(&ev).is_empty(), "must not match: {ev:?}");
+    }
+}
+
+#[test]
+fn external_mirror_keeps_its_integration_without_renaming_the_pad() {
+    let mut event = virtual_pointer("event7", "USB Touchpad");
+    assert!(matching_rules(&event).is_empty());
+    event.parents[0] = dev(
+        "input32",
+        "input",
+        &[("phys", "linux-trackpad-driver/external")],
+    );
+    for action in ["add", "change"] {
+        event.action = action.into();
+        let hits = matching_rules(&event);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].contains(r#"ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external""#));
     }
 }
 

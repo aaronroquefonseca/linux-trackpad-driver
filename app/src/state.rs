@@ -150,10 +150,14 @@ impl State {
 
     /// Whether the driver handles this trackpad, or Linux does by itself.
     pub fn is_on(&self, pad: &Trackpad) -> bool {
+        let selected = match self.settings.keys(pad, "touchpad.device") {
+            "" => false,
+            "auto" => pad.connection == "Built in",
+            name => name == pad.kernel_name,
+        };
         self.settings.bool(pad, "enhanced_clicks")
             && !pad.is_unsupported()
-            && (pad.model.is_magic()
-                || ["auto", &pad.kernel_name].contains(&self.settings.keys(pad, "touchpad.device")))
+            && (pad.model.is_magic() || selected)
     }
 
     pub fn set(&mut self, values: &[(&str, Value)]) -> Result<(), String> {
@@ -310,6 +314,23 @@ mod tests {
         }
         s.set_finish(id.clone(), Finish::White);
         assert_eq!(s.finish(&id), Finish::White);
+    }
+
+    #[test]
+    fn external_touchpads_require_selection_by_name() {
+        let mut s = State::demo();
+        s.select("laptop");
+        s.scope = Scope::All;
+        s.set(&[("touchpad.device", Value::text("auto"))]).unwrap();
+        assert!(s.is_on(s.pad()));
+        let mut external = s.pad().clone();
+        external.connection = "USB";
+        external.kernel_name = "USB Touchpad".into();
+        assert!(!s.is_on(&external));
+        s.set(&[("touchpad.device", Value::text(&external.kernel_name))])
+            .unwrap();
+        assert!(s.is_on(&external));
+        assert!(!s.is_on(s.pad()));
     }
 
     #[test]

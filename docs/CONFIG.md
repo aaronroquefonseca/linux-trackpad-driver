@@ -11,7 +11,7 @@ Shipped defaults: `config/default.toml` (= `Config::default()`).
 Device tiers: L0 basic no-pressure (pointer `speed`, gestures, `slide`, finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Implemented: Apple
-Magic Trackpad 2, and built-in L0/L1/L2s touchpads through `[touchpad]` (see
+Magic Trackpad 2, and generic L0/L1/L2s touchpads through `[touchpad]` (see
 [Other touchpads](#other-touchpads-touchpad)).
 
 ## Loading
@@ -102,7 +102,7 @@ pointer.speed = 150
   user shared, user section.
 - A section for a trackpad that is not connected is fine. It applies when the
   trackpad appears. Saving a change touches only the trackpads it affects.
-- A section does not opt a laptop's touchpad in;
+- A section does not opt a touchpad in;
   [`[touchpad]`](#other-touchpads-touchpad) does.
 
 Serial numbers and Bluetooth addresses identify your hardware, and a trackpad's
@@ -201,8 +201,8 @@ needs a restart.**
 | `spoof.slide` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while sliding. Omitted = real. |
 | `spoof.click` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count under a standard press. Omitted = real. |
 | `spoof.force` | map `1..=5 → 0..=5` (`0` = passthrough) | real → virtual count | empty | `enhanced_clicks` | Virtual count while the force level holds. Omitted = real. |
-| `touchpad` | table | — | — | `enhanced_clicks` | Opt-in for a laptop's own touchpad. No effect on Magic Trackpads. |
-| `touchpad.device` | string | `""`, `"auto"` or a device name | `""` | `enhanced_clicks` | `""` = off. `"auto"` = the only supported touchpad; with several, none is used. Otherwise the exact name `ltd doctor` prints. |
+| `touchpad` | table | — | — | `enhanced_clicks` | Select one built-in or external touchpad. Does not affect Magic Trackpad 2 devices. |
+| `touchpad.device` | string | `""`, `"auto"` or a device name | `""` | `enhanced_clicks` | `""` = off. `"auto"` = the only supported built-in touchpad. For an external pad, use the exact name from `ltd doctor`. |
 | `touchpad.press_pressure` | integer | `0`, or the pad's own range | `0` | `touchpad.device` | Pressure that counts as a click, in the pad's units. `0` = off: the physical click is used, or on L2s pads a default force of 130 grams. |
 | `touchpad.release_pressure` | integer | `1` to below `press_pressure` | `0` | `touchpad.press_pressure` | A click ends at or below this pressure. |
 | `touchpad.force_pressure` | integer | `0`, or above `press_pressure` | `0` | `touchpad.press_pressure` | Pressure of the force level. `0` = off. It ends as far below its threshold as a click does, but not below `press_pressure`. |
@@ -303,15 +303,17 @@ Credit to Infinality, creator of amt-raw, for the delayed interpolation design.
 
 ## Other touchpads (`[touchpad]`)
 
-The driver can also serve a laptop's own touchpad, next to an Apple trackpad
-or without one. It is off until you name the pad, so installing or upgrading
-never takes over a touchpad.
+The driver can handle one built-in, USB or Bluetooth touchpad alongside any
+Magic Trackpad 2 devices. This is off by default. External support is experimental
+and has only been tested with simulated devices.
 
 1. Run `ltd doctor`. It lists the touchpads it found, their tier, and why any
    of them is not supported. It does not open the touchpad, so the finger slots
    and the pressure range are checked only when the service takes the touchpad over: look at
    `journalctl -u linux-trackpad-driver` if nothing changes.
-2. Set the name (or `"auto"` if there is only one):
+2. Set `device` to the exact name from `ltd doctor`. For example, replace
+   `"USB Touchpad"` below with your device name. Use `"auto"` only for a
+   single supported built-in pad (including a MacBook's USB trackpad).
 
 ```toml
 schema_version = 1
@@ -320,8 +322,14 @@ speed = 120
 [spoof.slide]
 3 = 4                    # three resting fingers look like four
 [touchpad]
-device = "auto"
+device = "USB Touchpad"
 ```
+
+The driver looks for the selected name every two seconds while disconnected.
+If a scan finds two pads with that name, it waits rather than guessing.
+If switching between USB and Bluetooth changes the name, update `device`.
+The original AA-powered Magic Trackpad can only use this generic path if Linux
+reports compatible multitouch slots and buttons. It has not been tested.
 
 What works:
 
@@ -413,9 +421,10 @@ libinput has a quirk that ignores a right button
 applies to the virtual touchpad, so `right` and `middle` from pressure do
 nothing there. Leave `press_pressure = 0` on those.
 
-**Not supported:** external USB and Bluetooth touchpads, and pads that do not track each finger
+**Not supported:** external pads that share an event node with keyboard keys,
+and pads that do not track each finger
 (semi-mt, single-touch, or fewer slots than the fingers they count).
-Touchscreens, tablets and virtual devices are never considered.
+Touchscreens, tablets and uinput mirrors are excluded.
 
 **If something goes wrong** the native touchpad comes back: when the service
 stops, crashes or is killed, on any read or output error, and within about
