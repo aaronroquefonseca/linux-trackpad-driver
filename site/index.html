@@ -34,14 +34,48 @@
 
 <main id="main" class="wrap">
   <section class="hero">
-    <h1>Force click for the Magic Trackpad on Linux</h1>
-    <div>
+    <div class="intro">
+      <h1>Force click for the Magic Trackpad on Linux</h1>
       <p class="lead">Choose how hard to press and how the click feels. Press harder for a second action. Support for <a href="#trackpads">laptop touchpads</a> is experimental.</p>
       <p class="actions">
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
       </p>
       <p class="small-print">Free and open source. Runs as a system service. No kernel module needed.</p>
+    </div>
+    <!-- The moving pictures: scenes.js. -->
+    <div class="scene" id="play">
+      <div class="desk" aria-hidden="true"></div>
+      <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><button class="plate" type="button" aria-label="Try the trackpad. Arrow keys move the pointer. Space clicks. Hold Space for a force click."></button></div>
+        </div>
+      <div class="say"><strong id="say" data-level="0">Resting: moves the pointer</strong><span>Use this trackpad. Click it, or hold for a force click.</span><button type="button" class="pause">Pause animations</button></div>
+    </div>
+  </section>
+
+  <section id="sink" aria-labelledby="sink-title">
+    <div class="sink-view" data-level="0">
+      <div class="flood click"></div><div class="flood force"></div>
+      <div class="wrap sink-body">
+        <div>
+          <h2 id="sink-title">Scroll to press harder</h2>
+          <ol class="levels">
+            <li>Rest<small>Moves the pointer</small></li>
+            <li>Click<small>Left click, or any action you choose</small></li>
+            <li>Force click<small>A second action, with its own buzz</small></li>
+          </ol>
+        </div>
+        <div class="sink-pad" aria-hidden="true">
+        <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><div class="plate"></div></div>
+        </div>
+        <p>Pressure <span id="gauge">0</span></p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -81,11 +115,25 @@
         <tr><th scope="row">Scrolling and gestures</th><td>Your desktop handles them</td><td>Your desktop still handles them</td></tr>
       </tbody>
     </table></div>
+    <figure id="race">
+      <div><h3>Linux alone</h3><canvas id="raw" role="img" aria-label="A pointer that jumps from one report to the next"></canvas></div>
+      <div><h3>With the driver</h3><canvas id="smooth" role="img" aria-label="The same movement with the steps filled in"></canvas></div>
+      <figcaption>The same quick movement on a 240 Hz screen, 14 times slower. The driver fills in the steps between reports. This adds a delay of about one report. <button type="button" class="pause">Pause animations</button></figcaption>
+    </figure>
   </section>
 
   <section id="actions">
     <div class="head"><h2>Actions for one to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
     <div class="tile">
+      <div class="scene" id="map-scene" aria-hidden="true">
+        <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><div class="plate"></div></div>
+        </div>
+        <div class="desk"></div>
+      </div>
+      <p class="map-hint">Choose an action to see it. <button type="button" class="pause">Pause animations</button></p>
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
         <tbody>
@@ -200,6 +248,20 @@
     <span>MIT or Apache-2.0</span>
   </nav>
 </footer>
+<template id="desk">
+  <div class="win web" data-page="1">
+    <div class="tabs"><i></i><i></i></div>
+    <div class="pages">
+      <div><b class="sun"></b><b class="hill"></b></div>
+      <div><b class="photo"></b><i></i><i></i><i class="short"></i></div>
+      <div><b class="tile1"></b><b class="tile2"></b><b class="tile3"></b><b class="tile4"></b></div>
+    </div>
+  </div>
+  <div class="win term"><div class="tabs"></div><div class="lines"><i></i><i></i><i class="short"></i><i></i><i class="short"></i></div></div>
+  <div class="menu"><i></i><i></i><i></i></div>
+  <svg class="arrow" viewBox="-2 -2 18 24"><path d="M0 0v17l4.6-4.3 3 6.8 3-1.3-3-6.7h6.2z"/></svg>
+</template>
 <script src="press.js"></script>
+<script src="scenes.js"></script>
 </body>
 </html>
