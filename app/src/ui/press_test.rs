@@ -3,8 +3,11 @@
 //!
 //! Its texts are not translated yet.
 
-use super::test::{about, now, problem, save_recording, test_settings, Recorder};
-use super::widgets::{column, soft};
+use super::test::{
+    about, facts, in_the_file, now, problem, save_recording, test_settings, Recorder,
+    IN_FILE_FINGERS, IN_FILE_SETTINGS, IN_FILE_SETUP, NOT_IN_FILE,
+};
+use super::widgets::column;
 use super::Ctx;
 use crate::driver::Live;
 use crate::record::{Press, Record};
@@ -19,7 +22,7 @@ use std::rc::Rc;
 const COLUMNS: usize = 4;
 const TILES: usize = 12;
 /// How much a press has to speed up to be a direct force click.
-const RISE: i64 = 10;
+const RISE: i64 = 15;
 /// Two presses this close are one double click, in microseconds.
 const DOUBLE: u64 = 800_000;
 /// After this many tries, people are told how to do it.
@@ -311,10 +314,19 @@ impl Test {
         // Clearly another one, and one that people use.
         let pressure = match own {
             _ if !part.is_other => own,
-            ..45 => 60,
+            ..38 => 45,
             _ => 30,
         };
         changed.push(("click.sensitivity", Value::Int(pressure)));
+        // The trackpad buzzes harder with a harder click. It should feel about
+        // the same here, or it would be another thing that changed.
+        for key in ["haptics.haptic", "haptics.force_haptic"] {
+            let buzz = self.ctx.read(|s| s.settings.get(&self.pad, key).clone());
+            if let Value::Int(buzz @ 1..) = buzz {
+                let same = (buzz * own / pressure).clamp(1, 255);
+                changed.push((key, Value::Int(same)));
+            }
+        }
         self.record.borrow_mut().add(
             now(),
             json!({ "part": part.name, "direct": part.is_direct, "click_at": pressure }),
@@ -342,13 +354,31 @@ impl Test {
         });
         let t = Rc::downgrade(self);
         start.connect_clicked(move |_| t.upgrade().iter().for_each(|t| t.start()));
-        let content = column(24, &[start.upcast_ref()]);
+        let content = column(24, &[]);
         if self.part.get() == 0 {
-            let facts = soft("It takes about five minutes. The recording has how hard your finger presses, your trackpad model and your click settings. No keys, no names, and not where your finger is. Nothing is sent: you get a file, and decide who sees it.");
-            facts.set_xalign(0.5);
-            facts.set_justify(gtk::Justification::Center);
-            content.append(&facts);
+            let list = facts(&[
+                (
+                    "What you do",
+                    "Four rounds, about four minutes: as always, a little practice, mixed, and once with another click pressure. After most of them it asks how that felt.",
+                ),
+                (
+                    "What it is for",
+                    "A new way to force click that skips the click before it. It has to tell early what a press will be, and people press differently.",
+                ),
+            ]);
+            list.append(&in_the_file(&[
+                IN_FILE_FINGERS,
+                (
+                    "The test",
+                    "What it asked for and when, what came out, how you said it felt, and what you marked as not meant.",
+                ),
+                IN_FILE_SETUP,
+                IN_FILE_SETTINGS,
+                NOT_IN_FILE,
+            ]));
+            content.append(&list);
         }
+        content.append(&start);
         self.show_page(part.title, part.text, &content);
     }
 

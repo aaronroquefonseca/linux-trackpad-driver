@@ -141,6 +141,50 @@ pub fn problem(ctx: &Ctx) -> Option<&'static str> {
     })
 }
 
+/// What the first page of a test tells.
+pub fn facts(all: &[(&str, &str)]) -> gtk::ListBox {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (title, text) in all {
+        let row = adw::ActionRow::builder().title(*title).subtitle(*text);
+        list.append(&row.activatable(false).focusable(false).build());
+    }
+    list
+}
+
+// Keep these the same as what `Record` and `about` write.
+pub const IN_FILE_FINGERS: (&str, &str) = (
+    "Your fingers",
+    "Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, and whether that counts as a click or a force click. Not where they are.",
+);
+pub const IN_FILE_SETUP: (&str, &str) = (
+    "Your setup",
+    "The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME.",
+);
+pub const IN_FILE_SETTINGS: (&str, &str) = (
+    "Your settings",
+    "The numbers and switches for the pointer, clicks, force clicks and buzz. Not the actions and shortcuts you chose.",
+);
+pub const NOT_IN_FILE: (&str, &str) = (
+    "Not in it",
+    "Your name, the trackpad’s name and serial number, keys, other apps, and anything from before or after the test. Only the file’s name has the date and time.",
+);
+
+/// Tells in full what a recording has, for who wants to know before sharing it.
+pub fn in_the_file(all: &[(&str, &str)]) -> adw::ExpanderRow {
+    let more = adw::ExpanderRow::builder()
+        .title("Exactly what is in the file")
+        .subtitle("It is plain text: you can read it before you share it.")
+        .build();
+    for (title, text) in all {
+        let row = adw::ActionRow::builder().title(*title).subtitle(*text);
+        more.add_row(&row.activatable(false).focusable(false).build());
+    }
+    more
+}
+
 /// One place for all tests.
 pub fn choose(ctx: &Ctx) {
     if ctx.window.visible_dialog().is_some() {
@@ -172,7 +216,7 @@ pub fn choose(ctx: &Ctx) {
         ),
         (
             "Press Test",
-            "Many quick clicks and force clicks, to tune the way straight to a force click. About five minutes.",
+            "Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes.",
             super::press_test::open,
         ),
     ];
@@ -253,11 +297,7 @@ fn open(ctx: &Ctx) {
             .build()
     };
     let (start, save) = (pill(tr!("Start Test")), pill(tr!("Save Recording…")));
-    let facts = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    for (title, text) in [
+    let list = facts(&[
         (
             tr!("Force clicks"),
             tr!("Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it."),
@@ -270,14 +310,21 @@ fn open(ctx: &Ctx) {
             tr!("What stays private"),
             tr!("Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it."),
         ),
-    ] {
-        let row = adw::ActionRow::builder().title(title).subtitle(text);
-        facts.append(&row.activatable(false).focusable(false).build());
-    }
+    ]);
+    list.append(&in_the_file(&[
+        IN_FILE_FINGERS,
+        (
+            "The test",
+            "What it asked for and when, what you pressed or dropped in its window, and where the pointer was in there.",
+        ),
+        IN_FILE_SETUP,
+        IN_FILE_SETTINGS,
+        NOT_IN_FILE,
+    ]));
     let intro = adw::StatusPage::builder()
         .title(tr!("How Do You Use Your Trackpad?"))
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
-        .child(&column(24, &[facts.upcast_ref(), start.upcast_ref()]))
+        .child(&column(24, &[list.upcast_ref(), start.upcast_ref()]))
         .build();
     let share = soft(
         tr!("Attach the file where you were asked for it. Anyone who can see that page can download it."),
