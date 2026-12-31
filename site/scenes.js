@@ -120,10 +120,13 @@ function makeDesk(el) {
       arrow.style.left = `${x * 100}%`;
       arrow.style.top = `${y * 100}%`;
     },
+    // Tells if it brought another window to the front.
     raise(win = desk.under()) {
-      if (!win) return;
+      if (!win || win.el.classList.contains("focus")) return false;
+      if (!still.matches) win.el.animate([{ scale: 1 }, { scale: 1.04 }, { scale: 1 }], 260);
       for (const other of windows) other.el.classList.toggle("focus", other === win);
       win.el.style.zIndex = ++order;
+      return true;
     },
     grab() { held = desk.under(); desk.raise(held); held?.el.classList.add("held"); },
     drop() { held?.el.classList.remove("held"); held = null; },
@@ -154,15 +157,16 @@ function sound(level, before) {
 // 1. The trackpad at the top. It plays by itself until you take it.
 {
   const scene = $("#play"), pad = makePad($(".pad3d", scene)), desk = makeDesk($(".desk", scene)), say = $("#say");
-  // Time, place and pressure. The same place in the middle of a window clicks with a
-  // light press and moves the window with a harder one: no title bar needed.
+  // Time, place and pressure. A click brings the window behind to the front. A force click
+  // moves a window from its middle: no title bar needed.
   // The window ends where it started, so this can repeat.
   const script = [
-    [0, 0.76, 0.7, 0], [1100, 0.76, 0.7, LIGHT], [1600, 0.76, 0.7, 0],
-    [2500, 0.76, 0.7, DEEP], [3200, 0.5, 0.45, DEEP], [4500, 0.5, 0.45, 0],
-    [5400, 0.5, 0.45, DEEP], [6100, 0.76, 0.7, DEEP], [7400, 0.76, 0.7, 0], [8200, 0.3, 0.3, 0],
+    [0, 0.42, 0.29, 0], [1100, 0.42, 0.29, LIGHT], [1500, 0.42, 0.29, 0],
+    [2300, 0.8, 0.7, 0], [3300, 0.8, 0.7, DEEP], [3900, 0.86, 0.42, DEEP], [5100, 0.86, 0.42, 0],
+    [5700, 0.42, 0.29, 0], [6700, 0.42, 0.29, LIGHT], [7100, 0.42, 0.29, 0],
+    [7900, 0.86, 0.42, 0], [8900, 0.86, 0.42, DEEP], [9500, 0.8, 0.7, DEEP], [10700, 0.8, 0.7, 0],
   ];
-  const END = 9400, words = ["Resting: moves the pointer", "Click", "Force click: moves the window from anywhere"];
+  const END = 11500, words = ["Resting: moves the pointer", "Click", "Force click: moves the window from anywhere"];
   let time = 0, x = 0.3, y = 0.3, p = 0, mine = false, down = 0, away = 0, level = 0;
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };
@@ -184,13 +188,14 @@ function sound(level, before) {
     const next = pad.press(p);
     if (next !== null) {
       if (next === 2) desk.grab();
-      else { desk.drop(); if (next > level) desk.raise(); }
+      else desk.drop();
+      const front = next === 1 && level === 0 && desk.raise();
       // Phones that can vibrate let you feel it.
       if (next > level) desk.ring(next === 2);
       if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
       if (mine) sound(next, level);
       level = next;
-      say.textContent = words[level];
+      say.textContent = front ? "Click: brings the window to the front" : words[level];
       say.dataset.level = level;
     }
     show();
@@ -231,16 +236,52 @@ function sound(level, before) {
   const sink = $("#sink"), view = $(".sink-view", sink), pad = makePad($(".pad3d", sink)), gauge = $("#gauge");
   const points = [[0, 0], [0.08, 0], [0.3, 30], [0.46, 52], [0.68, 160], [0.84, 215], [1, 215]];
   pad.place([[0.5, 0.5]]);
+  // A link that leads past this scene scrolls over one quiet screen of it, not the whole press.
+  // It gets its height back out of sight.
+  let passing = false, stop = 0;
+  const settle = () => {
+    if (sink.classList.contains("passing")) {
+      const box = sink.getBoundingClientRect(), above = box.bottom <= 0, y = scrollY;
+      if (!above && box.top < innerHeight) return;
+      sink.classList.remove("passing");
+      if (above) scrollTo({ top: y + sink.offsetHeight - box.height, behavior: "instant" });
+    }
+    passing = false;
+    press();
+  };
+  const wait = () => { clearTimeout(stop); stop = setTimeout(settle, 200); };
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="#"]'), target = link && $(link.hash);
+    if (!target || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    if (sink.getBoundingClientRect().top < 0 || !(sink.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+    passing = true;
+    sink.classList.add("passing");
+    wait();
+  });
+  // Back and forward: the browser knows its place on the full page, so only keep the scene at rest.
+  addEventListener("popstate", () => {
+    const box = sink.getBoundingClientRect();
+    if (box.bottom > 0 && box.top < 0) return;
+    passing = true;
+    show(0);
+    view.dataset.level = 0;
+    wait();
+  });
+
+  const show = (p) => {
+    gauge.textContent = Math.round(p);
+    sink.style.setProperty("--weight", Math.round(400 + Math.sqrt(p / 215) * 300));
+    return pad.press(p);
+  };
   const press = () => {
+    if (passing) return wait();
     const box = sink.getBoundingClientRect(), at = clamp(-box.top / (box.height - view.offsetHeight), 0, 1);
     const i = Math.max(points.findIndex(([q]) => q >= at), 1), [a, from] = points[i - 1], [b, to] = points[i];
     const p = from + (to - from) * (at - a) / (b - a);
-    gauge.textContent = Math.round(p);
-    sink.style.setProperty("--weight", Math.round(400 + Math.sqrt(p / 215) * 300));
     const finger = pad.fingers[0].getBoundingClientRect(), frame = view.getBoundingClientRect();
     view.style.setProperty("--x", `${finger.x + finger.width / 2 - frame.x}px`);
     view.style.setProperty("--y", `${finger.y + finger.height / 2 - frame.y}px`);
-    const before = Number(view.dataset.level), level = pad.press(p);
+    const before = Number(view.dataset.level), level = show(p);
     if (level === null) return;
     view.dataset.level = level;
     if (box.bottom <= 0 || box.top > 0) return; // a link jumped past
@@ -352,17 +393,6 @@ function sound(level, before) {
   });
   whileVisible($("#race"), (dt) => { if (!paused) time += dt / SLOW; draw(); });
 }
-
-// Links on this page fade to their place. Scrolling there would rush through the press scene.
-document.addEventListener("click", (e) => {
-  const link = e.target.closest('a[href^="#"]'), target = link && $(link.hash);
-  if (!target || !document.startViewTransition || still.matches || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  document.startViewTransition(() => {
-    location.hash = link.hash;
-    target.scrollIntoView(); // the same link again does not change the hash
-  });
-});
 
 const pauses = document.querySelectorAll(".pause");
 const label = () => pauses.forEach((button) => { button.textContent = paused ? "Play animations" : "Pause animations"; });
