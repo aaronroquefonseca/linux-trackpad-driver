@@ -829,6 +829,26 @@
       "unit": null
     },
     {
+      "also": [],
+      "default": 0,
+      "key": "force.direct_rise",
+      "max": 255,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
+      "also": [],
+      "default": 50,
+      "key": "force.direct_offset",
+      "max": 255,
+      "min": 1,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
       "choices": [
         "cut",
         "continuous"

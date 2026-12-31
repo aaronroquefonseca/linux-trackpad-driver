@@ -55,6 +55,9 @@ pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
 pub const MIN_SINGLE_RELEASE_MS: u16 = 50;
 pub const MAX_SINGLE_RELEASE_MS: u16 = 1000;
 
+/// Upper bound for `[force] direct_rise`: only a finger that hits it hard gets
+/// there.
+pub const MAX_DIRECT_RISE: u16 = 255;
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
 /// against a `u8` pressure byte). Clamps mirror the press path (`1..=255`,
@@ -349,6 +352,13 @@ pub struct ForceConfig {
     /// Example owner tune `130` with `sensitivity 30` fires at 160.
     #[serde(default)]
     pub force_offset: u16,
+    /// Experimental. Straight to a force click: how much a press has to speed up when it gets
+    /// to the click, to be a force click without the click before it. `0`
+    /// (default) disables.
+    pub direct_rise: u16,
+    /// Experimental. Where such a press becomes a force click, above `sensitivity`: less deep
+    /// than `force_offset`, as it is clear that it is meant.
+    pub direct_offset: u16,
     /// Force-level finger-count actions. Defaults all `none`.
     /// Each also accepts `{ action = "...", stagger_ms = 0..=500 }`.
     #[serde(default = "default_action_none")]
@@ -654,6 +664,8 @@ impl Default for ForceConfig {
     fn default() -> Self {
         Self {
             force_offset: 0,
+            direct_rise: 0,
+            direct_offset: 50,
             force_1: default_action_none(),
             force_2: default_action_none(),
             force_3: default_action_none(),
@@ -1118,6 +1130,18 @@ impl Config {
             anyhow::bail!(
                 "invalid [force] combo_stagger_ms {} (want 0..=500)",
                 self.force.combo_stagger_ms
+            );
+        }
+        if !(1..=MAX_BYTE_VALUE).contains(&self.force.direct_offset) {
+            anyhow::bail!(
+                "invalid [force] direct_offset {} (want 1..={MAX_BYTE_VALUE})",
+                self.force.direct_offset
+            );
+        }
+        if self.force.direct_rise > MAX_DIRECT_RISE {
+            anyhow::bail!(
+                "invalid [force] direct_rise {} (want 0..={MAX_DIRECT_RISE}, 0 = disabled)",
+                self.force.direct_rise
             );
         }
         if self.force.force_offset > MAX_BYTE_VALUE {

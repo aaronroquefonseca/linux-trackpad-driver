@@ -342,6 +342,9 @@
 "Force click buzz style" = "Tipo de vibración del clic fuerte"
 "Time to lift after a force click" = "Tiempo para levantar el dedo tras un clic fuerte"
 "Force click pressure" = "Presión del clic fuerte"
+# A press that is quick enough is a force click without the click before it.
+"Straight to a force click" = "Clic fuerte directo"
+"Pressure straight to a force click" = "Presión del clic fuerte directo"
 "Tap time" = "Duración máxima del toque"
 "Pinch distance" = "Distancia del pellizco"
 "Use the action of the number Linux sees" = "Usar la acción correspondiente a los dedos que detecta Linux"
