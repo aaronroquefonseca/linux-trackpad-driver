@@ -665,7 +665,7 @@ impl Default for ForceConfig {
         Self {
             force_offset: 0,
             direct_rise: 0,
-            direct_offset: 50,
+            direct_offset: 40,
             force_1: default_action_none(),
             force_2: default_action_none(),
             force_3: default_action_none(),
