@@ -394,6 +394,13 @@ function sound(level, before) {
   whileVisible($("#race"), (dt) => { if (!paused) time += dt / SLOW; draw(); });
 }
 
+// 5. The open trackpads get their thickness.
+for (const [part, depth] of [[".tray", 8], [".engine", 14], [".switch", 14], [".glass", 1]]) {
+  for (const block of document.querySelectorAll(part)) {
+    for (let i = 1; i <= depth; i++) block.insertAdjacentHTML("afterbegin", `<i class="side" style="--i:${i}"></i>`);
+  }
+}
+
 const pauses = document.querySelectorAll(".pause");
 const label = () => {
   document.documentElement.classList.toggle("moving", !paused);
