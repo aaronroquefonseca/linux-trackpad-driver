@@ -280,6 +280,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .top nav > a:not(.button) { display: none; }
   .top { flex-wrap: nowrap; }
   .picture { padding: 8px 14px; }
+  .say { grid-template-columns: minmax(0, 1fr); }
   #race, #map-scene { grid-template-columns: minmax(0, 1fr); }
   #race canvas { height: 220px; }
   #map-scene .pad3d { width: 62%; margin: 0 auto; }
