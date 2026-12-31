@@ -21,6 +21,8 @@ const SCREEN_INTERVAL: Duration = Duration::from_secs(1);
 const SCREEN_TRUST: Duration = Duration::from_secs(2);
 /// Actions kept for an app that does not read.
 const MAX_FIRED: usize = 256;
+/// Reports kept for an app that does not read, about nine seconds.
+const MAX_REPORTS: usize = 1024;
 
 /// Not where it is: any app of the user may watch, also while they use another
 /// one, and positions would tell what they tap on an on-screen keyboard.
@@ -71,10 +73,23 @@ pub fn node_name(node: &str) -> String {
 #[derive(Debug, Clone)]
 pub struct Sample {
     pub node: String,
+    /// [`clock_micros`] when it was handled.
+    pub at: u64,
     /// `None` = as before.
     pub touches: Option<Vec<Touch>>,
     pub pressed: Option<&'static str>,
     pub fired: Vec<Fired>,
+}
+
+/// `CLOCK_MONOTONIC`, which apps and the desktop's input events use too.
+pub fn clock_micros() -> u64 {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is valid for writing. This clock always exists on Linux.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) };
+    now.tv_sec as u64 * 1_000_000 + now.tv_nsec as u64 / 1000
 }
 
 /// Between the trackpads and the socket thread.
@@ -127,6 +142,14 @@ impl Feed {
     }
 }
 
+#[derive(Debug, Serialize)]
+struct Report {
+    at: u64,
+    touches: Vec<Touch>,
+    pressed: Option<&'static str>,
+    fired: Vec<Fired>,
+}
+
 #[derive(Debug, Default, Serialize)]
 struct Pad {
     touches: Vec<Touch>,
@@ -134,18 +157,42 @@ struct Pad {
     pressed: Option<&'static str>,
     /// Since the last message.
     fired: Vec<Fired>,
+    /// Each one since the last message, for an app that wants them all.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reports: Vec<Report>,
     #[serde(skip)]
     is_news: bool,
 }
 
 /// Samples put together for one app's next message.
 #[derive(Debug, Default)]
-pub struct Pads(BTreeMap<String, Pad>);
+pub struct Pads {
+    pads: BTreeMap<String, Pad>,
+    wants_reports: bool,
+    /// Some of the reports it wants are missing.
+    has_lost: bool,
+}
 
 impl Pads {
+    /// Whether to send each report, also those in between two messages.
+    pub fn set_wants_reports(&mut self, wanted: bool) {
+        self.wants_reports = wanted;
+        if !wanted {
+            self.has_lost = false;
+            for pad in self.pads.values_mut() {
+                pad.reports.clear();
+            }
+        }
+    }
+
+    /// Whether reports got lost since the last call.
+    pub fn take_lost(&mut self) -> bool {
+        std::mem::take(&mut self.has_lost)
+    }
+
     pub fn add(&mut self, samples: &[Sample]) {
         for sample in samples {
-            let pad = self.0.entry(sample.node.clone()).or_default();
+            let pad = self.pads.entry(sample.node.clone()).or_default();
             let is_same = sample.pressed == pad.pressed
                 && sample.fired.is_empty()
                 && sample.touches.as_ref().is_none_or(|t| *t == pad.touches);
@@ -156,26 +203,39 @@ impl Pads {
             if let Some(touches) = &sample.touches {
                 pad.touches.clone_from(touches);
             }
+            if self.wants_reports && pad.reports.len() < MAX_REPORTS {
+                pad.is_news = true;
+                pad.reports.push(Report {
+                    at: sample.at,
+                    touches: pad.touches.clone(),
+                    pressed: sample.pressed,
+                    fired: sample.fired.clone(),
+                });
+            } else {
+                self.has_lost |= self.wants_reports;
+            }
         }
     }
 
     /// Everything that changed since the last call, by trackpad.
     pub fn news(&mut self) -> Option<serde_json::Value> {
-        let news: BTreeMap<_, _> = self.0.iter().filter(|(_, pad)| pad.is_news).collect();
+        let news: BTreeMap<_, _> = self.pads.iter().filter(|(_, pad)| pad.is_news).collect();
         let news = (!news.is_empty()).then(|| serde_json::json!(news));
         // An untouched one may be unplugged next.
-        self.0
+        self.pads
             .retain(|_, pad| !pad.touches.is_empty() || pad.pressed.is_some());
-        for pad in self.0.values_mut() {
+        for pad in self.pads.values_mut() {
             pad.is_news = false;
             pad.fired.clear();
+            pad.reports.clear();
         }
         news
     }
 
     /// Show no more touches, but still send the actions.
     pub fn lift(&mut self) {
-        for pad in self.0.values_mut() {
+        self.has_lost |= self.wants_reports;
+        for pad in self.pads.values_mut() {
             pad.is_news = true;
             pad.touches.clear();
             pad.pressed = None;
@@ -184,7 +244,7 @@ impl Pads {
 
     /// Forget everything not sent yet and show no more touches.
     pub fn lift_all(&mut self) {
-        for pad in self.0.values_mut() {
+        for pad in self.pads.values_mut() {
             *pad = Pad {
                 is_news: true,
                 ..Pad::default()
@@ -280,6 +340,7 @@ mod tests {
     fn sample(touches: Option<Vec<Touch>>, pressed: Option<&'static str>) -> Sample {
         Sample {
             node: "hidraw4".into(),
+            at: 7,
             touches,
             pressed,
             fired: Vec::new(),
@@ -326,7 +387,7 @@ mod tests {
         );
         feed.report(sample(Some(Vec::new()), None));
         assert_eq!(news(&mut pads).unwrap()["hidraw4"]["touches"], json!([]));
-        assert!(pads.0.is_empty());
+        assert!(pads.pads.is_empty());
         feed.report(sample(Some(vec![touch(20)]), None));
         news(&mut pads);
         feed.report(sample(Some(vec![touch(30)]), Some("click")));
@@ -355,6 +416,59 @@ mod tests {
             news(&mut pads).unwrap(),
             json!({ "hidraw4": { "touches": [], "pressed": null, "fired": action } })
         );
+    }
+
+    #[test]
+    fn every_report_is_sent_to_who_wants_them() {
+        let press = |at, pressure| Sample {
+            at,
+            ..sample(Some(vec![Touch { id: 1, pressure }]), Some("click"))
+        };
+        let mut pads = Pads::default();
+        pads.set_wants_reports(true);
+        // The same pressure again, and an action without news from the pad.
+        let fired = Fired {
+            key: "click.click_1".into(),
+            action: "left".into(),
+        };
+        let action = Sample {
+            at: 30,
+            fired: vec![fired.clone()],
+            ..sample(None, Some("click"))
+        };
+        pads.add(&[press(10, Some(40)), press(20, Some(40)), action]);
+        let news = pads.news().unwrap();
+        let report = |at: u64, fired: &[Fired]| {
+            let touches = json!([{ "id": 1, "pressure": 40 }]);
+            json!({ "at": at, "touches": touches, "pressed": "click", "fired": fired })
+        };
+        assert_eq!(
+            news["hidraw4"]["reports"],
+            json!([report(10, &[]), report(20, &[]), report(30, &[fired])])
+        );
+        pads.add(&[press(40, Some(40))]);
+        assert_eq!(
+            pads.news().unwrap()["hidraw4"]["reports"],
+            json!([report(40, &[])])
+        );
+        assert!(!pads.take_lost());
+        // An app that does not read misses some, and is told.
+        pads.add(&vec![press(50, Some(40)); MAX_REPORTS + 1]);
+        assert!(pads.take_lost() && !pads.take_lost());
+        let news = pads.news().unwrap();
+        assert_eq!(
+            news["hidraw4"]["reports"].as_array().unwrap().len(),
+            MAX_REPORTS
+        );
+        pads.lift();
+        assert!(pads.take_lost());
+        // A locked screen drops what was not sent.
+        pads.add(&[press(60, Some(40))]);
+        pads.lift_all();
+        assert!(pads.news().unwrap()["hidraw4"].get("reports").is_none());
+        pads.set_wants_reports(false);
+        pads.add(&[press(70, Some(40))]);
+        assert!(pads.news().unwrap()["hidraw4"].get("reports").is_none());
     }
 
     #[test]
@@ -389,7 +503,7 @@ mod tests {
             });
             take();
             take();
-            assert!(pads.0.is_empty(), "{pads:?}");
+            assert!(pads.pads.is_empty(), "{pads:?}");
         }
     }
 

@@ -1388,6 +1388,7 @@ where
         ];
         self.feed.report(Sample {
             node: crate::control::live::node_name(node),
+            at: crate::control::live::clock_micros(),
             touches: frame.map(|frame| {
                 let touching = frame
                     .fingers

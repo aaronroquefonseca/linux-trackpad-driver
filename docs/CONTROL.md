@@ -177,6 +177,19 @@ itself falls seconds behind. The last message of a touch has no `touches` and no
 locked, as far as logind knows, is not sent, from at most two seconds after
 locking. An app that reads slowly can still get the last message from before.
 
+With `"reports": true` in `params`, each trackpad also has `reports`, for tests
+and recordings that need more than 60 values a second: everything it reported
+since the last message, in order, also when nothing changed.
+
+| field | meaning |
+| --- | --- |
+| `at` | When the driver handled it, in microseconds of `CLOCK_MONOTONIC`. |
+| `touches`, `pressed` | As above, at that moment. |
+| `fired` | Actions that started with it. |
+
+The message has `"lost": true` when some before it are missing, because the app or
+the driver was too slow. Asking for `watch` again without `reports` ends them.
+
 ## `buzz`
 
 Plays the feedback `params.kind`, `click`, `force` or `release`, on the trackpad
