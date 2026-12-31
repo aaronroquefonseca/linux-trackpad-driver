@@ -29,7 +29,7 @@ fn positions(frame: &TouchFrame) -> Vec<(i32, i32)> {
 }
 
 #[test]
-fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
+fn scan_keeps_compatible_touchpads_and_says_why_others_are_not_supported() {
     let with = |change: &dyn Fn(&mut Device)| {
         let mut device = l1_device();
         change(&mut device);
@@ -65,17 +65,43 @@ fn scan_keeps_built_in_touchpads_and_says_why_others_are_not_supported() {
             with(&|d| d.id = [0x03, 0x05ac, 0x0324, 1]),
             None,
         ),
-        // Touchpads this driver leaves alone.
+        ("USB", with(&|d| d.id[0] = BUS_USB), Some(None)),
+        ("Bluetooth", with(&|d| d.id[0] = BUS_BLUETOOTH), Some(None)),
+        // A first-generation Magic Trackpad has no dedicated driver path.
+        // Judge the capabilities reported by the kernel like any other pad.
         (
-            "Magic Trackpad 1",
-            with(&|d| d.id = [0x05, 0x05ac, 0x030e, 1]),
-            Some(Some("bus 0x05")),
+            "Magic Trackpad 1 with slots",
+            with(&|d| d.id = [BUS_BLUETOOTH, 0x05ac, 0x030e, 1]),
+            Some(None),
         ),
-        ("USB", with(&|d| d.id[0] = 0x03), Some(Some("bus 0x03"))),
         (
-            "Bluetooth",
-            with(&|d| d.id[0] = 0x05),
-            Some(Some("bus 0x05")),
+            "unknown bus",
+            with(&|d| d.id[0] = 0xff),
+            Some(Some("bus 0xff")),
+        ),
+        (
+            "combined keyboard",
+            with(&|d| {
+                d.id[0] = BUS_USB;
+                d.keys.push(30);
+            }),
+            Some(Some("keyboard")),
+        ),
+        (
+            "Bluetooth mirror",
+            with(&|d| {
+                d.id[0] = BUS_BLUETOOTH;
+                d.physical = false;
+            }),
+            None,
+        ),
+        (
+            "USB without slots",
+            with(&|d| {
+                d.id[0] = BUS_USB;
+                d.abs.retain(|axis| *axis != ABS_MT_SLOT);
+            }),
+            Some(Some("type B")),
         ),
         (
             "pad with haptics of its own",
@@ -172,6 +198,13 @@ fn fingers_just_above_a_macbook_trackpad_do_not_touch() {
 #[test]
 fn virtual_twin_repeats_the_pad_and_stays_a_clickpad() {
     let (_, l0) = open(&Node::new(), &l0_device(), &config(0, 0, 0));
+    assert!(!l0.external);
+    let mut usb = l0_device();
+    usb.id[0] = BUS_USB;
+    for (device, external) in [(usb, true), (macbook_device(), false)] {
+        let (_, mirror) = open(&Node::new(), &device, &config(0, 0, 0));
+        assert_eq!(mirror.external, external);
+    }
     assert_eq!(l0.name, l0_device().name);
     assert_eq!(l0.id, l0_device().id);
     assert_eq!(l0.props, [INPUT_PROP_POINTER, INPUT_PROP_BUTTONPAD]);
@@ -439,4 +472,15 @@ fn idle_means_no_contact_and_no_button() {
     node.state.lock().unwrap().keys_down.clear();
     node.state.lock().unwrap().slots = [(ABS_MT_TRACKING_ID, vec![-1, -1, 7])].into();
     assert!(!is_idle(&node).unwrap());
+}
+
+#[test]
+fn bluetooth_touchpad_under_uhid_is_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pad = l0_device();
+    pad.id[0] = BUS_BLUETOOTH;
+    let root = dir
+        .path()
+        .join("devices/virtual/misc/uhid/0005:1234:5678.0001");
+    assert_eq!(scan(&sysfs(&root, &[pad])).len(), 1);
 }

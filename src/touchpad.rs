@@ -1,4 +1,4 @@
-//! Opt-in session for a laptop's own touchpad (`[touchpad]`).
+//! Opt-in session for one generic touchpad (`[touchpad]`).
 //!
 //! It is separate from the Apple session: its own proxy, pump thread and
 //! virtual devices, so both can run at once and neither changes the other.
@@ -55,7 +55,7 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
         .iter()
         .filter(|pad| {
             if auto {
-                pad.unsupported.is_none()
+                pad.is_builtin() && pad.unsupported.is_none()
             } else {
                 pad.name == device
             }
@@ -66,7 +66,9 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
             None => Ok(pad),
             Some(reason) => bail!("'{device}' is not supported: {reason}"),
         },
-        [] if auto => bail!("no supported touchpad found"),
+        [] if auto => {
+            bail!("no supported built-in touchpad found; select an external touchpad by name")
+        }
         [] => bail!("no touchpad named '{device}' found"),
         _ if auto => bail!(
             "several touchpads found, set [touchpad] device to one of: {}",
@@ -80,7 +82,7 @@ fn select<'a>(device: &str, pads: &'a [PadInfo]) -> Result<&'a PadInfo> {
     }
 }
 
-/// Settings changed from their defaults that do nothing on a built-in pad.
+/// Settings changed from their defaults that do nothing on a generic pad.
 /// `click` and `force` say which pressure levels work there.
 fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> Vec<&'static str> {
     let default = Config::default();
@@ -479,7 +481,7 @@ impl TouchpadSession {
         Ok(())
     }
 
-    /// Every built-in touchpad for the control socket. `wanted` are the
+    /// Every generic touchpad for the control socket. `wanted` are the
     /// latest settings. `None` = busy, ask again.
     pub fn state(
         &self,
@@ -631,6 +633,7 @@ fn attach(
         .custom_flags(libc::O_NONBLOCK)
         .open(&node)
         .with_context(|| format!("opening {node}"))?;
+    pad.verify_node(&file)?;
     if !evdev_generic::is_idle(&file).with_context(|| format!("reading {node}"))? {
         return Ok(None);
     }

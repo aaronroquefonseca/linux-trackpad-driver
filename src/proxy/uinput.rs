@@ -342,6 +342,7 @@ pub struct UinputAbsSetup {
 /// libinput and the desktop treat it like the original.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PadMirror {
+    pub external: bool,
     pub name: String,
     /// Bus, vendor, product, version.
     pub id: [u16; 4],
@@ -480,6 +481,7 @@ impl RealUinput {
 /// through the pointer ioctl (pinned by test).
 #[derive(Debug, PartialEq)]
 pub(super) enum CreateOp {
+    ExternalPhys,
     Bit(u64, libc::c_int),
     Abs(u16, i32, i32, i32),
     DevSetup,
@@ -556,6 +558,13 @@ impl RealUinput {
     ) -> Result<()> {
         for op in plan {
             match *op {
+                // UI_SET_PHYS lets udev recognize external mirrors without
+                // changing the name used by desktop settings.
+                CreateOp::ExternalPhys => Self::ioctl_ptr(
+                    fd,
+                    iow(108, std::mem::size_of::<*const libc::c_char>()),
+                    c"linux-trackpad-driver/external".as_ptr().cast_mut().cast(),
+                )?,
                 CreateOp::Bit(req, val) => Self::ioctl_int(fd, req, val)?,
                 CreateOp::Abs(code, mn, mx, res) => {
                     let abs = UinputAbsSetup {
@@ -661,7 +670,12 @@ impl RealUinput {
         setup.name[..n].copy_from_slice(&name[..n]);
         let plan = match &self.mirror {
             Some(mirror) => {
-                Self::create_plan(pointer_evbits(), &mirror.keys, &mirror.axes, &mirror.props)
+                let mut plan =
+                    Self::create_plan(pointer_evbits(), &mirror.keys, &mirror.axes, &mirror.props);
+                if mirror.external {
+                    plan.insert(0, CreateOp::ExternalPhys);
+                }
+                plan
             }
             None => Self::create_plan_for(self.role),
         };

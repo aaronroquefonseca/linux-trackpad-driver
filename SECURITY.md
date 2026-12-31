@@ -50,9 +50,11 @@ An older release may already have unbound the device; reconnecting the
 trackpad restores the kernel interfaces in that case.
 
 With `[touchpad] device` set (off by default), the daemon also grabs one
-built-in touchpad (`src/touchpad.rs`). It never picks a touchscreen,
-tablet, virtual device or external USB/Bluetooth pad, and takes none when the setting is
-ambiguous. The grab ends on every read or output error, on shutdown, and in the
+touchpad (`src/touchpad.rs`). Only built-in pads qualify for `auto`.
+External USB and Bluetooth pads require an exact name. Names are selectors,
+not proof of device identity. Discovery rejects ambiguous matches, touchscreens,
+tablets, uinput mirrors and external nodes with keyboard keys. Bluetooth HID
+devices under UHID are eligible. The grab ends on every read or output error, on shutdown, and in the
 kernel when the process dies. If the input thread hangs while handling
 input, the daemon loop releases the grab itself and exits. Killing the process
 gave the native touchpad back on one laptop; the other cases are tested with
@@ -90,7 +92,7 @@ pinned by `tests/packaging.rs`:
   only families used in `src`: `AF_UNIX` lock and control sockets, `AF_NETLINK` hotplug
   monitor — no `AF_INET`/`AF_PACKET` anywhere); `AF_UNIX` only on the
   reconnect/resume one-shots, which never open the netlink monitor.
-- `[touchpad]` needs no sandbox or udev change: it uses the same evdev, uinput
+- `[touchpad]` needs no additional privileges: it uses the same evdev, uinput
   and sysfs access as the Apple path.
 - The one-shots read only the system config (`LTD_CONFIG`, default
   `/etc/linux-trackpad-driver/config.toml`). The daemon also reads one user
@@ -114,7 +116,7 @@ is active on `seat0` (`src/reload.rs`), and only that user's:
 - Values go through the same strict parser and range checks as the system file.
   No key names a path, command or host. `[device]`, the only section that
   writes to the hardware for everyone, is ignored. What remains is that user's
-  own click map, feel, log level, and through `[touchpad]` which built-in touchpad
+  own click map, feel, log level, and through `[touchpad]` which touchpad
   the driver takes over and how strong its haptics are. A program running as that
   user can thus change which keys their clicks send, on that seat only.
 - The settings stop applying when another user, or nobody, becomes active. A

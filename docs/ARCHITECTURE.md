@@ -50,7 +50,7 @@ hidraw/evdev ──> init (always on) ──> kernel/libinput passthrough (fallb
   contact is handed over in place; an unchanged count of two or more
   starts and ends contacts as before. A real finger landing or lifting
   under an unchanged spoof does not move the emitted pattern.
-- `EvdevPad` (`src/evdev_generic.rs`) is the source for built-in touchpads
+- `EvdevPad` (`src/evdev_generic.rs`) is the source for generic touchpads
   (L0/L1a/L2s): Type B slots, `SYN_DROPPED` recovery from the device state, hover
   and palm contacts, and the pad's buttons in `clicks`.
 
@@ -72,11 +72,14 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   own proxy, pump thread and virtual nodes. The daemon loop calls its `tick`;
   with `[touchpad] device` empty that does nothing. The Apple path, its hotplug
   handling and its virtual nodes do not change.
-- Selection reads sysfs only. Built-in buses only: for USB pads libinput takes
-  "internal or external" from udev data that a virtual device cannot carry, and
-  a wrong guess would disable an external pad when the lid closes. Apple's USB
-  trackpads are the exception: libinput takes them for internal, and all but the
-  Magic Trackpads, which have their own path, are.
+- Selection uses sysfs. `auto` considers built-in devices only. A USB or
+  Bluetooth touchpad can be selected by name. After disconnect the session
+  scans again and verifies the opened node's name and input ID before grabbing.
+  Bluetooth devices exposed by BlueZ through UHID are eligible. The driver's
+  uinput mirrors are excluded.
+- External mirrors retain the device name. A `UI_SET_PHYS` marker lets udev
+  restore `ID_INPUT_TOUCHPAD_INTEGRATION=external` so libinput can distinguish
+  them from built-in touchpads when the lid closes.
 - MacBook trackpads (`PadInfo::is_macbook`) report no resolution, so gesture
   distances use a fixed scale, and they report fingers just above the pad, so
   a finger counts only from the touch size libinput uses for them.
@@ -201,7 +204,7 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
 Device tiers: L0 basic no-pressure (pointer `speed` + finger-count remapping);
 L1 pressure no host buzz (+`click`/`force`); L2 pressure+host buzz all
 active (Apple proprietary today, ChromeOS standard planned). Apple Magic
-Trackpad 2 implemented, plus built-in L0/L1/L2s touchpads through `[touchpad]`.
+Trackpad 2 implemented, plus generic L0/L1/L2s touchpads through `[touchpad]`.
 `[device]` independent of
 `enhanced_clicks`; `[pointer]`/`[click]`/`[haptics]`/`[force]`/`[slide]`/
 `[gesture]`/`[spoof]`/`[touchpad]` require `enhanced_clicks=true` (unsupported stay
@@ -249,7 +252,7 @@ pinch_distance_mm = 4     # 3..30
 actions_follow_spoof = false  # FIRST under [spoof]
 # [spoof.slide]/[spoof.click]/[spoof.force] sparse: omitted = real,
 # 0 = passthrough, 1..5 = virtual; wire always virtual
-[touchpad]                # built-in touchpad, off by default
+[touchpad]                # selected touchpad, off by default
 device = ""               # "auto" or the name from `ltd doctor`
 press_pressure = 0        # pad's own units; 0 = physical click only
 release_pressure = 0
@@ -289,7 +292,7 @@ user file ────reader thread──┘        ▲
   one trackpad's from the unmerged files, because a user's shared key outranks a
   system `[[trackpad]]` section. It runs on attach and on every change, and
   `ClickProxy` only ever sees the result.
-- Every trackpad and the built-in touchpad change on their own, each when idle,
+- Every trackpad and the selected touchpad change on their own, each when idle,
   and only if their own settings changed.
   `Trackpads::cfg` is what later trackpads start with. `TouchpadSession` takes
   its pad over again only when `[touchpad]` changed.
