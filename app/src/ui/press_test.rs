@@ -2,8 +2,8 @@
 //! with the direct force click. Its recordings are for tuning that one.
 
 use super::test::{
-    about, facts, in_file_fingers, in_file_settings, in_file_setup, in_the_file, not_in_file, now,
-    problem, save_recording, test_settings, Recorder,
+    about, facts, how_to_share, in_file_fingers, in_file_settings, in_file_setup, in_the_file,
+    not_in_file, now, problem, save_recording, test_settings, Recorder,
 };
 use super::widgets::column;
 use super::Ctx;
@@ -533,8 +533,10 @@ impl Test {
                 save_recording(&t.ctx, "press-test", &t.record.borrow(), &t.page);
             }
         });
-        let text = tr!("Your settings are back as they were. Save the recording, and attach it where you were asked for it.");
-        self.show_page(tr!("Done, Thank You!"), text, &save);
+        let page = column(24, &[save.upcast_ref()]);
+        page.append(&how_to_share());
+        let text = tr!("Your settings are back as they were.");
+        self.show_page(tr!("Done, Thank You!"), text, &page);
     }
 }
 

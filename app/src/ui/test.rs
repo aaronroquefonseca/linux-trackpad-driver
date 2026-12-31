@@ -336,11 +336,7 @@ fn open(ctx: &Ctx) {
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
         .child(&column(24, &[list.upcast_ref(), start.upcast_ref()]))
         .build();
-    let share = soft(
-        tr!("Attach the file where you were asked for it. Anyone who can see that page can download it."),
-    );
-    share.set_xalign(0.5);
-    share.set_justify(gtk::Justification::Center);
+    let share = how_to_share();
     test.end.set_icon_name(Some("object-select-symbolic"));
     test.end.set_title(tr!("Done, Thank You!"));
     test.end
@@ -730,6 +726,15 @@ impl Test {
             }
         }
     }
+}
+
+pub fn how_to_share() -> gtk::Label {
+    let text = soft(tr!(
+        "Attach the file where you were asked for it. Anyone who can see that page can download it."
+    ));
+    text.set_xalign(0.5);
+    text.set_justify(gtk::Justification::Center);
+    text
 }
 
 /// Asks where to save it, and tells on the page how that went.
