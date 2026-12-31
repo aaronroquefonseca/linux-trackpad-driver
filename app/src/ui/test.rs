@@ -51,6 +51,8 @@ pub struct Test {
     record: RefCell<Record>,
     /// What the last press in the window began on, when, and its number in a row.
     pressed: RefCell<Option<(String, u64, u32)>>,
+    /// The force clicks of the presses in that row that ended.
+    forces: Cell<u32>,
     /// What was dropped into the folder.
     dropped: RefCell<Option<String>>,
     /// The press that ended last. A drop comes after it.
@@ -169,6 +171,7 @@ pub fn open(ctx: &Ctx) {
         running: Cell::new(false),
         record: RefCell::new(Record::new(0, about)),
         pressed: RefCell::default(),
+        forces: Cell::default(),
         dropped: RefCell::default(),
         last: Cell::default(),
         stack: gtk::Stack::new(),
@@ -410,6 +413,9 @@ impl Test {
                 at,
                 json!({ "press": press.current_button(), "on": on, "count": count }),
             );
+            if count == 1 {
+                t.forces.set(0);
+            }
             t.pressed.replace(Some((on, at, count)));
         });
         ground.add_controller(press);
@@ -472,6 +478,7 @@ impl Test {
             return self.end();
         };
         self.pressed.take();
+        self.forces.take();
         self.dropped.take();
         self.last.take();
         if let (Do::Slide, Some(slider)) =
@@ -534,6 +541,7 @@ impl Test {
         let ended = self.record.borrow_mut().reports(&pad.reports);
         if let Some(press) = ended {
             self.last.set(Some(press));
+            self.forces.set(self.forces.get() + press.forces);
             self.settle_soon();
         }
     }
@@ -560,21 +568,21 @@ impl Test {
         let (Some(ask), Some(press)) = (self.asks.get(self.at.get()), self.last.get()) else {
             return;
         };
-        if !self.is_done(ask, press) {
+        if !self.is_done(ask) {
             return;
         }
         self.record.borrow_mut().done(now(), press);
         self.next();
     }
 
-    fn is_done(&self, ask: &Ask, press: Press) -> bool {
+    fn is_done(&self, ask: &Ask) -> bool {
         let pressed = self.pressed.borrow();
         let on = pressed.as_ref().filter(|(on, ..)| on == ask.on);
         let thing = &self.things[ask.on];
         match ask.what {
             Do::Click | Do::Force | Do::Deepen => on.is_some(),
             Do::Double => on.is_some_and(|(.., count)| *count >= 2),
-            Do::DoubleForce => on.is_some_and(|(.., count)| *count >= 2 || press.forces >= 2),
+            Do::DoubleForce => on.is_some() && self.forces.get() >= 2,
             Do::Drag | Do::ForceDrag | Do::DragDeepen => {
                 self.dropped.borrow().as_deref() == Some(ask.on)
             }
