@@ -1,5 +1,6 @@
 //! The window's connection to the driver, and what is shown without one.
 
+use super::test::Test;
 use super::Ctx;
 use crate::demo;
 use crate::driver::{self, Live, Message};
@@ -16,6 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const RETRY: Duration = Duration::from_secs(2);
@@ -43,6 +45,11 @@ pub struct Link {
     unsaved: RefCell<Option<(String, String)>>,
     /// The window closes once the changes are saved.
     closing: Cell<bool>,
+    /// The driver's version.
+    pub version: RefCell<String>,
+    /// The interaction test while it is open, and the settings it uses.
+    pub test: RefCell<Option<Rc<Test>>>,
+    pub test_settings: RefCell<Option<Layers>>,
     /// Why the window shows no pages.
     missing: RefCell<Option<Missing>>,
 }
@@ -120,6 +127,7 @@ impl Ctx {
                 return self.connect_later();
             }
         };
+        session.send("hello", json!({}));
         session.send("schema", json!({}));
         session.send("subscribe", json!({}));
         self.link.loaded.set(false);
@@ -174,7 +182,7 @@ impl Ctx {
             }
             Some("live") => {
                 if let Ok(live) = serde_json::from_value(message.data) {
-                    self.touched(live);
+                    self.touched(live, message.lost);
                 }
             }
             Some(_) => {}
@@ -196,6 +204,10 @@ impl Ctx {
             }
             return;
         }
+        if let Some(version) = message.result["driver"].as_str() {
+            self.link.version.replace(version.into());
+            return;
+        }
         let news = self.with_session(|s| s.answered(&message));
         if let Some(News::Refused(why)) = news {
             self.link.closing.set(false);
@@ -212,7 +224,7 @@ impl Ctx {
         self.link.session.borrow_mut().as_mut().map(f)
     }
 
-    fn say(&self, text: &str) {
+    pub fn say(&self, text: &str) {
         let toast = adw::Toast::builder().title(text).use_markup(false).build();
         let place = match self.is_missing_shown() {
             true => &self.missing,
@@ -380,6 +392,9 @@ impl Ctx {
         let asking = self.asking.get();
         let want: Result<_, String> = self.read(|s| {
             let s = &s.settings;
+            if let Some(test) = &*self.link.test_settings.borrow() {
+                return Ok(Want::Try(file::render(&text, test, &s.catalog)?));
+            }
             if s.showing_before() {
                 return Ok(Want::File);
             }
@@ -496,7 +511,8 @@ impl Ctx {
 
     /// Asks the driver for touches while someone can see them.
     pub fn watch(&self, on: bool) {
-        self.with_session(|s| s.send("watch", json!({ "on": on })));
+        let reports = self.link.test.borrow().is_some();
+        self.with_session(|s| s.send("watch", json!({ "on": on, "reports": reports })));
         if !on && self.read(|s| !s.pads.is_empty() && s.press.touching > 0) {
             let mut s = self.state.borrow_mut();
             let feel = s.feel();
@@ -504,7 +520,11 @@ impl Ctx {
         }
     }
 
-    fn touched(&self, live: HashMap<String, Live>) {
+    fn touched(&self, live: HashMap<String, Live>, lost: bool) {
+        let test = self.link.test.borrow().clone();
+        if let Some(test) = test {
+            test.touched(&live, lost);
+        }
         let tries = {
             let mut s = self.state.borrow_mut();
             if s.pads.is_empty() {

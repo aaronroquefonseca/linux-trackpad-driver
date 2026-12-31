@@ -34,3 +34,9 @@ box.key { background: alpha(currentColor, 0.04); }
 .command { padding: 10px 14px; }
 .aside { margin: -5px 0; padding: 0; min-height: 0; font-size: 0.82em; }
 .aside check { min-width: 12px; min-height: 12px; }
+/* The interaction test. The frame is always there, so that nothing moves. */
+.thing { border-radius: 9px; box-shadow: inset 0 0 0 2px transparent; }
+.tile { padding: 16px 8px; background: alpha(currentColor, 0.05); }
+.day { padding: 7px 10px; }
+.asked { box-shadow: inset 0 0 0 2px #d9634a; background: alpha(#d9634a, 0.16); }
+.asked-force { box-shadow: inset 0 0 0 2px #a8486a; background: alpha(#a8486a, 0.22); }

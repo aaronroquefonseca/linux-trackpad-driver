@@ -5,6 +5,7 @@ mod editor;
 mod feel;
 mod link;
 mod pointer;
+mod test;
 mod trackpad;
 mod widgets;
 
@@ -778,6 +779,9 @@ fn menu(ctx: &Ctx) -> gtk::MenuButton {
             languages.append_item(&item);
         }
         let menu = gtk::gio::Menu::new();
+        let more = gtk::gio::Menu::new();
+        more.append(Some("Interaction Test…"), Some("win.test"));
+        menu.append_section(None, &more);
         menu.append_section(Some(tr!("Language")), &languages);
         b.set_menu_model(Some(&menu));
         b.set_tooltip_text(Some(tr!("Main Menu")));
@@ -1005,6 +1009,7 @@ fn actions_and_keys(app: &adw::Application, ctx: &Ctx) {
     add("undo", &["<Ctrl>z"], Box::new(undo));
     let redo = |c: &Ctx| c.change(|s| s.settings.redo());
     add("redo", &["<Ctrl><Shift>z"], Box::new(redo));
+    add("test", &[], Box::new(test::open));
     for (i, page) in PAGES.into_iter().enumerate() {
         let show = move |c: &Ctx| c.stack.set_visible_child_name(page);
         add(page, &[&format!("<Alt>{}", i + 1)], Box::new(show));
