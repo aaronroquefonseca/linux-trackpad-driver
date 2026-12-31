@@ -31,6 +31,10 @@ pub struct Touch {
     pub id: u8,
     /// In the pad's own units. `None` = it has no pressure.
     pub pressure: Option<i32>,
+    /// The spot it touches: size, longer and shorter side, and which way it
+    /// points, as the pad sends them. Only in reports: it changes all the time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spot: Option<[i16; 4]>,
 }
 
 /// An action that started.
@@ -200,21 +204,25 @@ impl Pads {
     pub fn add(&mut self, samples: &[Sample]) {
         for sample in samples {
             let pad = self.pads.entry(sample.node.clone()).or_default();
+            let touches = sample.touches.as_ref().map(|touches| {
+                let without_spot = touches.iter().map(|t| Touch { spot: None, ..*t });
+                without_spot.collect::<Vec<_>>()
+            });
             let is_same = sample.pressed == pad.pressed
                 && sample.fired.is_empty()
-                && sample.touches.as_ref().is_none_or(|t| *t == pad.touches);
+                && touches.as_ref().is_none_or(|t| *t == pad.touches);
             pad.is_news |= !is_same;
             pad.pressed = sample.pressed;
             let room = MAX_FIRED - pad.fired.len();
             pad.fired.extend(sample.fired.iter().take(room).cloned());
-            if let Some(touches) = &sample.touches {
-                pad.touches.clone_from(touches);
+            if let Some(touches) = touches {
+                pad.touches = touches;
             }
             if self.wants_reports && pad.reports.len() < MAX_REPORTS {
                 pad.is_news = true;
                 pad.reports.push(Report {
                     at: sample.at,
-                    touches: pad.touches.clone(),
+                    touches: sample.touches.as_ref().unwrap_or(&pad.touches).clone(),
                     pressed: sample.pressed,
                     fired: sample.fired.clone(),
                 });
@@ -359,6 +367,7 @@ mod tests {
         let touch = |pressure| Touch {
             id: 1,
             pressure: Some(pressure),
+            spot: None,
         };
         let fired = |key: &str| Fired {
             key: key.into(),
@@ -429,7 +438,14 @@ mod tests {
     fn every_report_is_sent_to_who_wants_them() {
         let press = |at, pressure| Sample {
             at,
-            ..sample(Some(vec![Touch { id: 1, pressure }]), Some("click"))
+            ..sample(
+                Some(vec![Touch {
+                    id: 1,
+                    pressure,
+                    spot: Some([5, 9, 7, -1]),
+                }]),
+                Some("click"),
+            )
         };
         let mut pads = Pads::default();
         pads.set_wants_reports(true);
@@ -445,8 +461,14 @@ mod tests {
         };
         pads.add(&[press(10, Some(40)), press(20, Some(40)), action]);
         let news = pads.news().unwrap();
+        let now = json!([{ "id": 1, "pressure": 40 }]);
+        assert_eq!(news["hidraw4"]["touches"], now, "a spot only in reports");
         let report = |at: u64, fired: &[Fired]| {
-            let touches = json!([{ "id": 1, "pressure": 40 }]);
+            // An action without news from the pad has no spot of its own.
+            let touches = match fired {
+                [] => json!([{ "id": 1, "pressure": 40, "spot": [5, 9, 7, -1] }]),
+                _ => json!([{ "id": 1, "pressure": 40 }]),
+            };
             json!({ "at": at, "touches": touches, "pressed": "click", "fired": fired })
         };
         assert_eq!(
@@ -483,6 +505,7 @@ mod tests {
         let touch = Touch {
             id: 1,
             pressure: None,
+            spot: None,
         };
         let feed = Feed::default();
         for _ in 0..2000 {

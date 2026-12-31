@@ -264,6 +264,10 @@ impl Record {
         for report in reports.iter().filter(|r| r.at >= start) {
             let touches: Vec<_> = report.touches.iter().map(|t| (t.id, t.pressure)).collect();
             let mut event = json!({ "touches": touches });
+            let spots: Vec<_> = report.touches.iter().filter_map(|t| t.spot).collect();
+            if !spots.is_empty() {
+                event["spots"] = json!(spots);
+            }
             if let Some(level) = &report.pressed {
                 event["pressed"] = level.as_str().into();
             }
@@ -309,6 +313,7 @@ mod tests {
         let touch = |(id, p): (usize, &f64)| Touch {
             id: id as u8,
             pressure: Some(*p),
+            spot: Some([5, 9, 7, -1]),
         };
         Report {
             at,
@@ -385,7 +390,7 @@ mod tests {
             file["events"],
             json!([
                 { "t": 0, "ask": "click", "on": "Budget", "fingers": 1 },
-                { "t": 10, "touches": [[0, 35.5]], "pressed": "click" },
+                { "t": 10, "touches": [[0, 35.5]], "spots": [[5, 9, 7, -1]], "pressed": "click" },
             ])
         );
     }

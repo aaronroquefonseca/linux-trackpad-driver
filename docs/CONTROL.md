@@ -185,7 +185,7 @@ a second.
 | field | meaning |
 | --- | --- |
 | `at` | When the driver handled it, in microseconds of `CLOCK_MONOTONIC`. |
-| `touches`, `pressed` | As above, at that moment. |
+| `touches`, `pressed` | As above, at that moment. On a Magic Trackpad, each touch also has `spot`, the shape of its contact in the pad's own units: size, longer side, shorter side, and which way it points (-4 to 3). Not where it is. |
 | `fired` | Actions that started with it. |
 
 The message has `"lost": true` when some before it are missing, because the app or

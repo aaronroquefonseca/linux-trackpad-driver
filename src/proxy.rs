@@ -1370,6 +1370,14 @@ where
         }
         let touch = |finger: &FingerContact| Touch {
             id: finger.id,
+            spot: self.native_pad.is_none().then(|| {
+                [
+                    finger.size.into(),
+                    finger.touch_major.into(),
+                    finger.touch_minor.into(),
+                    finger.orientation.into(),
+                ]
+            }),
             // Other pads' pressure reaches the click machine only in bands.
             pressure: match self.native_pad {
                 None => Some(finger.pressure.into()),
