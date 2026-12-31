@@ -79,7 +79,8 @@ driver that has `force.direct_rise`. Your own settings come back at the end.
 ## Choose how a force click starts
 
 On **Actions**, choose the finger count and open its **Force click** action.
-**Replace the click** releases the click before starting the force action.
+**Replace the click** releases the click before starting the force action, and
+does not press it again when the force click ends.
 **Add to the click** keeps the click held. **Use default** follows **Default
 force click behavior** under **For every action**. The override follows the
 force action's finger count, including when you choose to use the action of

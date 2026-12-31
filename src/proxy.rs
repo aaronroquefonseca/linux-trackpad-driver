@@ -66,9 +66,8 @@
 //!   force binding's finger count): `"cut"` (default)
 //!   releases ALL level-1/slide wire keys first (with SYN) then presses
 //!   the force combo fresh, so shared codes show up+SYN+down; easing back
-//!   below the force release re-presses the still-latched level-1 keys
-//!   (one SYN frame, so the restart reads as up/down pairs, never a stuck
-//!   key). Staged same-press coalesce (BT framing): a deep stab's staged
+//!   below the force release does not press them again: apps would see a
+//!   second click, and with the first one a double click. Staged same-press coalesce (BT framing): a deep stab's staged
 //!   force edge (same physical press, marked by the machine) joins
 //!   continuously (no cut-up — one press must never read as down/up/down).
 //!   `"continuous"` holds level-1 keys while force keys join (shared
@@ -1555,11 +1554,11 @@ where
                 haptic_pressure,
                 cfg.haptics.quiet_click,
             );
-        } else if let Some(force) = ended_force {
+        } else if ended_force.is_some() {
             // Back to the first-level hold: force keys up, first keys stay
-            // (continuous). In cut mode the first keys were released at the
-            // force edge, so re-press the still-latched level-1 combo (keys
-            // only, no haptic: no new edge fired).
+            // (continuous). In cut mode those were released when force began,
+            // and stay so: pressing them again would be a second click, and
+            // both together a double click.
             self.release_force_held()?;
             self.force_released_at = self.force_haptic.then_some(now);
             self.fire_release(
@@ -1567,11 +1566,6 @@ where
                 haptic_pressure,
                 cfg.haptics.force_quiet_click,
             );
-            if cfg.is_cut_transition(force.finger_count) {
-                if let Some(ev) = self.machine.active().cloned() {
-                    self.repress_keys(&ev, now)?;
-                }
-            }
         }
         Ok(first_gone || ended_force.is_some())
     }
@@ -1997,18 +1991,6 @@ where
     /// Cut's independent 5 ms release floor applies first.
     fn combo_stagger(ev: &ClickEvent, fallback_ms: u16) -> std::time::Duration {
         std::time::Duration::from_millis(u64::from(ev.action.stagger_ms.unwrap_or(fallback_ms)))
-    }
-
-    /// Re-press the still-latched level-1 combo after a cut-mode force
-    /// release (keys only, no haptic: no new edge fired). Records into
-    /// `held_first` so the eventual full release owns the key-ups.
-    fn repress_keys(&mut self, ev: &ClickEvent, now: std::time::Instant) -> Result<()> {
-        use crate::config::ActionKind;
-        if let ActionKind::Keys(_) = &ev.action.kind {
-            debug_assert!(matches!(ev.level, ClickLevel::First));
-            self.down_keys_timed(ev, Self::combo_stagger(ev, 0), now)?;
-        }
-        Ok(())
     }
 
     /// Record which button level fired its down pulse (so the release owes
@@ -8341,11 +8323,7 @@ force_1 = {{ action = "super+left", stagger_ms = {stagger} }}"#
                 assert!(px.machine.active().is_some());
                 assert!(px.pending_force.is_none() && px.pending_buttons.is_none());
                 assert!(key_values(&sinks.pointer, BTN_LEFT).is_empty());
-                let expected_ctrl = if mode == "cut" {
-                    vec![1, 0, 1]
-                } else {
-                    vec![1]
-                };
+                let expected_ctrl = if mode == "cut" { vec![1, 0] } else { vec![1] };
                 assert_eq!(key_values(&sinks.extras, 29), expected_ctrl);
                 let expected_super = if mode == "continuous" || stage_modifiers {
                     vec![1, 0]
@@ -8459,16 +8437,13 @@ force_1 = {{ action = "super+left", stagger_ms = {stagger} }}"#
         px.replace_source(ScriptSource::new(vec![slide_report(1, 60, 0)]));
         px.handle_frame_at(&cfg, ms_after(t0, 60)).unwrap();
         px.handle_frame_at(&cfg, ms_after(t0, 109)).unwrap();
-        assert!(key_values(&sinks.pointer, BTN_LEFT).is_empty());
         px.handle_frame_at(&cfg, ms_after(t0, 110)).unwrap();
-        assert_eq!(
-            key_values(&sinks.pointer, BTN_LEFT),
-            vec![1],
-            "restored first binding gets a fresh override deadline"
-        );
         px.replace_source(ScriptSource::new(vec![slide_report(0, 0, 0)]));
         px.handle_frame_at(&cfg, ms_after(t0, 120)).unwrap();
-        assert_eq!(key_values(&sinks.pointer, BTN_LEFT), vec![1, 0]);
+        assert!(
+            key_values(&sinks.pointer, BTN_LEFT).is_empty(),
+            "the click that force replaced does not come back"
+        );
         assert_eq!(key_values(&sinks.pointer, BTN_RIGHT), vec![1, 0]);
         assert_eq!(haptic.calls.lock().unwrap().len(), 2);
         assert_eq!(haptic.releases.lock().unwrap().len(), 2);
@@ -10281,18 +10256,17 @@ actions_follow_spoof = {follow_spoof}
             px.handle_frame_at(&cfg, ms_after(t0, 100)).unwrap();
             assert!(px.machine.force_active().is_none());
             assert_eq!(key_values(&sinks.pointer, BTN_RIGHT), [1, 0]);
-            assert_eq!(left(), if cut { &[1, 0, 1][..] } else { &[1][..] });
+            assert_eq!(left(), if cut { &[1, 0][..] } else { &[1][..] });
 
             px.handle_frame_at(&cfg, ms_after(t0, 160)).unwrap();
-            assert_eq!(left(), if cut { &[1, 0, 1, 0][..] } else { &[1, 0][..] });
+            assert_eq!(left(), [1, 0]);
         }
     }
 
     #[test]
-    fn transition_cut_represses_first_on_force_release() {
-        // Easing back below the force release before the deferred press
-        // lands drops it (its keys never went down); the still-latched
-        // level-1 keys re-press and the full release owns the final key-ups.
+    fn transition_cut_does_not_press_first_again_on_force_release() {
+        // Easing back below the force release leaves level 1 latched, but its
+        // keys stay up: a second click would make it a double click.
         let sinks = TestSinks::new();
         let haptic = Arc::new(FakeHaptic::new());
         let frames = vec![
@@ -10320,18 +10294,18 @@ actions_follow_spoof = {follow_spoof}
         let t0 = std::time::Instant::now();
         px.handle_frame_at(&cfg, spaced_at(t0, 0)).unwrap();
         px.handle_frame_at(&cfg, spaced_at(t0, 1)).unwrap();
-        // Cut dropped left at the force edge; force release re-presses it.
+        // Cut dropped left at the force edge, and it stays so.
         // The dropped force combo never touches the wire at all.
         px.handle_frame_at(&cfg, spaced_at(t0, 2)).unwrap();
         let left = key_values(&sinks.pointer, BTN_LEFT);
-        assert_eq!(left, vec![1, 0, 1], "cut, re-press on return: {left:?}");
+        assert_eq!(left, vec![1, 0], "cut, not pressed again: {left:?}");
         assert!(
             key_values(&sinks.extras, BTN_EXTRA).is_empty(),
             "dropped press leaves no forward traffic: {:?}",
             sinks.extras.events.lock().unwrap()
         );
         px.handle_frame_at(&cfg, spaced_at(t0, 3)).unwrap();
-        assert_eq!(key_values(&sinks.pointer, BTN_LEFT), vec![1, 0, 1, 0]);
+        assert_eq!(key_values(&sinks.pointer, BTN_LEFT), vec![1, 0]);
     }
 
     #[test]
@@ -10928,12 +10902,12 @@ actions_follow_spoof = {follow_spoof}
             (EV_SYN, SYN_REPORT, 0),
             "super-up SYN-closed: {x:?}"
         );
-        // Pointer discipline, same bar: the flush-frame left re-press is
+        // Pointer discipline, same bar: the flush-frame left press of force is
         // SYN-closed, and the whole log ends batch-closed.
         let p: Vec<(u16, u16, i32)> = sinks.pointer.events.lock().unwrap().clone();
         assert_eq!(
             key_values(&sinks.pointer, BTN_LEFT),
-            vec![1, 0, 1, 0, 1, 0],
+            vec![1, 0, 1, 0],
             "left cycle: {p:?}"
         );
         assert_eq!(
@@ -11704,6 +11678,30 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             // A quick tap that goes no deeper is a click after all.
             let tap = [12, 16, 35, 40, 15];
             assert_eq!(send(&tap), (vec![1, 0], vec![], 1, 1), "{transition}");
+        }
+    }
+
+    #[test]
+    fn a_replaced_click_is_no_double_click() {
+        // As Firefox and Chromium saw it: a second click while easing off made
+        // a double click with a key on the force click, and closed the menu of
+        // a right click.
+        for (force, right) in [("f13", &[][..]), ("right", &[1, 0][..])] {
+            let mut cfg = owner_cfg();
+            cfg.force.force_1 = force.into();
+            cfg.force.transition_mode = Config::default().force.transition_mode;
+            cfg.force.release_mode = Config::default().force.release_mode;
+            let path = [60, 200, 200, 100, 60, 60, 10];
+            let press = |&p| Ok(Some(frame(vec![finger(1, p, 0, 0)], 0)));
+            let (sinks, haptic) = (TestSinks::new(), Arc::new(FakeHaptic::new()));
+            let mut px = drive_ready_proxy(&sinks, &haptic, path.iter().map(press).collect());
+            let t0 = std::time::Instant::now();
+            for i in 0..path.len() as u64 {
+                px.handle_frame_at(&cfg, ms_after(t0, 60 * i)).unwrap();
+            }
+            assert_eq!(key_values(&sinks.pointer, BTN_LEFT), [1, 0], "{force}");
+            assert_eq!(key_values(&sinks.pointer, BTN_RIGHT), right, "{force}");
+            assert!(px.held_first.is_empty() && !px.btn_left_down);
         }
     }
 
