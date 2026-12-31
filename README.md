@@ -95,7 +95,7 @@ every haptic trackpad that lets Linux play the click.
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
-| Haptic Chromebooks | Experimental, tested only in simulation. Everything a Magic Trackpad can do except soft or crisp clicks. Needs Linux 6.18 or newer. |
+| Haptic Chromebooks | Experimental, tested only in simulation. Force click you can feel, click pressure and strength, actions, pointer speed and smoothing. Needs Linux 6.18 or newer. |
 | Apple silicon MacBooks | Experimental, not tested on a real one yet. The same as haptic Chromebooks. Needs the Asahi kernel. |
 | Haptic touchpads that play their own click | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Some newer laptops, and many Intel MacBooks with Force Touch. |
 | Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, and older MacBooks. |
