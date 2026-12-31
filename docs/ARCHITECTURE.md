@@ -109,8 +109,9 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   driving those themselves.
 - libinput takes any button of a clickpad for a press of the pad, so buttons
   from actions come from the extras node, which is then a mouse too (bus
-  virtual, so it does not count as an external one). The virtual pad sends only
-  the pad's own press.
+  virtual, so it does not count as an external one). A udev rule takes the mouse
+  mark off it, so left-handed mode of the mouse does not swap its buttons. The
+  virtual pad sends only the pad's own press.
 - The virtual Magic Trackpad is a clickpad too, and so is a laptop clickpad with
   pressure clicks, so a second finger keeps
   dragging during a click and the desktop's button areas work. There the pad's
