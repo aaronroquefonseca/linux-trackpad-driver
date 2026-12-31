@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Magic Trackpad force click on Linux | linux-trackpad-driver</title>
-  <meta name="description" content="Free, open-source Linux driver for the Apple Magic Trackpad. Adjust click pressure, feel and actions. Support for laptop touchpads is experimental.">
+  <meta name="description" content="Free, open-source Linux driver for the Apple Magic Trackpad. Adjust click pressure, feel and actions. Support for other touchpads is experimental.">
   <link rel="canonical" href="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Force click for the Magic Trackpad on Linux">
-  <meta property="og:description" content="Choose how hard to press, how the click feels and what it does. Support for laptop touchpads is experimental.">
+  <meta property="og:description" content="Choose how hard to press, how the click feels and what it does. Support for other touchpads is experimental.">
   <meta property="og:url" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta property="og:image" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/assets/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -36,7 +36,7 @@
   <section class="hero">
     <div class="intro">
       <h1>Force click for the Magic Trackpad on Linux</h1>
-      <p class="lead">Choose how hard to press and how the click feels. Press harder for a second action. Support for <a href="#trackpads">laptop touchpads</a> is experimental.</p>
+      <p class="lead">Choose how hard to press and how the click feels. Press harder for a second action. Support for <a href="#trackpads">other touchpads</a> is experimental.</p>
       <p class="actions">
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
@@ -124,7 +124,7 @@
   </section>
 
   <section id="actions">
-    <div class="head"><h2>Actions for one to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
+    <div class="head"><h2>Actions for up to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
     <div class="tile">
       <div class="scene" id="map-scene" aria-hidden="true">
         <div class="pad3d">
@@ -165,7 +165,7 @@
   </section>
 
   <section id="trackpads">
-    <div class="head"><h2>Which trackpads work</h2><p>You can adjust how a click feels when Linux controls the haptic engine.</p></div>
+    <div class="head"><h2>Which trackpads work</h2><p>You can remap clicks without a pressure sensor. Force click needs a pad that measures pressure under each finger.</p></div>
     <!-- Grouped by what makes the click. In each picture, the part that decides lights up. -->
     <div class="clicks">
       <article class="tile best">
@@ -182,7 +182,7 @@
         <div>
           <h3>Linux controls the click</h3>
           <p>A brief vibration under the glass feels like a click. You can set how hard to press and how strong the vibration feels.</p>
-          <ul class="does"><li>Haptic feedback on force click</li><li>Adjustable click pressure and strength</li><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li></ul>
+          <ul class="does"><li>Haptic feedback on force click</li><li>Adjustable click pressure and strength</li><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li></ul>
         </div>
         <ul class="devices">
           <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/><g fill="#ee7657"><circle cx="80" cy="56" r="18.0" opacity=".25"/><circle cx="80" cy="56" r="12.0" opacity=".5"/><circle cx="80" cy="56" r="6.8999999999999995"/></g></svg><strong>Magic Trackpad (USB-C)</strong><span>Works over USB and Bluetooth. The maintainer uses it every day.</span></li>
@@ -204,8 +204,8 @@
         </div>
         <h3>The touchpad controls the click</h3>
         <p>A chip inside the touchpad controls the haptic engine. The driver can change what a click does, but not how it feels.</p>
-        <ul class="does"><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li><li>Force click without haptic feedback on models that report pressure</li></ul>
-        <p>Experimental on some laptops, including some Intel MacBooks with Force Touch.</p>
+        <ul class="does"><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li><li>Force click on pressure-sensitive models, without extra vibration</li></ul>
+        <p>Found on some Intel MacBooks with Force Touch and other laptops.</p>
       </article>
       <article class="tile">
         <div class="open" data-kind="switch" role="img" aria-label="An open touchpad. A finger pushes the front of the pad down until it presses a switch">
@@ -219,12 +219,16 @@
           <span class="tag" style="left:47%;top:86%">Switch</span>
         </div>
         <h3>Mechanical click</h3>
-        <p>The surface of a clickpad moves down when you press it, closing a switch.</p>
-        <ul class="does"><li>Actions for one to five fingers</li><li>Pointer speed and smoothing</li><li>Force click without haptic feedback on models that report pressure</li></ul>
-        <p>Experimental on most other laptops, including older MacBooks.</p>
+        <p>Pressing down on a clickpad trips a physical switch.</p>
+        <ul class="does"><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li><li>Force click on pressure-sensitive models, without extra vibration</li></ul>
+        <p>Found on older MacBooks, many other laptops and some external touchpads.</p>
       </article>
     </div>
-    <p class="after">Laptop support is off by default. To use force click, <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">enable your touchpad and set the pressure thresholds</a>. Run <code>ltd doctor</code> to check what your touchpad supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
+    <div class="after">
+      <h3>Set up a laptop or external touchpad</h3>
+      <p>Support is experimental and off by default. You can enable one touchpad alongside your Magic Trackpad.</p>
+      <p>Run <code>ltd doctor</code> to check compatibility. For an external USB or Bluetooth pad, <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">select the touchpad by name</a>. The <code>auto</code> setting only selects a built-in pad. For force click, set the pressure thresholds too.</p>
+    </div>
     <p class="after small-print"><button type="button" class="pause">Pause animations</button></p>
   </section>
 
@@ -236,7 +240,6 @@
       <li><h3>You can go back</h3><p>Turn off the service and reconnect your trackpad to use it as before. The driver does not change the Linux kernel.</p></li>
       <li><h3>It is free and open source</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a> under the MIT or Apache-2.0 license. It comes as is, without warranty.</p></li>
     </ul>
-    <p class="after">Other USB and Bluetooth touchpads have experimental support. Run <code>ltd doctor</code> to check compatibility, then <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">select your touchpad by name</a>.</p>
   </section>
 
   <section id="install">

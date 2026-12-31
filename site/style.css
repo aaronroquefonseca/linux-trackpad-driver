@@ -238,6 +238,7 @@ kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px sol
 .shots img { border-radius: 12px; filter: drop-shadow(0 10px 26px rgb(0 0 0 / .22)); }
 figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .after { margin-top: 28px; max-width: 44em; }
+.after p { margin-top: 10px; }
 
 .clicks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .clicks p { margin-top: 8px; color: var(--muted); }

@@ -88,12 +88,9 @@ See [more about the app](app/README.md).
 
 ## Which trackpads work
 
-The Magic Trackpad comes first. The goal is to bring all these features to
-every haptic trackpad that lets Linux play the click.
-
-Other USB and Bluetooth touchpads have experimental support. Run `ltd doctor`
-and [select a compatible pad by name](docs/CONFIG.md#other-touchpads-touchpad).
-A mechanical clickpad can remap clicks without a pressure sensor.
+You can remap clicks without a pressure sensor. Force click requires
+per-finger pressure readings. To adjust click strength, Linux needs control
+of the haptic engine.
 
 | Trackpad | Status |
 | --- | --- |
@@ -104,14 +101,11 @@ A mechanical clickpad can remap clicks without a pressure sensor.
 | Touchpads with built-in haptic control | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Includes some Intel MacBooks with Force Touch. |
 | Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, including older MacBooks. |
 
-Laptop support is off by default. For force click,
-[enable the touchpad and set the pressure thresholds](docs/CONFIG.md#other-touchpads-touchpad).
-The last two groups support force click only if the touchpad reports pressure.
-Neither provides haptic feedback for the force click.
-
-Force click needs a trackpad that reports pressure. To adjust click strength,
-Linux must be able to play the click. Run `ltd doctor` to see what your
-trackpad supports.
+Support for other built-in, USB and Bluetooth touchpads is experimental
+and off by default. You can enable one alongside your Magic Trackpad.
+Run `ltd doctor` and [select the touchpad by name](docs/CONFIG.md#other-touchpads-touchpad).
+The `auto` setting only selects a built-in pad. For force click, set the
+pressure thresholds too. The last two groups get no extra vibration on force click.
 
 ## AUR packages
 
