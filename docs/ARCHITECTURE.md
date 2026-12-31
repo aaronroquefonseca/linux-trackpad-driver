@@ -119,9 +119,13 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
   and force presses must not turn into a right click in a corner. When another
   button goes down, the pad shows a fourth finger for one frame, or libinput
   could take the same touch for a tap. While several fingers hold such a button,
-  the pad shows one contact in their middle (`ButtonDrag`), which rests until
-  they have moved 1.5 mm. So they drag, as on a pressed clickpad, and do not
-  scroll.
+  the pad shows one contact that moves along with one of them (`ButtonDrag`),
+  after a rest of 1.5 mm. So they drag, as on a pressed clickpad, and do not
+  scroll. Another finger takes over when it moves and the followed one rests.
+  The contact starts where that finger is, so its stroke has room; when another
+  stroke would run out, it goes to the finger. A report in which a finger
+  lands or lifts moves nothing: the trackpad shows fingers close together as one
+  contact, which jumps when they part.
 
 ## Click state machine (spec)
 
