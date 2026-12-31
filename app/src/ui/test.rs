@@ -60,7 +60,7 @@ pub struct Test {
     progress: gtk::ProgressBar,
     title: gtk::Label,
     note: gtk::Label,
-    result: gtk::Label,
+    end: adw::StatusPage,
     things: HashMap<&'static str, gtk::Widget>,
 }
 
@@ -155,8 +155,8 @@ pub fn open(ctx: &Ctx) {
 
     let label = |class: &str| {
         gtk::Label::builder()
-            .xalign(0.)
             .wrap(true)
+            .justify(gtk::Justification::Center)
             .css_classes([class])
             .build()
     };
@@ -173,71 +173,81 @@ pub fn open(ctx: &Ctx) {
         last: Cell::default(),
         stack: gtk::Stack::new(),
         skip: gtk::Button::builder().label("Skip").visible(false).build(),
-        progress: gtk::ProgressBar::new(),
-        title: label("title-2"),
+        progress: gtk::ProgressBar::builder()
+            .visible(false)
+            .css_classes(["osd"])
+            .build(),
+        title: label("title-1"),
         note: label("dim-label"),
-        result: label("body"),
+        end: adw::StatusPage::new(),
         things,
     });
     test.listen(&ground);
 
-    let start = gtk::Button::builder()
-        .label("Start Test")
-        .halign(gtk::Align::Start)
-        .css_classes(["suggested-action", "pill"])
+    let pill = |label: &str| {
+        gtk::Button::builder()
+            .label(label)
+            .halign(gtk::Align::Center)
+            .css_classes(["suggested-action", "pill"])
+            .build()
+    };
+    let (start, save) = (pill("Start Test"), pill("Save Recording…"));
+    let facts = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
         .build();
-    let intro = column(12, &[]);
-    for text in [
-        "This records how you use your trackpad, so do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about four minutes.",
-        "A force click is a deeper press: you feel a second click when you keep pressing.",
-        "Recorded: the pressure of each finger, your clicks, how the pointer moves in this window, the trackpad model, and your click settings.",
-        "Not recorded: keys, where your fingers are, what you do in other apps, names, and serial numbers.",
-        "Nothing is sent. You get a file at the end and decide whether to share it.",
-        "Force clicks do nothing outside this window during the test. Your settings come back when you close it.",
+    for (title, text) in [
+        (
+            "Force clicks",
+            "Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it.",
+        ),
+        (
+            "What it records",
+            "How hard each finger presses, the pointer in this window, your trackpad model and your click settings.",
+        ),
+        (
+            "What stays private",
+            "Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it.",
+        ),
     ] {
-        let line = soft(text);
-        line.remove_css_class("dim-label");
-        intro.append(&line);
+        let row = adw::ActionRow::builder().title(title).subtitle(text);
+        facts.append(&row.activatable(false).focusable(false).build());
     }
-    intro.append(&start);
-    let save = gtk::Button::builder()
-        .label("Save Recording…")
-        .halign(gtk::Align::Start)
-        .css_classes(["suggested-action", "pill"])
+    let intro = adw::StatusPage::builder()
+        .title("How Do You Use Your Trackpad?")
+        .description("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes.")
+        .child(&column(24, &[facts.upcast_ref(), start.upcast_ref()]))
         .build();
-    let thanks = gtk::Label::builder()
-        .label("Done, thank you!")
-        .xalign(0.)
-        .css_classes(["title-2"])
-        .build();
-    let end = column(12, &[thanks.upcast_ref(), test.result.upcast_ref()]);
-    end.append(&soft(
-        "To share the recording, attach the file where you were asked for it. Anyone who can see that page can download it.",
-    ));
-    end.append(&save);
-    let task = column(
-        12,
-        &[
-            test.progress.upcast_ref(),
-            test.title.upcast_ref(),
-            test.note.upcast_ref(),
-            &ground,
-        ],
+    let share = soft(
+        "Attach the file where you were asked for it. Anyone who can see that page can download it.",
     );
-    for (name, page) in [("intro", &intro), ("task", &task), ("end", &end)] {
-        page.add_css_class("page");
-        test.stack.add_named(page, Some(name));
-    }
+    share.set_xalign(0.5);
+    share.set_justify(gtk::Justification::Center);
+    test.end.set_icon_name(Some("object-select-symbolic"));
+    test.end.set_title("Done, Thank You!");
+    test.end
+        .set_child(Some(&column(24, &[save.upcast_ref(), share.upcast_ref()])));
+    ground.set_vexpand(true);
+    let task = column(
+        6,
+        &[test.note.upcast_ref(), test.title.upcast_ref(), &ground],
+    );
+    ground.set_margin_top(12);
+    task.add_css_class("page");
+    let task = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&task)
+        .build();
+    test.stack.add_named(&intro, Some("intro"));
+    test.stack.add_named(&task, Some("task"));
+    test.stack.add_named(&test.end, Some("end"));
 
     let header = adw::HeaderBar::new();
     header.pack_start(&test.skip);
     let view = adw::ToolbarView::new();
     view.add_top_bar(&header);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&test.stack)
-        .build();
-    view.set_content(Some(&scroll));
+    view.add_top_bar(&test.progress);
+    view.set_content(Some(&test.stack));
     let dialog = adw::Dialog::builder()
         .title("Interaction Test")
         .content_width(820)
@@ -285,8 +295,10 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
     let tile = |name: &'static str, icon: &str| {
         let icon = gtk::Image::builder().icon_name(icon).pixel_size(32).build();
         let tile = column(6, &[icon.upcast_ref()]);
-        tile.append(&gtk::Label::new(Some(name)));
-        tile.set_valign(gtk::Align::Fill);
+        icon.set_vexpand(true);
+        icon.set_valign(gtk::Align::End);
+        let name = gtk::Label::builder().label(name).vexpand(true);
+        tile.append(&name.valign(gtk::Align::Start).build());
         tile.add_css_class("tile");
         tile
     };
@@ -315,11 +327,14 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
     thing("Folder", folder.upcast_ref());
     tiles.attach(&folder, 0, 2, 3, 1);
 
-    let days = column(2, &[]);
+    let days = column(0, &[]);
+    days.add_css_class("card");
+    days.set_vexpand(true);
     for name in DAYS {
         let day = gtk::Label::builder()
             .label(name)
             .xalign(0.)
+            .vexpand(true)
             .css_classes(["day"])
             .build();
         thing(name, day.upcast_ref());
@@ -348,6 +363,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         .build();
     thing("Switch", switch.upcast_ref());
     let small = gtk::Box::new(gtk::Orientation::Horizontal, 24);
+    small.set_margin_start(10);
     small.append(&ok);
     small.append(&switch);
     let side = column(
@@ -446,6 +462,7 @@ impl Test {
         self.record.borrow_mut().begin(now());
         self.running.set(true);
         self.skip.set_visible(true);
+        self.progress.set_visible(true);
         self.stack.set_visible_child_name("task");
         self.show();
     }
@@ -491,9 +508,10 @@ impl Test {
     fn end(&self) {
         self.running.set(false);
         self.skip.set_visible(false);
+        self.progress.set_visible(false);
         let done = self.record.borrow().done;
-        self.result
-            .set_label(&format!("Your recording has {done} interactions."));
+        self.end
+            .set_description(Some(&format!("Your recording has {done} interactions.")));
         self.stack.set_visible_child_name("end");
     }
 
@@ -516,32 +534,47 @@ impl Test {
         let ended = self.record.borrow_mut().reports(&pad.reports);
         if let Some(press) = ended {
             self.last.set(Some(press));
-            let t = Rc::downgrade(self);
-            glib::timeout_add_local_once(SETTLE, move || {
-                t.upgrade().iter().for_each(|t| t.settle());
-            });
+            self.settle_soon();
         }
     }
 
+    fn settle_soon(self: &Rc<Self>) {
+        let t = Rc::downgrade(self);
+        glib::timeout_add_local_once(SETTLE, move || {
+            t.upgrade().iter().for_each(|t| t.settle());
+        });
+    }
+
     /// Goes on once what was asked for is done.
-    fn settle(&self) {
+    fn settle(self: &Rc<Self>) {
+        if !self.running.get() {
+            return;
+        }
+        // The second press of two may have begun. It has to end, too, and the
+        // window can know of it before the driver told.
+        let began = self.pressed.borrow().as_ref().map(|(_, at, _)| *at);
+        let is_new = began.is_some_and(|at| now() < at + SETTLE.as_micros() as u64);
+        if is_new || self.record.borrow().is_pressed() {
+            return self.settle_soon();
+        }
         let (Some(ask), Some(press)) = (self.asks.get(self.at.get()), self.last.get()) else {
             return;
         };
-        if !self.running.get() || !self.is_done(ask) {
+        if !self.is_done(ask, press) {
             return;
         }
         self.record.borrow_mut().done(now(), press);
         self.next();
     }
 
-    fn is_done(&self, ask: &Ask) -> bool {
+    fn is_done(&self, ask: &Ask, press: Press) -> bool {
         let pressed = self.pressed.borrow();
         let on = pressed.as_ref().filter(|(on, ..)| on == ask.on);
         let thing = &self.things[ask.on];
         match ask.what {
             Do::Click | Do::Force | Do::Deepen => on.is_some(),
-            Do::Double | Do::DoubleForce => on.is_some_and(|(.., count)| *count >= 2),
+            Do::Double => on.is_some_and(|(.., count)| *count >= 2),
+            Do::DoubleForce => on.is_some_and(|(.., count)| *count >= 2 || press.forces >= 2),
             Do::Drag | Do::ForceDrag | Do::DragDeepen => {
                 self.dropped.borrow().as_deref() == Some(ask.on)
             }
@@ -577,10 +610,12 @@ impl Test {
                     gio::FileCreateFlags::NONE,
                     gio::Cancellable::NONE,
                 );
-                t.result.set_label(&match saved {
+                let text = match saved {
                     Ok(_) => format!("Saved as {}.", file.parse_name()),
                     Err(e) => format!("Could not save it: {e}"),
-                });
+                };
+                t.end
+                    .set_description(Some(&glib::markup_escape_text(&text)));
             },
         );
     }
