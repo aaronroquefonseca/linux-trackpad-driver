@@ -518,6 +518,76 @@
 "line {line}: " = "linha {line}: "
 "The settings file is written in a way the app cannot change." = "O app não consegue alterar o arquivo de configuração no formato atual."
 
+## The interaction test: asks for clicks and drags, and records how hard the fingers press
+
+# Entry of the main menu.
+"Interaction Test…" = "Teste de interação…"
+"Interaction Test" = "Teste de interação"
+"The test needs a real trackpad." = "Para fazer o teste, você precisa de um trackpad físico."
+"The test needs the driver and a trackpad." = "Para fazer o teste, você precisa do driver e de um trackpad."
+"Turn this trackpad on first." = "Primeiro, ative este trackpad."
+"The test needs a trackpad that measures pressure." = "Para fazer o teste, você precisa de um trackpad que meça a pressão."
+"This test needs a newer driver" = "O teste requer uma versão mais recente do driver"
+"Update linux-trackpad-driver and restart its service." = "Atualize o linux-trackpad-driver e reinicie o serviço."
+# Title of the first page.
+"How Do You Use Your Trackpad?" = "Como você usa o trackpad?"
+# Do not say how to press: the test is about how people press by themselves.
+"Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes." = "Faça tudo como de costume. Não existe jeito certo ou errado e não há pressa. O teste leva cerca de três minutos."
+"Force clicks" = "Cliques fortes"
+"Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it." = "Continue pressionando até sentir um segundo clique. Durante o teste, os cliques fortes não ativam nenhuma outra ação. Ao final, suas configurações são restauradas."
+"What it records" = "O que o teste registra"
+"How hard each finger presses, the pointer in this window, your trackpad model and your click settings." = "A pressão de cada dedo, o movimento do ponteiro nesta janela, o modelo do seu trackpad e suas configurações de clique."
+"What stays private" = "O que o teste não registra"
+"Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it." = "As teclas que você pressiona, outros apps, nomes, números de série e a posição dos dedos. Nada é enviado. Você recebe um arquivo e decide quem pode vê-lo."
+"Start Test" = "Iniciar teste"
+# Button: go on without doing this task.
+"Skip" = "Pular"
+# Which task it is, for example: 3 of 55
+"{number} of {all}" = "{number} de {all}"
+# The tasks. {thing} is one of the names below, or: the folder, the OK button, the switch. {fingers} is: two fingers, three fingers.
+"Click {thing}" = "Clique em {thing}"
+"Click {thing} with {fingers}" = "Clique com {fingers} em {thing}"
+"Force click {thing}" = "Dê um clique forte em {thing}"
+"Force click {thing} with {fingers}" = "Dê um clique forte com {fingers} em {thing}"
+"Click {thing}, and force click before you let go" = "Clique em {thing} e, sem soltar, dê um clique forte"
+"Click {thing} with {fingers}, and force click before you let go" = "Clique com {fingers} em {thing} e, sem soltar, dê um clique forte"
+"Double-click {thing}" = "Clique duas vezes em {thing}"
+"Double force click {thing}" = "Dê dois cliques fortes seguidos em {thing}"
+"Drag {file} into the folder" = "Arraste {file} para a pasta"
+"Force click {file} and drag it into the folder" = "Dê um clique forte em {file} e arraste o arquivo para a pasta"
+"Drag {file} into the folder, and force click on the way" = "Dê um clique forte enquanto arrasta {file} para a pasta"
+"Move the slider to the mark" = "Mova o controle deslizante até a marca"
+"Select the whole sentence" = "Selecione a frase inteira"
+# Used as {thing}. Portuguese has "em" before it.
+"the folder" = "cima da pasta"
+"the OK button" = "cima do botão OK"
+"the switch" = "cima do interruptor"
+# Used as {fingers}.
+"two fingers" = "dois dedos"
+"three fingers" = "três dedos"
+# Names of files to click on: short, a single word if possible. Letter is one that you write to somebody.
+"Notes" = "Notas"
+"Budget" = "Orçamento"
+"Photo" = "Foto"
+"Letter" = "Carta"
+"Recipe" = "Receita"
+"Plan" = "Plano"
+"Folder" = "Pasta"
+"Monday" = "Segunda-feira"
+"Tuesday" = "Terça-feira"
+"Wednesday" = "Quarta-feira"
+"Thursday" = "Quinta-feira"
+"Friday" = "Sexta-feira"
+"OK" = "OK"
+# Any harmless sentence, about as long as this one.
+"The quick brown fox jumps over the lazy dog." = "Hoje à tarde vamos passear no parque."
+"Done, Thank You!" = "Pronto! Obrigado por participar"
+"Your recording has {count} interactions." = "Interações registradas: {count}"
+"Save Recording…" = "Salvar registro…"
+"Attach the file where you were asked for it. Anyone who can see that page can download it." = "Anexe o arquivo na página em que pediram o registro. Qualquer pessoa com acesso à página poderá baixar o arquivo."
+"Saved as {file}." = "Salvo como {file}."
+"Could not save it: {reason}" = "Não foi possível salvar: {reason}"
+
 ## Keys, colors, groups and kinds of trackpad
 
 # Keys, as they are called in your language. The ones on the keyboard picture have little space. Alt, Alt Gr, Ctrl, Super, Tab and Esc usually stay.
