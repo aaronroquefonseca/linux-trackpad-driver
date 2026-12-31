@@ -137,8 +137,11 @@ impl Feed {
         let samples = self.samples.lock().unwrap_or_else(|e| e.into_inner());
         // First: then everything queued before the lost one is taken below, and
         // one lost meanwhile counts for the next call.
-        let is_complete = !self.has_lost.swap(false, Ordering::Acquire);
-        (samples.try_iter().take(CAPACITY).collect(), is_complete)
+        let had_lost = self.has_lost.swap(false, Ordering::Acquire);
+        let taken = samples.try_iter().take(CAPACITY).collect();
+        // Samples from after that one may be among these already.
+        let is_complete = !had_lost && !self.has_lost.load(Ordering::Acquire);
+        (taken, is_complete)
     }
 }
 
