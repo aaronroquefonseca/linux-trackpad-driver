@@ -55,6 +55,9 @@ pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
 pub const MIN_SINGLE_RELEASE_MS: u16 = 50;
 pub const MAX_SINGLE_RELEASE_MS: u16 = 1000;
 
+/// Upper bound for `[force] direct_speed`: a finger that lands with full
+/// pressure is about three times as quick.
+pub const MAX_DIRECT_SPEED: u16 = 1000;
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
 /// against a `u8` pressure byte). Clamps mirror the press path (`1..=255`,
@@ -349,6 +352,9 @@ pub struct ForceConfig {
     /// Example owner tune `130` with `sensitivity 30` fires at 160.
     #[serde(default)]
     pub force_offset: u16,
+    /// A press this quick, in pressure per 100 ms when it gets to the click,
+    /// is a force click without the click before it. `0` (default) disables.
+    pub direct_speed: u16,
     /// Force-level finger-count actions. Defaults all `none`.
     /// Each also accepts `{ action = "...", stagger_ms = 0..=500 }`.
     #[serde(default = "default_action_none")]
@@ -654,6 +660,7 @@ impl Default for ForceConfig {
     fn default() -> Self {
         Self {
             force_offset: 0,
+            direct_speed: 0,
             force_1: default_action_none(),
             force_2: default_action_none(),
             force_3: default_action_none(),
@@ -1118,6 +1125,12 @@ impl Config {
             anyhow::bail!(
                 "invalid [force] combo_stagger_ms {} (want 0..=500)",
                 self.force.combo_stagger_ms
+            );
+        }
+        if self.force.direct_speed > MAX_DIRECT_SPEED {
+            anyhow::bail!(
+                "invalid [force] direct_speed {} (want 0..={MAX_DIRECT_SPEED}, 0 = disabled)",
+                self.force.direct_speed
             );
         }
         if self.force.force_offset > MAX_BYTE_VALUE {

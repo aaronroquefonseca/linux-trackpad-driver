@@ -829,6 +829,16 @@
       "unit": null
     },
     {
+      "also": [],
+      "default": 0,
+      "key": "force.direct_speed",
+      "max": 1000,
+      "min": 0,
+      "scope": "trackpad",
+      "type": "number",
+      "unit": null
+    },
+    {
       "choices": [
         "cut",
         "continuous"

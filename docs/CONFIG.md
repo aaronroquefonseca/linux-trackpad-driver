@@ -173,6 +173,7 @@ needs a restart.**
 | `haptics.single_release_ms` | integer (ms) | `50..=1000` | `150` | `enhanced_clicks` | How long after the force action ends a lift still counts as one go. Only with `single_release_haptic`. |
 | `force` | table | — | — | `enhanced_clicks` | Second pressure level. |
 | `force.force_offset` | integer | `0..=255` | `0` | `enhanced_clicks` | Second-level offset: force fires at `sensitivity + force_offset`. `0` **disables** the force level. Keep `sensitivity + force_offset <= 253`. Example `130` with `30` fires at `160`. |
+| `force.direct_speed` | integer | `0..=1000` | `0` | `enhanced_clicks` | Straight to the force click: a press whose pressure rises at least this much per 100 ms when it gets to `sensitivity` does not click first. If it gets to the force level, only the force action starts, and no click comes back when it ends. If it does not, the click starts a moment later (at most 120 ms), or when the finger lifts. `0` = always click first. Try `85`. Magic Trackpads only, and only for finger counts with a force action. |
 | `force.force_1` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 1-finger force-level action. |
 | `force.force_2` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 2-finger force-level action. |
 | `force.force_3` | string or action object | see Action values | `"none"` | `enhanced_clicks` | 3-finger force-level action. |

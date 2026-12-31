@@ -342,6 +342,8 @@
 "Force click buzz style" = "用力長按震動方式"
 "Time to lift after a force click" = "用力長按後抬起手指的時限"
 "Force click pressure" = "用力長按力道"
+# A press that is quick enough is a force click without the click before it.
+"Straight to a force click" = "直接用力長按"
 "Tap time" = "輕點時限"
 "Pinch distance" = "捏合距離"
 "Use the action of the number Linux sees" = "依 Linux 判定的手指數量執行動作"

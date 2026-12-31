@@ -103,7 +103,8 @@
 //!   press. All three compose: e.g. a spoofed 2→3 slide can hand off to a
 //!   real-count click that a force edge then cuts into a fresh combo.
 
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
@@ -115,6 +116,17 @@ use crate::config::{ActionKind, ClickAction, Config};
 /// click threshold this still drives cursor slots; at/above `sensitivity`
 /// it also latches clicks (old `max_pressure` semantics, per-finger here).
 pub const TOUCH_PRESSURE_FLOOR: u8 = 10;
+
+/// A press that began quickly keeps its click back until it is clear that it
+/// goes no deeper: after the first time, unless it got a sixth of the way to
+/// the force level, and after the second time in any case. In recordings, all
+/// direct force clicks got further than that in the first time.
+const DIRECT_CHECK: Duration = Duration::from_millis(45);
+const DIRECT_LIMIT: Duration = Duration::from_millis(120);
+/// How far back the speed of a press is measured. Reports come 9 to 11 ms
+/// apart, but two of them can arrive together.
+const SPEED_SPAN: Duration = Duration::from_millis(6);
+const MAX_SPEED_SPAN: Duration = Duration::from_millis(30);
 
 /// Press debounce: a fresh press within 50 ms of the last release is
 /// swallowed (old-service `last_release_time + 50ms` gate).
@@ -332,6 +344,17 @@ pub struct FrameOutcome {
     /// Fresh slide-level edge, if any (touch-but-not-pressed onset or
     /// finger-count re-select while sliding).
     pub slide: Option<ClickEvent>,
+    /// A click is kept back from this frame on. See [`Direct`].
+    pub keeps_back: bool,
+}
+
+/// A press that began so quickly that it may be meant as a force click only.
+#[derive(Debug)]
+enum Direct {
+    /// The click it is if it goes no deeper.
+    Waiting { since: Instant, click: ClickEvent },
+    /// It became a force click. No click until all fingers let go.
+    Force,
 }
 
 impl FrameOutcome {
@@ -408,6 +431,9 @@ pub struct ClickMachine {
     /// How hard the fingers of that click pressed together when one of them
     /// began the force level. They hold it while they press as hard.
     force_together: u16,
+    direct: Option<Direct>,
+    /// The pressures of the last few reports.
+    recent: VecDeque<(Instant, Vec<(u8, u8)>)>,
 }
 
 impl ClickMachine {
@@ -453,7 +479,30 @@ impl ClickMachine {
     /// when the one that began it does.
     fn in_press_group(&self, id: u8) -> bool {
         let ids = &self.press_group.0;
-        self.active.is_some() && ids.len() > 1 && ids.contains(&id)
+        let is_held = self.active.is_some() || self.direct.is_some();
+        is_held && ids.len() > 1 && ids.contains(&id)
+    }
+
+    /// Whether one of these fingers presses at least as quickly as
+    /// `direct_speed`.
+    fn is_quick(&self, fingers: &[FingerContact], ids: &[u8], cfg: &Config, now: Instant) -> bool {
+        let ago = |at: Instant| now.saturating_duration_since(at);
+        let before = self
+            .recent
+            .iter()
+            .rev()
+            .find(|(at, _)| ago(*at) >= SPEED_SPAN);
+        // It landed with this pressure, if there is none.
+        let before = before.filter(|(at, _)| ago(*at) <= MAX_SPEED_SPAN);
+        let span = before.map_or(SPEED_SPAN, |(at, _)| ago(*at)).as_secs_f64();
+        let pressed = fingers.iter().filter(|f| ids.contains(&f.id));
+        pressed
+            .map(|f| {
+                let was = before.and_then(|(_, all)| all.iter().find(|(id, _)| *id == f.id));
+                f.pressure
+                    .saturating_sub(was.map_or(0, |(_, pressure)| *pressure))
+            })
+            .any(|rise| f64::from(rise) / span / 10. >= f64::from(cfg.force.direct_speed))
     }
 
     /// How hard the fingers of a click of several press together. 0 for one.
@@ -641,10 +690,10 @@ impl ClickMachine {
         // real→virtual, default real — zero behavior change unless opted in).
         let contacting = fingers.iter().filter(|f| touch_present(f)).count();
         let n = (contacting.clamp(1, 5)) as u8;
-        let first_select = cfg.select_count("click", n);
+        let mut first_select = cfg.select_count("click", n);
         let force_select = cfg.select_count("force", n);
         let slide_select = cfg.select_count("slide", n);
-        let first_action = if self.active.is_none() && !newly_pressed.is_empty() {
+        let mut first_action = if self.active.is_none() && !newly_pressed.is_empty() {
             Some(cfg.click_action(first_select)?)
         } else {
             None
@@ -695,12 +744,75 @@ impl ClickMachine {
                 })
             });
 
+        let hardest = fingers.iter().filter(|f| touch_present(f));
+        let hardest = hardest.map(|f| f.pressure).max().unwrap_or(0);
+        let lets_go = hardest <= release;
+        let mut out = FrameOutcome::default();
+        let mut is_late = false;
+        match self.direct.take() {
+            Some(Direct::Force) if lets_go => self.last_release_at = now,
+            Some(Direct::Waiting { .. }) if !newly_force.is_empty() => {
+                self.direct = Some(Direct::Force);
+            }
+            Some(Direct::Waiting { since, click }) => {
+                let waited = now.map_or(DIRECT_LIMIT, |t| t.saturating_duration_since(since));
+                let least = press.saturating_add((cfg.force.force_offset / 6).min(255) as u8);
+                is_late =
+                    lets_go || waited >= DIRECT_LIMIT || waited >= DIRECT_CHECK && hardest < least;
+                if is_late {
+                    first_select = click.finger_count;
+                    first_action = Some(click.action);
+                } else {
+                    self.direct = Some(Direct::Waiting { since, click });
+                }
+            }
+            None if !press_suppressed && cfg.force.direct_speed > 0 && armed => {
+                let force = cfg.force_action(force_select)?.kind;
+                let has_force = !matches!(force, ActionKind::None);
+                if let (Some(action), Some(since)) = (&first_action, now) {
+                    if has_force && self.is_quick(fingers, &newly_pressed, cfg, since) {
+                        let click = first_event(first_select, action.clone(), cfg);
+                        self.direct = Some(Direct::Waiting { since, click });
+                        self.press_group = group_of(fingers);
+                        out.keeps_back = true;
+                    }
+                }
+            }
+            state => self.direct = state,
+        }
+        let keeps_back = self.direct.is_some();
+        if keeps_back {
+            first_action = None;
+        }
+        if let Some(at) = now.filter(|_| cfg.force.direct_speed > 0) {
+            let pressures = fingers.iter().map(|f| (f.id, f.pressure)).collect();
+            self.recent.push_back((at, pressures));
+            if self.recent.len() > 4 {
+                self.recent.pop_front();
+            }
+        }
+
         // Phase 3: commit bit writes.
         for (id, bit) in first_write {
             self.pressed.insert(id, bit);
         }
         for (id, bit) in force_write {
             self.force_pressed.insert(id, bit);
+        }
+        if keeps_back {
+            // As if it did not press yet. Nor force on the first frame: the
+            // next one tells.
+            for id in newly_pressed.iter() {
+                self.pressed.insert(*id, false);
+            }
+            for id in newly_force.iter().filter(|_| out.keeps_back) {
+                self.force_pressed.insert(*id, false);
+            }
+        }
+        if is_late {
+            for f in fingers {
+                self.pressed.insert(f.id, f.pressure > release);
+            }
         }
         if press_suppressed {
             // Revert the fresh bits: the swallowed press retries next frame
@@ -719,6 +831,7 @@ impl ClickMachine {
         // same-frame force edge: revert its fresh bits so the next frame
         // re-edges (identical to staged arrival). An already-latched
         // first level still takes the force edge immediately.
+        let force_action = force_action.filter(|_| !out.keeps_back);
         let first_fired = first_action.is_some() && !press_suppressed;
         let force_deferred = first_fired && force_action.is_some();
         if force_deferred {
@@ -794,28 +907,16 @@ impl ClickMachine {
             self.slide_real = None;
         }
 
-        let mut out = FrameOutcome::default();
-
         // Press edge: first newly-pressed finger while idle latches.
         if let Some(action) = first_action {
             if press_suppressed {
                 // Swallowed: no latch, no edge; the reverted bits retry.
             } else {
-                let ev = ClickEvent {
-                    finger_count: first_select,
-                    action,
-                    haptic: cfg.haptics.haptic,
-                    quiet: cfg.haptics.quiet_click,
-                    level: ClickLevel::First,
-                };
+                let ev = first_event(first_select, action, cfg);
                 // `none` still latches (swallows the gesture); caller emits
                 // nothing and no haptic for it.
                 self.active = Some(ev.clone());
-                let group = fingers.iter().filter(|f| touch_present(f));
-                self.press_group = group.fold((Vec::new(), 0), |(mut ids, sum), f| {
-                    ids.push(f.id);
-                    (ids, sum + u16::from(f.pressure))
-                });
+                self.press_group = group_of(fingers);
                 out.first = Some(ev);
                 if let Some(t) = now {
                     self.last_press_at = Some(t);
@@ -991,7 +1092,27 @@ impl ClickMachine {
         self.last_release_at = None;
         self.last_force_hold_at = None;
         self.staged_same_press = false;
+        self.direct = None;
     }
+}
+
+fn first_event(finger_count: u8, action: ClickAction, cfg: &Config) -> ClickEvent {
+    ClickEvent {
+        finger_count,
+        action,
+        haptic: cfg.haptics.haptic,
+        quiet: cfg.haptics.quiet_click,
+        level: ClickLevel::First,
+    }
+}
+
+/// The fingers that touch, and their pressure together.
+fn group_of(fingers: &[FingerContact]) -> (Vec<u8>, u16) {
+    let group = fingers.iter().filter(|f| touch_present(f));
+    group.fold((Vec::new(), 0), |(mut ids, sum), f| {
+        ids.push(f.id);
+        (ids, sum + u16::from(f.pressure))
+    })
 }
 
 #[cfg(test)]
@@ -2502,7 +2623,7 @@ mod tests {
             // 0 is a finger that is not there.
             let there = (1..).zip(p).filter(|(_, p)| **p > 0);
             let fingers: Vec<_> = there.map(|(id, p)| finger(id, *p)).collect();
-            let now = t0 + std::time::Duration::from_millis(10 * i as u64);
+            let now = t0 + Duration::from_millis(10 * i as u64);
             let out = machine.update_at(&fingers, 0, &cfg, now).unwrap();
             started.0 += usize::from(out.first.is_some());
             started.1 += usize::from(out.force.is_some());
@@ -2548,6 +2669,79 @@ mod tests {
             &[[45, 45, 170]],
         ];
         assert_eq!(started_from(&late.concat(), 130), (1, 2));
+    }
+
+    /// What starts, and at which report, when one finger presses like this with
+    /// 10 ms between reports.
+    fn starts(cfg: &Config, pressures: &[u8]) -> Vec<(usize, ClickLevel)> {
+        let mut machine = ClickMachine::new();
+        let t0 = Instant::now();
+        let mut starts = vec![];
+        for (i, &pressure) in pressures.iter().enumerate() {
+            let now = t0 + Duration::from_millis(10 * i as u64);
+            let fingers = [finger(1, pressure)];
+            let out = machine.update_at(&fingers, 0, cfg, now).unwrap();
+            starts.extend(out.first.into_iter().chain(out.force).map(|e| (i, e.level)));
+        }
+        starts
+    }
+
+    #[test]
+    fn a_quick_press_can_go_straight_to_the_force_click() {
+        use ClickLevel::{First, Force};
+        let mut cfg = Config::default();
+        cfg.force.force_offset = 130;
+        cfg.force.force_1 = "back".into();
+        let quick = [12, 20, 32, 60, 110, 165, 200, 100, 60, 28, 32, 20, 5];
+        assert_eq!(starts(&cfg, &quick), [(2, First), (5, Force)], "off");
+        cfg.force.direct_speed = 85;
+        // The click does not come back while it ends either.
+        assert_eq!(starts(&cfg, &quick), [(5, Force)]);
+        // The next press is a new one.
+        let slow = [20, 24, 28, 32, 60, 110, 165, 200, 20];
+        let both = [&quick[..], &[5; 5], &slow].concat();
+        assert_eq!(starts(&cfg, &both), [(5, Force), (21, First), (24, Force)]);
+        // Two of them without letting go.
+        let twice = [&quick[..7], &[60; 5], &quick[4..]].concat();
+        assert_eq!(starts(&cfg, &twice), [(5, Force), (13, Force)]);
+        // All at once.
+        assert_eq!(starts(&cfg, &[0, 0, 200, 200, 200, 5]), [(3, Force)]);
+
+        // It goes no deeper, or not soon, or it is only a tap.
+        let light = [&[12, 20, 32, 40][..], &[44; 6], &[5]].concat();
+        assert_eq!(starts(&cfg, &light), [(7, First)]);
+        let later = [&[12, 20, 32, 60][..], &[90; 12], &[165, 165, 5]].concat();
+        assert_eq!(starts(&cfg, &later), [(14, First), (16, Force)]);
+        assert_eq!(starts(&cfg, &[12, 20, 32, 40, 20, 5, 5]), [(4, First)]);
+
+        // Nothing to wait for.
+        cfg.force.force_1 = "none".into();
+        assert_eq!(starts(&cfg, &light), [(2, First)]);
+    }
+
+    #[test]
+    fn a_direct_force_click_moves_between_fingers_too() {
+        let mut cfg = Config::default();
+        cfg.force.force_offset = 130;
+        cfg.force.force_3 = "back".into();
+        cfg.force.direct_speed = 85;
+        #[rustfmt::skip]
+        let press = [
+            [12, 5, 5], [22, 9, 8], [36, 20, 11], [80, 40, 15], [163, 72, 17], [142, 120, 11],
+            [139, 137, 10], [142, 137, 12], [140, 140, 12], [141, 142, 12], [173, 136, 21],
+            [20, 9, 5],
+        ];
+        let mut machine = ClickMachine::new();
+        let t0 = Instant::now();
+        let mut started = vec![];
+        for (i, p) in press.iter().enumerate() {
+            let fingers = [finger(1, p[0]), finger(2, p[1]), finger(3, p[2])];
+            let now = t0 + Duration::from_millis(10 * i as u64);
+            let out = machine.update_at(&fingers, 0, &cfg, now).unwrap();
+            assert!(out.first.is_none());
+            started.extend(out.force.map(|e| (i, e.finger_count)));
+        }
+        assert_eq!(started, [(4, 3)]);
     }
 
     #[test]

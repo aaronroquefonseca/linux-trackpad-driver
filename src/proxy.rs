@@ -1218,6 +1218,8 @@ where
                 .flatten()
                 .any(|press| self.is_hidden_press(press, &frame, cfg))
         };
+        // Until it is clear what it is, libinput must not take it for a tap.
+        let hidden_press = hidden_press || edges.keeps_back;
         self.emit_touch_frame(&frame, cfg, now, hidden_press)?;
         if self.native_pad.is_some() {
             self.emit_native_buttons(frame.clicks)?;
@@ -11669,6 +11671,40 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
         let pulses = release_pulses(&cfg, &lift);
         assert_eq!(pulses[2..], [force.clone(), click.clone()]);
         assert_eq!(release_pulses(&cfg, &direct)[2], [force, click].concat());
+    }
+
+    #[test]
+    fn a_direct_force_click_sends_no_click() {
+        for transition in ["cut", "continuous"] {
+            let mut cfg = owner_cfg();
+            cfg.force.force_1 = "right".into();
+            cfg.force.transition_mode = transition.into();
+            cfg.force.direct_speed = 85;
+            // Reports 10 ms apart, then `None` once the last timer is due.
+            let send = |pressures: &[u8]| {
+                let (sinks, haptic) = (TestSinks::new(), Arc::new(FakeHaptic::new()));
+                let press = |&p| Ok(Some(frame(vec![finger(1, p, 0, 0)], 0)));
+                let mut reports: Vec<_> = pressures.iter().map(press).collect();
+                reports.extend([Ok(Some(frame(vec![], 0))), Ok(None)]);
+                let last = reports.len() as u64 - 1;
+                let mut px = drive_ready_proxy(&sinks, &haptic, reports);
+                let t0 = std::time::Instant::now();
+                for i in 0..last {
+                    px.handle_frame_at(&cfg, ms_after(t0, 10 * i)).unwrap();
+                }
+                px.handle_frame_at(&cfg, ms_after(t0, 10 * last + 50))
+                    .unwrap();
+                let buzzes = haptic.calls.lock().unwrap().len();
+                let ends = haptic.releases.lock().unwrap().len();
+                let keys = |code| key_values(&sinks.pointer, code);
+                (keys(BTN_LEFT), keys(BTN_RIGHT), buzzes, ends)
+            };
+            let quick = [12, 22, 35, 80, 150, 200, 200, 200, 200, 90, 90, 90, 90, 10];
+            assert_eq!(send(&quick), (vec![], vec![1, 0], 1, 1), "{transition}");
+            // A quick tap that goes no deeper is a click after all.
+            let tap = [12, 22, 35, 40, 15];
+            assert_eq!(send(&tap), (vec![1, 0], vec![], 1, 1), "{transition}");
+        }
     }
 
     #[test]
