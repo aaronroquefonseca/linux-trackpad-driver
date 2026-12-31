@@ -522,7 +522,11 @@
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
 # Entry of the main menu.
-"Interaction Test…" = "交互测试…"
+"Tests…" = "测试…"
+# The window it opens, to choose one of them.
+"Tests" = "测试"
+"They record how you press, to make the driver better. Nothing is sent." = "记录你的按压方式，用来改进驱动程序。不会发送任何数据。"
+"Clicks, drags and selections on ordinary things. About three minutes." = "在普通界面元素上点按、拖移和选择。大约三分钟。"
 "Interaction Test" = "交互测试"
 "The test needs a real trackpad." = "测试需要使用实体触控板。"
 "The test needs the driver and a trackpad." = "测试需要驱动程序和触控板。"
@@ -588,6 +592,66 @@
 "Attach the file where you were asked for it. Anyone who can see that page can download it." = "请在对方索取记录的页面附上文件。任何能看到该页面的人都可以下载这份文件。"
 "Saved as {file}." = "已保存为 {file}。"
 "Could not save it: {reason}" = "无法保存：{reason}"
+
+## Both tests, and the press test
+
+# Lists in full what a recording has.
+"Exactly what is in the file" = "文件里到底有什么"
+"It is plain text: you can read it before you share it." = "它是纯文本，分享前可以先打开看看。"
+"Your fingers" = "你的手指"
+"Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, and whether that counts as a click or a force click. Not where they are." = "测试期间每秒约 100 次：有几根手指碰到触控板、每根手指的力度，以及是否算作点按或用力点按。不包括手指的位置。"
+"The test" = "测试过程"
+"What it asked for and when, what you pressed or dropped in its window, and where the pointer was in there." = "测试要求你做什么、什么时候要求的，你在测试窗口里点按或拖放了什么，以及指针在窗口里的位置。"
+"What it asked for and when, what came out, how you said it felt, and what you marked as not meant." = "测试要求你做什么、什么时候要求的，实际触发了什么，你觉得手感如何，以及你标记为误触的按压。"
+"Your setup" = "你的设备"
+"The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME." = "触控板型号、USB 或蓝牙连接、每秒发送数据的次数、应用和驱动程序的版本，以及你使用的桌面环境，例如 GNOME。"
+"Your settings" = "你的设置"
+"The numbers and switches for the pointer, clicks, force clicks and buzz. Not the actions and shortcuts you chose." = "指针、点按、用力点按和振动的各项数值与开关。不包括你选择的操作和快捷键。"
+"Not in it" = "文件里没有什么"
+"Your name, the trackpad’s name and serial number, keys, other apps, and anything from before or after the test. Only the file’s name has the date and time." = "你的名字、触控板的名称和序列号、你按了哪些键、其他应用，以及测试前后的任何内容。日期和时间只出现在文件名里。"
+# The press test: many quick presses on whatever tile lights up.
+"Press Test" = "按压测试"
+"Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes." = "大量快速的点按和用力点按，其中有一种仍需调校的新用力点按方式。大约四分钟。"
+"This test needs a Magic Trackpad." = "这项测试需要使用 Magic Trackpad。"
+# Titles and texts of the pages before each round. Apart from the last hint further down, they must not say how to press.
+"Press the Way You Always Do" = "照你平时的方式按"
+"Click, double-click or force click whatever lights up. For a force click, keep pressing until you feel a second click. There is no right or wrong way." = "对亮起的方块点按、双击或用力点按。用力点按时，继续往下按，直到感觉到第二下点按反馈。没有对错之分。"
+"What you do" = "你要做什么"
+"Four rounds, about four minutes: as always, a little practice, mixed, and once with another click pressure. After most of them it asks how that felt." = "共四轮，大约四分钟：先照平时的方式按，再稍作练习，然后混合进行，最后换一种点按力度。多数轮次结束后会问你手感如何。"
+"What it is for" = "有什么用"
+"A new way to force click that skips the click before it. It has to tell early what a press will be, and people press differently." = "用于一种新的用力点按方式，它会跳过前面的那次点按。驱动程序必须尽早判断你要做什么，而每个人的按压方式都不一样。"
+"Start" = "开始"
+# Button to the next round.
+"Go On" = "继续"
+"Straight to a Force Click" = "直接用力点按"
+"From now on, a force click can skip the click before it. Then you feel one click instead of two. Try to find out how." = "从现在起，用力点按可以跳过前面的那次点按。这时你只会感觉到一下，而不是两下。试着找出方法。"
+"Now Mixed Again" = "现在再混合进行"
+"The same as at the start. Go straight to the force click when you can, and do not worry when it does not work." = "和开始时一样。能直接用力点按时就直接用力点按，没成功也不用在意。"
+"One Last Round" = "最后一轮"
+"Clicking takes a different pressure this time." = "这次的点按力度不一样。"
+# On a tile, beside Click and Force click.
+"Double-click" = "双击"
+# Button: the last press did something else than the person wanted.
+"That’s Not What I Meant" = "这不是我想要的"
+"Noted, thank you." = "已记下，谢谢。"
+# How a try in the practice round went.
+"Straight there!" = "直接成功！"
+"It clicked first." = "先触发了点按。"
+# The only hint on how to press, after some tries without it.
+"It clicked first. Press through in one go, without a stop." = "先触发了点按。请一口气按到底，中间不要停。"
+"That was a click. Press deeper." = "刚才是点按。请按得更深一些。"
+# {result} is one of the sentences above, for example: Straight there! 3 of 4 so far.
+"{result} {count} of {all} so far." = "{result}目前 {all} 次中成功 {count} 次。"
+# Asked after a round, with the five answers below.
+"How Did That Feel?" = "手感如何？"
+"Only the clicking itself, not the test." = "只评价点按本身，不评价测试。"
+"Bad" = "很差"
+"Not great" = "不太好"
+# The middle answer: neither good nor bad. Do not translate what is behind the |, it is only a note.
+"OK|feel" = "一般"
+"Good" = "不错"
+"Great" = "很好"
+"Your settings are back as they were." = "你的设置已恢复原样。"
 
 ## Keys, colors, groups and kinds of trackpad
 

@@ -62,13 +62,18 @@ pub struct Test {
     things: HashMap<&'static str, gtk::Widget>,
 }
 
-fn now() -> u64 {
+/// A test that is open, for what the driver sends.
+pub trait Recorder {
+    fn touched(self: Rc<Self>, live: &HashMap<String, Live>, lost: bool);
+}
+
+pub fn now() -> u64 {
     glib::monotonic_time() as u64
 }
 
 /// What the test changes: known clicks, force clicks that do nothing, and no
 /// other actions.
-fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
+pub fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
     let mut values = vec![
         ("click.click_1", Value::action("left")),
         ("click.click_2", Value::action("right")),
@@ -92,7 +97,7 @@ fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
 }
 
 /// Who made the recording cannot be told from it: no ids, names or shortcuts.
-fn about(ctx: &Ctx, pad: &Trackpad, changed: &[(&str, Value)]) -> Json {
+pub fn about(ctx: &Ctx, test: &str, pad: &Trackpad, changed: &[(&str, Value)]) -> Json {
     let settings: serde_json::Map<_, _> = ctx.read(|s| {
         let specs = s.settings.catalog.specs.iter();
         let kept = specs.filter(|(key, spec)| {
@@ -110,7 +115,7 @@ fn about(ctx: &Ctx, pad: &Trackpad, changed: &[(&str, Value)]) -> Json {
         .collect()
     });
     json!({
-        "test": "interaction",
+        "test": test,
         "app": env!("CARGO_PKG_VERSION"),
         "driver": *ctx.link.version.borrow(),
         "desktop": std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
@@ -122,7 +127,7 @@ fn about(ctx: &Ctx, pad: &Trackpad, changed: &[(&str, Value)]) -> Json {
 }
 
 /// Why this trackpad cannot do the test, if so.
-fn problem(ctx: &Ctx) -> Option<&'static str> {
+pub fn problem(ctx: &Ctx) -> Option<&'static str> {
     if ctx.demo {
         return Some(tr!("The test needs a real trackpad."));
     }
@@ -136,7 +141,115 @@ fn problem(ctx: &Ctx) -> Option<&'static str> {
     })
 }
 
-pub fn open(ctx: &Ctx) {
+/// What the first page of a test tells.
+pub fn facts(all: &[(&str, &str)]) -> gtk::ListBox {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    for (title, text) in all {
+        let row = adw::ActionRow::builder().title(*title).subtitle(*text);
+        list.append(&row.activatable(false).focusable(false).build());
+    }
+    list
+}
+
+// Keep these the same as what `Record` and `about` write.
+pub fn in_file_fingers() -> (&'static str, &'static str) {
+    (
+        tr!("Your fingers"),
+        tr!("Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, and whether that counts as a click or a force click. Not where they are."),
+    )
+}
+pub fn in_file_setup() -> (&'static str, &'static str) {
+    (
+        tr!("Your setup"),
+        tr!("The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME."),
+    )
+}
+pub fn in_file_settings() -> (&'static str, &'static str) {
+    (
+        tr!("Your settings"),
+        tr!("The numbers and switches for the pointer, clicks, force clicks and buzz. Not the actions and shortcuts you chose."),
+    )
+}
+pub fn not_in_file() -> (&'static str, &'static str) {
+    (
+        tr!("Not in it"),
+        tr!("Your name, the trackpad’s name and serial number, keys, other apps, and anything from before or after the test. Only the file’s name has the date and time."),
+    )
+}
+
+/// Tells in full what a recording has, for who wants to know before sharing it.
+pub fn in_the_file(all: &[(&str, &str)]) -> adw::ExpanderRow {
+    let more = adw::ExpanderRow::builder()
+        .title(tr!("Exactly what is in the file"))
+        .subtitle(tr!(
+            "It is plain text: you can read it before you share it."
+        ))
+        .build();
+    for (title, text) in all {
+        let row = adw::ActionRow::builder().title(*title).subtitle(*text);
+        more.add_row(&row.activatable(false).focusable(false).build());
+    }
+    more
+}
+
+/// One place for all tests.
+pub fn choose(ctx: &Ctx) {
+    if ctx.window.visible_dialog().is_some() {
+        return;
+    }
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let page = column(18, &[]);
+    page.append(&soft(tr!(
+        "They record how you press, to make the driver better. Nothing is sent."
+    )));
+    page.append(&list);
+    page.add_css_class("page");
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&page));
+    let dialog = adw::Dialog::builder()
+        .title(tr!("Tests"))
+        .content_width(440)
+        .child(&view)
+        .build();
+    let tests = [
+        (
+            tr!("Interaction Test"),
+            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
+            open as fn(&Ctx),
+        ),
+        (
+            tr!("Press Test"),
+            tr!("Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes."),
+            super::press_test::open,
+        ),
+    ];
+    for (title, text, open) in tests {
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(text)
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let (c, d) = (ctx.clone(), dialog.clone());
+        row.connect_activated(move |_| {
+            // Only one can be open.
+            let c = c.clone();
+            d.connect_closed(move |_| open(&c));
+            d.close();
+        });
+        list.append(&row);
+    }
+    dialog.present(Some(&ctx.window));
+}
+
+fn open(ctx: &Ctx) {
     if ctx.window.visible_dialog().is_some() {
         return;
     }
@@ -149,7 +262,7 @@ pub fn open(ctx: &Ctx) {
         Pressure::Magic => true,
         _ => ctx.read(|s| s.feel().force.is_some()),
     };
-    let about = about(ctx, &pad, &changed);
+    let about = about(ctx, "interaction", &pad, &changed);
 
     let label = |class: &str| {
         gtk::Label::builder()
@@ -194,11 +307,7 @@ pub fn open(ctx: &Ctx) {
             .build()
     };
     let (start, save) = (pill(tr!("Start Test")), pill(tr!("Save Recording…")));
-    let facts = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    for (title, text) in [
+    let list = facts(&[
         (
             tr!("Force clicks"),
             tr!("Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it."),
@@ -211,20 +320,23 @@ pub fn open(ctx: &Ctx) {
             tr!("What stays private"),
             tr!("Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it."),
         ),
-    ] {
-        let row = adw::ActionRow::builder().title(title).subtitle(text);
-        facts.append(&row.activatable(false).focusable(false).build());
-    }
+    ]);
+    list.append(&in_the_file(&[
+        in_file_fingers(),
+        (
+            tr!("The test"),
+            tr!("What it asked for and when, what you pressed or dropped in its window, and where the pointer was in there."),
+        ),
+        in_file_setup(),
+        in_file_settings(),
+        not_in_file(),
+    ]));
     let intro = adw::StatusPage::builder()
         .title(tr!("How Do You Use Your Trackpad?"))
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
-        .child(&column(24, &[facts.upcast_ref(), start.upcast_ref()]))
+        .child(&column(24, &[list.upcast_ref(), start.upcast_ref()]))
         .build();
-    let share = soft(
-        tr!("Attach the file where you were asked for it. Anyone who can see that page can download it."),
-    );
-    share.set_xalign(0.5);
-    share.set_justify(gtk::Justification::Center);
+    let share = how_to_share();
     test.end.set_icon_name(Some("object-select-symbolic"));
     test.end.set_title(tr!("Done, Thank You!"));
     test.end
@@ -269,7 +381,11 @@ pub fn open(ctx: &Ctx) {
         }
     });
     let t = Rc::downgrade(&test);
-    save.connect_clicked(move |_| t.upgrade().iter().for_each(|t| t.save()));
+    save.connect_clicked(move |_| {
+        if let Some(t) = t.upgrade() {
+            save_recording(&t.ctx, "interaction-test", &t.record.borrow(), &t.end);
+        }
+    });
 
     let settings = ctx.read(|s| s.settings.with(&pad, &changed));
     ctx.link.test_settings.replace(Some(settings));
@@ -376,6 +492,12 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         ],
     );
     (things, panels(vec![tiles.upcast(), side.upcast()]))
+}
+
+impl Recorder for Test {
+    fn touched(self: Rc<Self>, live: &HashMap<String, Live>, lost: bool) {
+        self.take(live, lost);
+    }
 }
 
 impl Test {
@@ -529,8 +651,7 @@ impl Test {
         self.stack.set_visible_child_name("end");
     }
 
-    /// Takes what the driver sent.
-    pub fn touched(self: &Rc<Self>, live: &HashMap<String, Live>, lost: bool) {
+    fn take(self: &Rc<Self>, live: &HashMap<String, Live>, lost: bool) {
         let Some(pad) = live.get(&self.node).filter(|_| self.running.get()) else {
             return;
         };
@@ -605,32 +726,36 @@ impl Test {
             }
         }
     }
+}
 
-    fn save(self: &Rc<Self>) {
-        let time = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d-%H%M"));
-        let name = format!("interaction-test-{}.json", time.unwrap_or_default());
-        let dialog = gtk::FileDialog::builder().initial_name(name).build();
-        let t = self.clone();
-        dialog.save(
-            Some(&self.ctx.window),
+pub fn how_to_share() -> gtk::Label {
+    let text = soft(tr!(
+        "Attach the file where you were asked for it. Anyone who can see that page can download it."
+    ));
+    text.set_xalign(0.5);
+    text.set_justify(gtk::Justification::Center);
+    text
+}
+
+/// Asks where to save it, and tells on the page how that went.
+pub fn save_recording(ctx: &Ctx, name: &str, record: &Record, page: &adw::StatusPage) {
+    let time = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d-%H%M"));
+    let name = format!("{name}-{}.json", time.unwrap_or_default());
+    let dialog = gtk::FileDialog::builder().initial_name(name).build();
+    let (text, page) = (record.text(), page.clone());
+    dialog.save(Some(&ctx.window), gio::Cancellable::NONE, move |file| {
+        let Ok(file) = file else { return };
+        let saved = file.replace_contents(
+            text.as_bytes(),
+            None,
+            false,
+            gio::FileCreateFlags::NONE,
             gio::Cancellable::NONE,
-            move |file| {
-                let Ok(file) = file else { return };
-                let text = t.record.borrow().text();
-                let saved = file.replace_contents(
-                    text.as_bytes(),
-                    None,
-                    false,
-                    gio::FileCreateFlags::NONE,
-                    gio::Cancellable::NONE,
-                );
-                let text = match saved {
-                    Ok(_) => tr!("Saved as {file}.", file = file.parse_name()),
-                    Err(e) => tr!("Could not save it: {reason}", reason = e),
-                };
-                t.end
-                    .set_description(Some(&glib::markup_escape_text(&text)));
-            },
         );
-    }
+        let text = match saved {
+            Ok(_) => tr!("Saved as {file}.", file = file.parse_name()),
+            Err(e) => tr!("Could not save it: {reason}", reason = e),
+        };
+        page.set_description(Some(&glib::markup_escape_text(&text)));
+    });
 }

@@ -197,6 +197,8 @@ pub struct Press {
     /// How often it got to the force click. Two force clicks can be one press,
     /// when the finger does not let go enough in between.
     pub forces: u32,
+    /// It began with the force click, without the click before it.
+    pub is_straight: bool,
     /// On the trackpad when it began.
     pub fingers: u8,
 }
@@ -248,7 +250,11 @@ impl Record {
     pub fn done(&mut self, at: u64, press: Press) {
         self.done += 1;
         let got = if press.forces > 0 { "force" } else { "click" };
-        self.add(at, json!({ "got": got, "fingers": press.fingers }));
+        let mut event = json!({ "got": got, "fingers": press.fingers });
+        if press.is_straight {
+            event["straight"] = true.into();
+        }
+        self.add(at, event);
     }
 
     /// Takes what the trackpad reported. Returns the last press that ended.
@@ -268,6 +274,7 @@ impl Record {
                 Some("click" | "force") => {
                     let press = self.press.get_or_insert(Press {
                         forces: 0,
+                        is_straight: level == Some("force"),
                         fingers: report.touches.len() as u8,
                     });
                     press.forces += u32::from(self.is_deep && !was_deep);
@@ -327,6 +334,7 @@ mod tests {
         let end = [report(130, &[90.], click), report(140, &[8.], None)];
         let press = Press {
             forces: 1,
+            is_straight: false,
             fingers: 2,
         };
         assert_eq!(record.reports(&end), Some(press));
@@ -336,6 +344,18 @@ mod tests {
             record.events.last(),
             Some(&json!({ "t": 60, "got": "force", "fingers": 2 }))
         );
+    }
+
+    #[test]
+    fn a_force_click_can_come_without_a_click() {
+        let mut record = Record::new(0, json!({}));
+        // Kept back until it is clear.
+        let begin = [(1, 40., None), (2, 90., Some("force"))].map(|(t, p, l)| report(t, &[p], l));
+        assert_eq!(record.reports(&begin), None);
+        let press = record.reports(&[report(3, &[60.], None)]).unwrap();
+        assert!(press.is_straight);
+        record.done(4, press);
+        assert_eq!(record.events.last().unwrap()["straight"], true);
     }
 
     #[test]

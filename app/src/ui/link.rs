@@ -1,6 +1,6 @@
 //! The window's connection to the driver, and what is shown without one.
 
-use super::test::Test;
+use super::test::Recorder;
 use super::Ctx;
 use crate::demo;
 use crate::driver::{self, Live, Message, Touch};
@@ -48,7 +48,7 @@ pub struct Link {
     /// The driver's version.
     pub version: RefCell<String>,
     /// The interaction test while it is open, and the settings it uses.
-    pub test: RefCell<Option<Rc<Test>>>,
+    pub test: RefCell<Option<Rc<dyn Recorder>>>,
     pub test_settings: RefCell<Option<Layers>>,
     /// Why the window shows no pages.
     missing: RefCell<Option<Missing>>,

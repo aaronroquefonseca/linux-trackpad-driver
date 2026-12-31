@@ -56,7 +56,7 @@ without GTK.
 
 ## Interaction test
 
-**Interaction Test…** in the main menu asks for clicks, force clicks and drags with
+**Tests…** in the main menu has the **Interaction Test**. It asks for clicks, force clicks and drags with
 one to three fingers, and records how hard each finger presses meanwhile. The
 recording is a JSON file that you save yourself. Nothing is sent, and it has no
 keys, finger positions, names or serial numbers. It needs a driver whose `watch`
@@ -65,6 +65,16 @@ can send [every report](../docs/CONTROL.md#watch).
 During the test, one, two and three fingers click left, right and middle, and
 force clicks only buzz. Actions with four and five fingers, slides and gestures are
 off. Your own settings come back when you close it.
+
+## Press test
+
+**Tests…** in the main menu also has the **Press Test**. It records about 160 quick clicks, double clicks and
+force clicks, for tuning the experimental
+[direct force click](../docs/CONFIG.md). First everything is as always, then the
+direct force click is on, with some practice, and at last a click takes another
+pressure. After each round it asks how that felt. The recording is a file as in the
+interaction test, without where the pointer was. It needs a Magic Trackpad and a
+driver that has `force.direct_rise`. Your own settings come back at the end.
 
 ## Choose how a force click starts
 
