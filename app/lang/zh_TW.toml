@@ -647,6 +647,8 @@
 "Only the clicking itself, not the test." = "只評價點按本身，不評價測試。"
 "Bad" = "很差"
 "Not great" = "不太好"
+# The middle answer: neither good nor bad. Do not translate what is behind the |, it is only a note.
+"OK|feel" = "普通"
 "Good" = "不錯"
 "Great" = "很好"
 "Your settings are back as they were. Save the recording, and attach it where you were asked for it." = "你的設定已恢復原樣。請儲存紀錄，並附在對方索取的地方。"

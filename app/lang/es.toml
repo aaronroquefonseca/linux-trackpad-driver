@@ -647,6 +647,8 @@
 "Only the clicking itself, not the test." = "Solo los clics, no la prueba."
 "Bad" = "Mal"
 "Not great" = "Regular"
+# The middle answer: neither good nor bad. Do not translate what is behind the |, it is only a note.
+"OK|feel" = "Normal"
 "Good" = "Bien"
 "Great" = "Muy bien"
 "Your settings are back as they were. Save the recording, and attach it where you were asked for it." = "Tus ajustes vuelven a estar como antes. Guarda el registro y adjúntalo donde te lo hayan pedido."

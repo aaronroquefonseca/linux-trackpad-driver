@@ -493,7 +493,7 @@ impl Test {
         for (i, name) in [
             tr!("Bad"),
             tr!("Not great"),
-            tr!("OK"),
+            tr!("OK|feel"),
             tr!("Good"),
             tr!("Great"),
         ]
