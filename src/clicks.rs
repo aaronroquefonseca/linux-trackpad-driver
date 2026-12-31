@@ -10,7 +10,10 @@
 //! - Per-finger pressure vs `sensitivity` (press) / `max(1, sensitivity -
 //!   margin)` (release hysteresis, old floor 1). Thresholds operate on the
 //!   RAW pressure byte
-//!   (Apple nominal 0..=253, arbitrary units, `res == 0`).
+//!   (Apple nominal 0..=253, arbitrary units, `res == 0`). A click of several
+//!   fingers ends when the strongest of them lets go, and holds one more
+//!   `margin` while they press as hard together as when it began: pressure
+//!   moving between them is not a release.
 //! - Touch presence is the device flag OR pressure past
 //!   [`TOUCH_PRESSURE_FLOOR`] (10, old-service parity): light touches
 //!   drive cursor slots without latching clicks.
@@ -397,6 +400,9 @@ pub struct ClickMachine {
     /// on reset — a later re-deepening after an ease-off is a new force
     /// intention and still cuts.
     staged_same_press: bool,
+    /// Fingers touching at the first-level press edge, and their pressure
+    /// together.
+    press_group: (Vec<u8>, u16),
 }
 
 impl ClickMachine {
@@ -435,6 +441,31 @@ impl ClickMachine {
     /// Whether tracking id `id` is currently past the force threshold.
     pub fn finger_force_pressed(&self, id: u8) -> bool {
         self.force_pressed.get(&id).copied().unwrap_or(false)
+    }
+
+    /// Whether finger `id` is one of several that made the click that is held.
+    /// Each of them can hold it, so it ends when the strongest lets go, not
+    /// when the one that began it does.
+    fn in_press_group(&self, id: u8) -> bool {
+        let ids = &self.press_group.0;
+        self.active.is_some() && ids.len() > 1 && ids.contains(&id)
+    }
+
+    /// Pressure at or below which a finger lets go of the first level. While
+    /// the fingers of a click together press as hard as when it began, pressure
+    /// only moves between them: letting go there would click again with the
+    /// next finger. One more margin of room, so resting fingers never hold it.
+    fn let_go_at(&self, fingers: &[FingerContact], cfg: &Config) -> u8 {
+        let release = release_threshold(cfg);
+        let group = fingers
+            .iter()
+            .filter(|f| touch_present(f) && self.in_press_group(f.id));
+        let together: u16 = group.map(|f| u16::from(f.pressure)).sum();
+        if together == 0 || together < self.press_group.1 {
+            return release;
+        }
+        let margin = cfg.click.margin.min(255) as u8;
+        release.saturating_sub(margin).max(1)
     }
 
     /// Force-level arming threshold (`sensitivity + force_offset`, `u16` so
@@ -540,6 +571,7 @@ impl ClickMachine {
     ) -> Result<FrameOutcome> {
         let press = press_threshold(cfg);
         let release = release_threshold(cfg);
+        let let_go = self.let_go_at(fingers, cfg);
         let force_press = Self::force_threshold(cfg);
         let force_release = Self::force_release_threshold(cfg);
         let armed = force_press.is_some();
@@ -556,11 +588,8 @@ impl ClickMachine {
                 first_write.push((f.id, false));
                 continue;
             }
-            let was = self.finger_pressed(f.id);
-            if was {
-                if f.pressure <= release {
-                    first_write.push((f.id, false));
-                }
+            if self.finger_pressed(f.id) || self.in_press_group(f.id) {
+                first_write.push((f.id, f.pressure > let_go));
             } else if f.pressure >= press {
                 first_write.push((f.id, true));
                 newly_pressed.push(f.id);
@@ -765,6 +794,11 @@ impl ClickMachine {
                 // `none` still latches (swallows the gesture); caller emits
                 // nothing and no haptic for it.
                 self.active = Some(ev.clone());
+                let group = fingers.iter().filter(|f| touch_present(f));
+                self.press_group = group.fold((Vec::new(), 0), |(mut ids, sum), f| {
+                    ids.push(f.id);
+                    (ids, sum + u16::from(f.pressure))
+                });
                 out.first = Some(ev);
                 if let Some(t) = now {
                     self.last_press_at = Some(t);
@@ -2433,5 +2467,66 @@ mod tests {
             assert!((pad.x.min..=pad.x.max).contains(&f.x));
             assert!((pad.y.min..=pad.y.max).contains(&f.y));
         }
+    }
+
+    /// Clicks started when three fingers with these pressures, 10 ms apart,
+    /// press one Magic Trackpad with the default settings.
+    fn clicks_from(pressures: &[[u8; 3]]) -> usize {
+        let cfg = Config::default();
+        let mut machine = ClickMachine::new();
+        let t0 = Instant::now();
+        let at = |i: usize| t0 + std::time::Duration::from_millis(10 * i as u64);
+        let frames = pressures.iter().enumerate();
+        frames
+            .filter(|(i, p)| {
+                let fingers = [finger(1, p[0]), finger(2, p[1]), finger(3, p[2])];
+                let out = machine.update_at(&fingers, 0, &cfg, at(*i)).unwrap();
+                out.first.is_some()
+            })
+            .count()
+    }
+
+    #[test]
+    fn pressure_moving_between_fingers_is_one_click() {
+        // Recorded: two clicks that came out double, as another finger took over.
+        #[rustfmt::skip]
+        let first = [
+            [30, 17, 16], [27, 20, 17], [24, 24, 17], [23, 27, 17], [22, 30, 18], [22, 32, 20],
+            [22, 32, 21], [23, 32, 23], [24, 33, 24], [25, 34, 25], [27, 34, 27], [5, 5, 5],
+        ];
+        #[rustfmt::skip]
+        let second = [
+            [11, 11, 30], [12, 12, 29], [15, 14, 24], [18, 14, 25], [21, 14, 25], [24, 15, 25],
+            [26, 16, 26], [29, 16, 24], [30, 17, 28], [28, 18, 37], [26, 23, 41], [5, 5, 5],
+        ];
+        assert_eq!(clicks_from(&first), 1);
+        assert_eq!(clicks_from(&second), 1);
+        // The other finger never reaches the click pressure itself, and they
+        // press a bit less together.
+        let weaker = [
+            [30, 20, 5],
+            [30, 22, 5],
+            [31, 24, 5],
+            [27, 27, 5],
+            [24, 28, 1],
+        ];
+        let back = [[24, 28, 1], [31, 24, 5], [5, 5, 5]];
+        assert_eq!(
+            clicks_from(&[&weaker[..], &[[24, 28, 1]; 6], &back[..]].concat()),
+            1
+        );
+        // Two clicks on purpose: together they press less in between.
+        let again = [
+            [30, 0, 21],
+            [32, 0, 29],
+            [30, 0, 25],
+            [28, 0, 20],
+            [18, 0, 13],
+        ];
+        let twice = [&again[..], &[[9, 0, 7]; 6], &again[..]].concat();
+        assert_eq!(clicks_from(&twice), 2);
+        // Fingers at rest do not hold it, even if they press more together.
+        let rest = [&[[31, 1, 1]; 5][..], &[[20, 20, 20]; 6], &[[31, 1, 1]; 5]].concat();
+        assert_eq!(clicks_from(&rest), 2);
     }
 }
