@@ -11679,7 +11679,7 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
             let mut cfg = owner_cfg();
             cfg.force.force_1 = "right".into();
             cfg.force.transition_mode = transition.into();
-            cfg.force.direct_speed = 85;
+            cfg.force.direct_rise = 10;
             // Reports 10 ms apart, then `None` once the last timer is due.
             let send = |pressures: &[u8]| {
                 let (sinks, haptic) = (TestSinks::new(), Arc::new(FakeHaptic::new()));
@@ -11699,10 +11699,10 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
                 let keys = |code| key_values(&sinks.pointer, code);
                 (keys(BTN_LEFT), keys(BTN_RIGHT), buzzes, ends)
             };
-            let quick = [12, 22, 35, 80, 150, 200, 200, 200, 200, 90, 90, 90, 90, 10];
+            let quick = [12, 16, 35, 80, 150, 200, 200, 200, 200, 90, 90, 90, 90, 10];
             assert_eq!(send(&quick), (vec![], vec![1, 0], 1, 1), "{transition}");
             // A quick tap that goes no deeper is a click after all.
-            let tap = [12, 22, 35, 40, 15];
+            let tap = [12, 16, 35, 40, 15];
             assert_eq!(send(&tap), (vec![1, 0], vec![], 1, 1), "{transition}");
         }
     }

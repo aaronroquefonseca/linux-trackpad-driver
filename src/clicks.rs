@@ -120,12 +120,18 @@ pub const TOUCH_PRESSURE_FLOOR: u8 = 10;
 /// A press that began quickly keeps its click back until it slows down to this
 /// pressure per 100 ms. The click is felt then, so that has to come soon: in
 /// recordings, one report later for most.
-const DIRECT_GIVES_UP: f64 = 35.;
+const DIRECT_GIVES_UP: f64 = 25.;
+/// Or if it is not halfway to `direct_offset` by then.
+const DIRECT_HALFWAY: Duration = Duration::from_millis(30);
 const DIRECT_LIMIT: Duration = Duration::from_millis(120);
 /// How far back the speed of a press is measured. Reports come 9 to 11 ms
 /// apart, but two of them can arrive together.
 const SPEED_SPAN: Duration = Duration::from_millis(6);
-const MAX_SPEED_SPAN: Duration = Duration::from_millis(30);
+/// And of the time before that: two reports.
+const SPEED_SPAN_BEFORE: Duration = Duration::from_millis(14);
+const MAX_SPEED_SPAN: Duration = Duration::from_millis(35);
+/// The next press this soon after a click is the second of a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
 /// Press debounce: a fresh press within 50 ms of the last release is
 /// swallowed (old-service `last_release_time + 50ms` gate).
@@ -431,8 +437,8 @@ pub struct ClickMachine {
     /// began the force level. They hold it while they press as hard.
     force_together: u16,
     direct: Option<Direct>,
-    /// The pressures of the last few reports.
-    recent: VecDeque<(Instant, Vec<(u8, u8)>)>,
+    /// The hardest pressure of the last few reports.
+    recent: VecDeque<(Instant, u8)>,
 }
 
 impl ClickMachine {
@@ -482,28 +488,21 @@ impl ClickMachine {
         is_held && ids.len() > 1 && ids.contains(&id)
     }
 
-    /// How quickly the quickest finger presses, in pressure per 100 ms. Not one
-    /// that only lands.
-    fn speed(&self, fingers: &[FingerContact], press: u8, now: Instant) -> f64 {
-        let ago = |at: Instant| now.saturating_duration_since(at);
-        let before = self
-            .recent
-            .iter()
-            .rev()
-            .find(|(at, _)| ago(*at) >= SPEED_SPAN);
-        // It landed with this pressure, if there is none.
-        let before = before.filter(|(at, _)| ago(*at) <= MAX_SPEED_SPAN);
-        let span = before.map_or(SPEED_SPAN, |(at, _)| ago(*at)).as_secs_f64();
-        let rises = fingers
-            .iter()
-            .filter(|f| touch_present(f) && f.pressure >= press)
-            .map(|f| {
-                let was = before.and_then(|(_, all)| all.iter().find(|(id, _)| *id == f.id));
-                f.pressure
-                    .saturating_sub(was.map_or(0, |(_, pressure)| *pressure))
-            })
-            .max();
-        f64::from(rises.unwrap_or(0)) / span / 10.
+    /// How quickly the hardest finger presses now, and how quickly it did just
+    /// before, in pressure per 100 ms.
+    fn speeds(&self, hardest: u8, now: Instant) -> [f64; 2] {
+        let mut to = (now, hardest);
+        [SPEED_SPAN, SPEED_SPAN_BEFORE].map(|least| {
+            let ago = |from: Instant| to.0.saturating_duration_since(from);
+            let from = self.recent.iter().rev().find(|r| ago(r.0) >= least);
+            // Without one it landed only now, with all of its pressure.
+            let from = from.filter(|r| ago(r.0) <= MAX_SPEED_SPAN);
+            let (at, pressure) = from.copied().unwrap_or((to.0 - least, 0));
+            let rise = f64::from(to.1) - f64::from(pressure);
+            let speed = rise / ago(at).as_secs_f64() / 10.;
+            to = (at, pressure);
+            speed
+        })
     }
 
     /// How hard the fingers of a click of several press together. 0 for one.
@@ -766,8 +765,10 @@ impl ClickMachine {
             }
             Some(Direct::Waiting { since, click }) => {
                 let waited = now.map_or(DIRECT_LIMIT, |t| t.saturating_duration_since(since));
-                let slows = now.is_none_or(|t| self.speed(fingers, press, t) < DIRECT_GIVES_UP);
-                is_late = lets_go || slows || waited >= DIRECT_LIMIT;
+                let slows = now.is_none_or(|t| self.speeds(hardest, t)[0] < DIRECT_GIVES_UP);
+                let halfway = u16::midpoint(press.into(), direct);
+                let lags = waited >= DIRECT_HALFWAY && u16::from(hardest) < halfway;
+                is_late = lets_go || slows || lags || waited >= DIRECT_LIMIT;
                 if is_late {
                     first_select = click.finger_count;
                     first_action = Some(click.action);
@@ -775,12 +776,18 @@ impl ClickMachine {
                     self.direct = Some(Direct::Waiting { since, click });
                 }
             }
-            None if !press_suppressed && cfg.force.direct_speed > 0 && armed => {
+            None if !press_suppressed && cfg.force.direct_rise > 0 && armed => {
                 let force = cfg.force_action(force_select)?.kind;
                 let has_force = !matches!(force, ActionKind::None);
                 if let (Some(action), Some(since)) = (&first_action, now) {
-                    let quick = f64::from(cfg.force.direct_speed);
-                    if has_force && self.speed(fingers, press, since) >= quick {
+                    let clicked = self.last_press_at.map(|at| since - at);
+                    let [speed, before] = self.speeds(hardest, since);
+                    // A click rises evenly, a force click ever faster.
+                    let rise = (speed - before) / 2. + f64::from(hardest - press);
+                    if has_force
+                        && clicked.is_none_or(|ago| ago >= DOUBLE_CLICK)
+                        && rise >= f64::from(cfg.force.direct_rise)
+                    {
                         let click = first_event(first_select, action.clone(), cfg);
                         self.direct = Some(Direct::Waiting { since, click });
                         self.press_group = group_of(fingers);
@@ -794,10 +801,9 @@ impl ClickMachine {
         if keeps_back {
             first_action = None;
         }
-        if let Some(at) = now.filter(|_| cfg.force.direct_speed > 0) {
-            let pressures = fingers.iter().map(|f| (f.id, f.pressure)).collect();
-            self.recent.push_back((at, pressures));
-            if self.recent.len() > 4 {
+        if let Some(at) = now.filter(|_| cfg.force.direct_rise > 0) {
+            self.recent.push_back((at, hardest));
+            if self.recent.len() > 6 {
                 self.recent.pop_front();
             }
         }
@@ -2702,18 +2708,26 @@ mod tests {
         let mut cfg = Config::default();
         cfg.force.force_offset = 130;
         cfg.force.force_1 = "back".into();
-        let quick = [12, 20, 32, 60, 110, 165, 200, 100, 60, 28, 32, 20, 5];
+        let quick = [12, 16, 32, 60, 110, 165, 200, 100, 60, 28, 32, 20, 5];
         assert_eq!(starts(&cfg, &quick), [(2, First), (5, Force)], "off");
-        cfg.force.direct_speed = 85;
+        cfg.force.direct_rise = 10;
         // The click does not come back while it ends either.
         // And it need not go as deep.
         assert_eq!(starts(&cfg, &quick), [(4, Force)]);
-        let less = [12, 20, 32, 55, 82, 90, 90, 90, 74, 40, 20, 5];
+        let less = [12, 16, 32, 55, 82, 90, 90, 90, 74, 40, 20, 5];
         assert_eq!(starts(&cfg, &less), [(4, Force)]);
-        // The next press is a new one.
-        let slow = [20, 24, 28, 32, 60, 110, 165, 200, 20];
-        let both = [&quick[..], &[5; 5], &slow].concat();
+        // The next press is a new one, and this one rises evenly.
+        let even = [5, 14, 23, 32, 41, 90, 165, 200, 20];
+        let both = [&quick[..], &[5; 5], &even].concat();
         assert_eq!(starts(&cfg, &both), [(4, Force), (21, First), (24, Force)]);
+        // The second click of two comes at once, however quick.
+        let second = [&[20, 25, 31, 34, 20, 5, 5, 5][..], &quick].concat();
+        assert_eq!(
+            starts(&cfg, &second),
+            [(2, First), (10, First), (13, Force)]
+        );
+        let third = [&second[..9], &[5; 40], &quick].concat();
+        assert_eq!(starts(&cfg, &third), [(2, First), (53, Force)]);
         // Two of them without letting go.
         let twice = [&quick[..7], &[60; 5], &quick[4..]].concat();
         assert_eq!(starts(&cfg, &twice), [(4, Force), (12, Force)]);
@@ -2721,12 +2735,12 @@ mod tests {
         assert_eq!(starts(&cfg, &[0, 0, 200, 200, 200, 5]), [(3, Force)]);
 
         // It slows down, or takes too long, or it is only a tap.
-        let light = [&[12, 20, 32, 40][..], &[44; 6], &[5]].concat();
-        assert_eq!(starts(&cfg, &light), [(5, First)]);
-        let steady: Vec<u8> = (0..14).map(|i| 31 + 4 * i).collect();
-        let steady = [&[12, 20][..], &steady, &[165, 165, 5]].concat();
-        assert_eq!(starts(&cfg, &steady), [(14, First), (16, Force)]);
-        assert_eq!(starts(&cfg, &[12, 20, 32, 40, 20, 5, 5]), [(4, First)]);
+        let light = [&[12, 16, 32, 40][..], &[42; 6], &[5]].concat();
+        assert_eq!(starts(&cfg, &light), [(4, First)]);
+        let steady: Vec<u8> = (0..14).map(|i| 32 + 4 * i).collect();
+        let steady = [&[12, 16][..], &steady, &[165, 165, 5]].concat();
+        assert_eq!(starts(&cfg, &steady), [(5, First), (16, Force)]);
+        assert_eq!(starts(&cfg, &[12, 16, 32, 40, 20, 5, 5]), [(4, First)]);
 
         // Nothing to wait for.
         cfg.force.force_1 = "none".into();
@@ -2738,7 +2752,7 @@ mod tests {
         let mut cfg = Config::default();
         cfg.force.force_offset = 130;
         cfg.force.force_2 = "back".into();
-        cfg.force.direct_speed = 85;
+        cfg.force.direct_rise = 10;
         let mut machine = ClickMachine::new();
         let t0 = Instant::now();
         for (i, (one, two)) in [(26, 0), (28, 0), (31, 20)].into_iter().enumerate() {
@@ -2754,10 +2768,10 @@ mod tests {
         let mut cfg = Config::default();
         cfg.force.force_offset = 130;
         cfg.force.force_3 = "back".into();
-        cfg.force.direct_speed = 85;
+        cfg.force.direct_rise = 10;
         #[rustfmt::skip]
         let press = [
-            [12, 5, 5], [22, 9, 8], [36, 20, 11], [80, 40, 15], [163, 72, 17], [142, 120, 11],
+            [12, 5, 5], [16, 9, 8], [36, 20, 11], [80, 40, 15], [163, 72, 17], [142, 120, 11],
             [139, 137, 10], [142, 137, 12], [140, 140, 12], [141, 142, 12], [173, 136, 21],
             [20, 9, 5],
         ];

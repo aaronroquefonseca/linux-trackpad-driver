@@ -55,9 +55,9 @@ pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
 pub const MIN_SINGLE_RELEASE_MS: u16 = 50;
 pub const MAX_SINGLE_RELEASE_MS: u16 = 1000;
 
-/// Upper bound for `[force] direct_speed`: a finger that lands with full
-/// pressure is about three times as quick.
-pub const MAX_DIRECT_SPEED: u16 = 1000;
+/// Upper bound for `[force] direct_rise`: only a finger that hits it hard gets
+/// there.
+pub const MAX_DIRECT_RISE: u16 = 255;
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
 /// against a `u8` pressure byte). Clamps mirror the press path (`1..=255`,
@@ -352,9 +352,10 @@ pub struct ForceConfig {
     /// Example owner tune `130` with `sensitivity 30` fires at 160.
     #[serde(default)]
     pub force_offset: u16,
-    /// A press this quick, in pressure per 100 ms when it gets to the click,
-    /// is a force click without the click before it. `0` (default) disables.
-    pub direct_speed: u16,
+    /// Straight to a force click: how much a press has to speed up when it gets
+    /// to the click, to be a force click without the click before it. `0`
+    /// (default) disables.
+    pub direct_rise: u16,
     /// Where such a press becomes a force click, above `sensitivity`: less deep
     /// than `force_offset`, as it is clear that it is meant.
     pub direct_offset: u16,
@@ -663,7 +664,7 @@ impl Default for ForceConfig {
     fn default() -> Self {
         Self {
             force_offset: 0,
-            direct_speed: 0,
+            direct_rise: 0,
             direct_offset: 50,
             force_1: default_action_none(),
             force_2: default_action_none(),
@@ -1137,10 +1138,10 @@ impl Config {
                 self.force.direct_offset
             );
         }
-        if self.force.direct_speed > MAX_DIRECT_SPEED {
+        if self.force.direct_rise > MAX_DIRECT_RISE {
             anyhow::bail!(
-                "invalid [force] direct_speed {} (want 0..={MAX_DIRECT_SPEED}, 0 = disabled)",
-                self.force.direct_speed
+                "invalid [force] direct_rise {} (want 0..={MAX_DIRECT_RISE}, 0 = disabled)",
+                self.force.direct_rise
             );
         }
         if self.force.force_offset > MAX_BYTE_VALUE {

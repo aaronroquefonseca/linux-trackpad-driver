@@ -326,7 +326,7 @@ pub fn setting_name(key: &str) -> String {
         "haptics.single_release_ms" => tr!("Time to lift after a force click"),
         "force.release_mode" => tr!("When a force click ends"),
         "force.force_offset" | "touchpad.force_pressure" => tr!("Force click pressure"),
-        "force.direct_speed" => tr!("Straight to a force click"),
+        "force.direct_rise" => tr!("Straight to a force click"),
         "force.direct_offset" => tr!("Pressure straight to a force click"),
         "force.transition_mode" => tr!("Default force click behavior"),
         "force.combo_stagger_ms" => tr!("Pause between key and click"),

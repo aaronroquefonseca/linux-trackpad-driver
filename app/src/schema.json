@@ -831,8 +831,8 @@
     {
       "also": [],
       "default": 0,
-      "key": "force.direct_speed",
-      "max": 1000,
+      "key": "force.direct_rise",
+      "max": 255,
       "min": 0,
       "scope": "trackpad",
       "type": "number",
