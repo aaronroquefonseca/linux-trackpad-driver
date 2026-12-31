@@ -126,6 +126,9 @@ MacBook trackpads are served here too; "Apple" below means the Magic Trackpads.
 ## Click state machine (spec)
 
 - Per-finger pressure vs `sensitivity` (press) / `sensitivity - margin` (release hysteresis).
+  While the fingers of a click together press as hard as when it began, a finger
+  lets go only at `sensitivity - 2 * margin`: pressure that moves from one finger
+  to another would otherwise end the click and start a second one.
 - Timed debounce holds a first-level-only release until 30 ms after its press;
   a force pressure dip holds until 30 ms after the last force-held report.
   Idle polls finish these observed releases before pending combo presses,
