@@ -243,6 +243,7 @@ function sound(level, before) {
     const before = Number(view.dataset.level), level = pad.press(p);
     if (level === null) return;
     view.dataset.level = level;
+    if (box.bottom <= 0 || box.top > 0) return; // a link jumped past
     sound(level, before);
     if (level && !still.matches) {
       const far = level * 5;
@@ -351,6 +352,17 @@ function sound(level, before) {
   });
   whileVisible($("#race"), (dt) => { if (!paused) time += dt / SLOW; draw(); });
 }
+
+// Links on this page fade to their place. Scrolling there would rush through the press scene.
+document.addEventListener("click", (e) => {
+  const link = e.target.closest('a[href^="#"]'), target = link && $(link.hash);
+  if (!target || !document.startViewTransition || still.matches || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  document.startViewTransition(() => {
+    location.hash = link.hash;
+    target.scrollIntoView(); // the same link again does not change the hash
+  });
+});
 
 const pauses = document.querySelectorAll(".pause");
 const label = () => pauses.forEach((button) => { button.textContent = paused ? "Play animations" : "Pause animations"; });

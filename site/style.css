@@ -17,7 +17,7 @@
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 24px; }
-@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+::view-transition-group(root) { animation-duration: .22s; }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 400 1.0625rem/1.5 "Schibsted Grotesk", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4, p, ul, figure, pre { margin: 0; }
 h1, h2, h3, h4 { font-weight: 700; text-wrap: balance; }
