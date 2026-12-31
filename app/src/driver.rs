@@ -22,6 +22,9 @@ pub struct Message {
     pub event: Option<String>,
     #[serde(default)]
     pub data: Json,
+    /// Some reports before this message are missing.
+    #[serde(default)]
+    pub lost: bool,
     #[serde(default)]
     pub result: Json,
     #[serde(default)]
@@ -106,10 +109,23 @@ struct Setting {
 pub struct Live {
     pub touches: Vec<Touch>,
     pub pressed: Option<String>,
+    /// Every one since the last message, while they are asked for.
+    #[serde(default)]
+    pub reports: Vec<Report>,
+}
+
+#[derive(Deserialize)]
+pub struct Report {
+    /// Microseconds of `CLOCK_MONOTONIC`, as `glib::monotonic_time`.
+    pub at: u64,
+    pub touches: Vec<Touch>,
+    pub pressed: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct Touch {
+    #[serde(default)]
+    pub id: u8,
     pub pressure: Option<f64>,
 }
 

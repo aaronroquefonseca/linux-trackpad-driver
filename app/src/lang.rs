@@ -125,6 +125,7 @@ mod tests {
     use super::*;
     use crate::actions::{key_name, COMMON, KEYBOARD};
     use crate::demo;
+    use crate::record::{DAYS, FILES};
     use crate::trackpad::Finish;
     use std::collections::BTreeSet;
     use std::path::Path;
@@ -171,6 +172,7 @@ mod tests {
             .chain(COMMON.iter().map(|c| c.0.to_string()))
             .chain(finishes.map(|f| f.name().to_string()))
             .chain(others.map(String::from))
+            .chain(FILES.iter().chain(&DAYS).map(|name| name.to_string()))
             .chain(pads)
             .collect()
     }

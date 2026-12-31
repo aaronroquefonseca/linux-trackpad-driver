@@ -54,6 +54,18 @@ To add it to your menu, run `cargo build --release` and `sudo ./install.sh`.
 The app is its own Cargo workspace, so the driver and its packages build
 without GTK.
 
+## Interaction test
+
+**Interaction Test…** in the main menu asks for clicks, force clicks and drags with
+one to three fingers, and records how hard each finger presses meanwhile. The
+recording is a JSON file that you save yourself. Nothing is sent, and it has no
+keys, finger positions, names or serial numbers. It needs a driver whose `watch`
+can send [every report](../docs/CONTROL.md#watch).
+
+During the test, one, two and three fingers click left, right and middle, and
+force clicks only buzz. Actions with four and five fingers, slides and gestures are
+off. Your own settings come back when you close it.
+
 ## Choose how a force click starts
 
 On **Actions**, choose the finger count and open its **Force click** action.
