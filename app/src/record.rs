@@ -1,4 +1,8 @@
 //! What the interaction test asks for, and the recording it makes.
+//!
+//! It is about how people press by themselves: how the pressure rises and falls,
+//! how fast, and when. So nothing here may tell them how to press, or that they
+//! did it wrong.
 
 use crate::driver::Report;
 use serde_json::{json, Value as Json};
@@ -119,27 +123,14 @@ impl Ask {
         match self.what {
             Do::Click => format!("Click {on}{with}"),
             Do::Force => format!("Force click {on}{with}"),
-            Do::Deepen => format!("Click {on}{with}, then force click"),
+            Do::Deepen => format!("Click {on}{with}, and force click before you let go"),
             Do::Double => format!("Double-click {on}"),
             Do::DoubleForce => format!("Double force click {on}"),
             Do::Drag => format!("Drag {on} into the folder"),
             Do::ForceDrag => format!("Force click {on} and drag it into the folder"),
-            Do::DragDeepen => format!("Drag {on} into the folder and press harder on the way"),
+            Do::DragDeepen => format!("Drag {on} into the folder, and force click on the way"),
             Do::Slide => "Move the slider to the mark".into(),
             Do::Select => "Select the whole sentence".into(),
-        }
-    }
-
-    /// How to do it.
-    pub fn note(&self) -> &'static str {
-        match self.what {
-            Do::Force => "Press straight through to the force click.",
-            Do::Deepen => "Feel the click first, wait a moment, then press harder.",
-            Do::DoubleForce => "Two force clicks, one right after the other.",
-            Do::ForceDrag => "Press straight through first, then drag without letting go.",
-            Do::DragDeepen => "Start with a normal click. Press harder once it moves.",
-            Do::Select => "Drag over it from one end to the other.",
-            _ => "The way you always do.",
         }
     }
 
@@ -183,8 +174,6 @@ pub struct Record {
     events: Vec<Json>,
     press: Option<Press>,
     pub done: u32,
-    /// Done, but not as asked.
-    pub different: u32,
 }
 
 impl Record {
@@ -197,7 +186,6 @@ impl Record {
             events: vec![],
             press: None,
             done: 0,
-            different: 0,
         }
     }
 
@@ -219,15 +207,10 @@ impl Record {
     }
 
     /// How the last ask ended.
-    pub fn done(&mut self, at: u64, ask: &Ask, press: Press) {
-        let is_as_asked = press.is_force == ask.is_force() && press.fingers == ask.fingers;
+    pub fn done(&mut self, at: u64, press: Press) {
         self.done += 1;
-        self.different += u32::from(!is_as_asked);
         let got = if press.is_force { "force" } else { "click" };
-        self.add(
-            at,
-            json!({ "got": got, "fingers": press.fingers, "as_asked": is_as_asked }),
-        );
+        self.add(at, json!({ "got": got, "fingers": press.fingers }));
     }
 
     /// Takes what the trackpad reported. Returns the last press that ended.
@@ -304,11 +287,11 @@ mod tests {
         };
         assert_eq!(record.reports(&end), Some(press));
         assert_eq!(record.reports(&[report(150, &[], None)]), None);
-        record.done(160, &ask(Do::Force, "Photo", 2), press);
-        assert_eq!(record.different, 0);
-        record.done(170, &ask(Do::Force, "Photo", 1), press);
-        record.done(180, &ask(Do::Click, "Photo", 2), press);
-        assert_eq!(record.different, 2);
+        record.done(160, press);
+        assert_eq!(
+            record.events.last(),
+            Some(&json!({ "t": 60, "got": "force", "fingers": 2 }))
+        );
     }
 
     #[test]
