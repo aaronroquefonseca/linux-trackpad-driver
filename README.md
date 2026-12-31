@@ -105,9 +105,6 @@ Laptop support is off by default. For force click,
 The last two groups support force click only if the touchpad reports pressure.
 Neither provides haptic feedback for the force click.
 
-Not supported: the first Magic Trackpad, which uses AA batteries, and other
-external touchpads.
-
 Force click needs a trackpad that reports pressure. To adjust click strength,
 Linux must be able to play the click. Run `ltd doctor` to see what your
 trackpad supports.
