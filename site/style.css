@@ -239,12 +239,16 @@ kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px sol
 figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .after { margin-top: 28px; max-width: 44em; }
 
-.pads { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.pads svg { width: 190px; margin-bottom: 24px; }
-.sub { margin: 48px 0 8px; }
-.kinds tbody th { width: 50%; }
-.kinds td:nth-child(2) { width: auto; color: inherit; }
-.kinds small { display: block; margin-top: 4px; color: var(--muted); font-size: 1rem; font-weight: 400; }
+.pads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pads > li > svg { width: 190px; margin-bottom: 24px; }
+.laptops { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.laptops > li { padding: 24px; }
+.pads h4 { font-size: 1.125rem; line-height: 1.2; }
+.pads .state { margin-top: 6px; color: light-dark(#ad4029, #ee8269); font-weight: 600; }
+.pads ul { margin-top: 12px; }
+.pads ul li { position: relative; padding: 5px 0 5px 26px; }
+.pads ul li::before { content: "✓"; content: "✓" / ""; position: absolute; left: 0; color: var(--click); font-weight: 700; }
+.sub { margin: 48px 0 20px; }
 
 .systems { flex-wrap: wrap; gap: 8px; margin: 0 0 32px; }
 .systems label { flex: 0 1 auto; }
@@ -275,7 +279,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .levels li { margin-bottom: 10px; }
   .try { grid-template-columns: minmax(0, 1fr); }
   .know { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shots, .laptops { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .main-shot { grid-column: 1 / -1; grid-row: auto; }
   .steps { grid-template-columns: minmax(0, 1fr); }
 }
@@ -289,7 +293,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   #race canvas { height: 220px; }
   #map-scene .pad3d { width: 62%; margin: 0 auto; }
   .facts, .shots, .pads { grid-template-columns: minmax(0, 1fr); }
-  .pads svg { width: 130px; margin-bottom: 16px; }
+  .pads > li > svg { width: 130px; margin-bottom: 16px; }
   .map { font-size: .9375rem; }
   .map thead th { font-size: .875rem; }
   .map .dot { display: block; margin-bottom: 6px; }
