@@ -63,8 +63,8 @@ keys, finger positions, names or serial numbers. It needs a driver whose `watch`
 can send [every report](../docs/CONTROL.md#watch).
 
 During the test, one, two and three fingers click left, right and middle, and
-force clicks do nothing outside its window. Your own settings come back when you
-close it.
+force clicks only buzz. Actions with four and five fingers, slides and gestures are
+off. Your own settings come back when you close it.
 
 ## Choose how a force click starts
 
