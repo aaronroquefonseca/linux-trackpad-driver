@@ -380,7 +380,10 @@ pad you press down. The pad decides when it clicks and how that feels, so leave
 **MacBook trackpads** work like any other built-in touchpad: Intel models (USB
 and SPI) and Apple silicon with the Asahi kernel. None has been tested on real
 hardware yet. Apple silicon models are L2s. Intel models are L0, as they report
-no pressure per finger, and those with a haptic engine buzz by themselves.
+no pressure per finger. The driver does not play the click on Intel models with
+a haptic engine. Many click by themselves, but the 12-inch MacBook from 2015
+[gives no click you can feel](https://github.com/ukbodypilot/applespi-haptic)
+with the standard kernel.
 
 **Pressure clicks.** Pressure has no common unit: one pad reports 0 to 255,
 another 0 to 1023, and most report how much finger touches the pad, not force.

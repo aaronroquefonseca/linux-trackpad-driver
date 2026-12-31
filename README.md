@@ -95,8 +95,18 @@ every haptic trackpad that lets Linux play the click.
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
-| Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). You can adjust click strength and use force click. Tested only on a simulated touchpad. Needs Linux 6.18 or newer, or the Asahi kernel on Apple silicon. |
-| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Some can also have a basic force click once you [set the pressure levels](docs/CONFIG.md#other-touchpads-touchpad), but you won't feel a buzz for it. Tested on one Dell laptop. |
+| Haptic Chromebooks | Experimental, tested only in simulation. Everything a Magic Trackpad can do except soft or crisp clicks. Needs Linux 6.18 or newer. |
+| Apple silicon MacBooks | Experimental, not tested on a real one yet. The same as haptic Chromebooks. Needs the Asahi kernel. |
+| Haptic touchpads that play their own click | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Some newer laptops, and many Intel MacBooks with Force Touch. |
+| Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, and older MacBooks. |
+
+Laptop touchpads are [off by default](docs/CONFIG.md#other-touchpads-touchpad).
+If a touchpad in the last two rows reports pressure, it can also have a force
+click once you [set the pressure levels](docs/CONFIG.md#other-touchpads-touchpad),
+but you won't feel a buzz for it.
+
+Not supported: the first Magic Trackpad, which uses AA batteries, and other
+external touchpads.
 
 Force click needs a trackpad that reports pressure. To adjust click strength,
 Linux must be able to play the click. Run `ltd doctor` to see what your
