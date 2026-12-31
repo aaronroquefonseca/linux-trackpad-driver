@@ -66,6 +66,16 @@ During the test, one, two and three fingers click left, right and middle, and
 force clicks only buzz. Actions with four and five fingers, slides and gestures are
 off. Your own settings come back when you close it.
 
+## Press test
+
+**Press Test…** in the main menu records about 160 quick clicks, double clicks and
+force clicks, for tuning the experimental
+[direct force click](../docs/CONFIG.md). First everything is as always, then the
+direct force click is on, with some practice, and at last a click takes another
+pressure. After each round it asks how that felt. The recording is a file as in the
+interaction test, without where the pointer was. It needs a Magic Trackpad and a
+driver that has `force.direct_rise`. Your own settings come back at the end.
+
 ## Choose how a force click starts
 
 On **Actions**, choose the finger count and open its **Force click** action.
