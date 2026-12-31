@@ -840,7 +840,7 @@
     },
     {
       "also": [],
-      "default": 50,
+      "default": 40,
       "key": "force.direct_offset",
       "max": 255,
       "min": 1,
