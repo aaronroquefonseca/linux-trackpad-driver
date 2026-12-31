@@ -780,7 +780,7 @@ fn menu(ctx: &Ctx) -> gtk::MenuButton {
         }
         let menu = gtk::gio::Menu::new();
         let more = gtk::gio::Menu::new();
-        more.append(Some("Interaction Test…"), Some("win.test"));
+        more.append(Some(tr!("Interaction Test…")), Some("win.test"));
         menu.append_section(None, &more);
         menu.append_section(Some(tr!("Language")), &languages);
         b.set_menu_model(Some(&menu));
