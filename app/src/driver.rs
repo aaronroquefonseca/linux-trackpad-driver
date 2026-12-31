@@ -127,8 +127,6 @@ pub struct Touch {
     #[serde(default)]
     pub id: u8,
     pub pressure: Option<f64>,
-    /// The shape of its contact. Only in reports, from newer drivers.
-    pub spot: Option<[i16; 4]>,
 }
 
 impl State {

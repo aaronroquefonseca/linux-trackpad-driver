@@ -157,7 +157,7 @@ pub fn facts(all: &[(&str, &str)]) -> gtk::ListBox {
 // Keep these the same as what `Record` and `about` write.
 pub const IN_FILE_FINGERS: (&str, &str) = (
     "Your fingers",
-    "Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, the size and shape of the spot it touches, and whether that counts as a click or a force click. Not where they are.",
+    "Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, and whether that counts as a click or a force click. Not where they are.",
 );
 pub const IN_FILE_SETUP: (&str, &str) = (
     "Your setup",

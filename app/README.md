@@ -57,8 +57,7 @@ without GTK.
 ## Interaction test
 
 **Tests…** in the main menu has the **Interaction Test**. It asks for clicks, force clicks and drags with
-one to three fingers, and records how hard each finger presses meanwhile, and the
-size and shape of the spot it touches. The
+one to three fingers, and records how hard each finger presses meanwhile. The
 recording is a JSON file that you save yourself. Nothing is sent, and it has no
 keys, finger positions, names or serial numbers. It needs a driver whose `watch`
 can send [every report](../docs/CONTROL.md#watch).
