@@ -58,6 +58,7 @@ single_release_ms = 150
 # Offset 0..255 (0 disables), default 0. Example owner tune 130 with
 # sensitivity 30 fires at 160.
 force_offset = 0
+# Experimental, may change or go away.
 # Straight to a force click, without the click before it: how much a press has
 # to speed up when it gets to the click, 0..255. 0 (default) = always click
 # first. Try 10; lower = catches more, but clicks can come a moment later.

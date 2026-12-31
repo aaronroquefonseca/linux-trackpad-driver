@@ -352,11 +352,11 @@ pub struct ForceConfig {
     /// Example owner tune `130` with `sensitivity 30` fires at 160.
     #[serde(default)]
     pub force_offset: u16,
-    /// Straight to a force click: how much a press has to speed up when it gets
+    /// Experimental. Straight to a force click: how much a press has to speed up when it gets
     /// to the click, to be a force click without the click before it. `0`
     /// (default) disables.
     pub direct_rise: u16,
-    /// Where such a press becomes a force click, above `sensitivity`: less deep
+    /// Experimental. Where such a press becomes a force click, above `sensitivity`: less deep
     /// than `force_offset`, as it is clear that it is meant.
     pub direct_offset: u16,
     /// Force-level finger-count actions. Defaults all `none`.
