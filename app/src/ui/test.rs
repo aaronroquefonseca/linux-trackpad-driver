@@ -1,12 +1,11 @@
 //! The interaction test: asks for clicks, force clicks and drags on ordinary
 //! things, and records what the trackpad reports meanwhile.
-//!
-//! Its texts are not translated yet.
 
 use super::widgets::{column, panels, soft};
 use super::Ctx;
 use crate::driver::Live;
-use crate::record::{asks, Ask, Do, Press, Record};
+use crate::lang::tr;
+use crate::record::{asks, Ask, Do, Press, Record, DAYS, FILES};
 use crate::settings::{Rule, Value};
 use crate::trackpad::{Pressure, Trackpad};
 use adw::prelude::*;
@@ -22,9 +21,6 @@ const SETTLE: Duration = Duration::from_millis(80);
 /// Where the slider should go, and how close is close enough.
 const MARK: f64 = 78.;
 const MARK_WIDTH: f64 = 4.;
-const SENTENCE: &str = "The quick brown fox jumps over the lazy dog.";
-const TILES: [&str; 6] = ["Notes", "Budget", "Photo", "Letter", "Recipe", "Plan"];
-const DAYS: [&str; 5] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 const FORCE_OFFSET: i64 = 130;
 /// What must not start by accident: it could close the window, and the recording.
 const OFF: [&str; 12] = [
@@ -128,13 +124,13 @@ fn about(ctx: &Ctx, pad: &Trackpad, changed: &[(&str, Value)]) -> Json {
 /// Why this trackpad cannot do the test, if so.
 fn problem(ctx: &Ctx) -> Option<&'static str> {
     if ctx.demo {
-        return Some("The test needs a real trackpad.");
+        return Some(tr!("The test needs a real trackpad."));
     }
     ctx.read(|s| match s.pads.is_empty() {
-        true => Some("The test needs the driver and a trackpad."),
-        false if !s.is_on(s.pad()) => Some("Turn this trackpad on first."),
+        true => Some(tr!("The test needs the driver and a trackpad.")),
+        false if !s.is_on(s.pad()) => Some(tr!("Turn this trackpad on first.")),
         false if s.pad().pressure == Pressure::None => {
-            Some("The test needs a trackpad that measures pressure.")
+            Some(tr!("The test needs a trackpad that measures pressure."))
         }
         false => None,
     })
@@ -175,7 +171,10 @@ pub fn open(ctx: &Ctx) {
         dropped: RefCell::default(),
         last: Cell::default(),
         stack: gtk::Stack::new(),
-        skip: gtk::Button::builder().label("Skip").visible(false).build(),
+        skip: gtk::Button::builder()
+            .label(tr!("Skip"))
+            .visible(false)
+            .build(),
         progress: gtk::ProgressBar::builder()
             .visible(false)
             .css_classes(["osd"])
@@ -194,40 +193,40 @@ pub fn open(ctx: &Ctx) {
             .css_classes(["suggested-action", "pill"])
             .build()
     };
-    let (start, save) = (pill("Start Test"), pill("Save Recording…"));
+    let (start, save) = (pill(tr!("Start Test")), pill(tr!("Save Recording…")));
     let facts = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
     for (title, text) in [
         (
-            "Force clicks",
-            "Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it.",
+            tr!("Force clicks"),
+            tr!("Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it."),
         ),
         (
-            "What it records",
-            "How hard each finger presses, the pointer in this window, your trackpad model and your click settings.",
+            tr!("What it records"),
+            tr!("How hard each finger presses, the pointer in this window, your trackpad model and your click settings."),
         ),
         (
-            "What stays private",
-            "Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it.",
+            tr!("What stays private"),
+            tr!("Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it."),
         ),
     ] {
         let row = adw::ActionRow::builder().title(title).subtitle(text);
         facts.append(&row.activatable(false).focusable(false).build());
     }
     let intro = adw::StatusPage::builder()
-        .title("How Do You Use Your Trackpad?")
-        .description("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes.")
+        .title(tr!("How Do You Use Your Trackpad?"))
+        .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
         .child(&column(24, &[facts.upcast_ref(), start.upcast_ref()]))
         .build();
     let share = soft(
-        "Attach the file where you were asked for it. Anyone who can see that page can download it.",
+        tr!("Attach the file where you were asked for it. Anyone who can see that page can download it."),
     );
     share.set_xalign(0.5);
     share.set_justify(gtk::Justification::Center);
     test.end.set_icon_name(Some("object-select-symbolic"));
-    test.end.set_title("Done, Thank You!");
+    test.end.set_title(tr!("Done, Thank You!"));
     test.end
         .set_child(Some(&column(24, &[save.upcast_ref(), share.upcast_ref()])));
     ground.set_vexpand(true);
@@ -252,7 +251,7 @@ pub fn open(ctx: &Ctx) {
     view.add_top_bar(&test.progress);
     view.set_content(Some(&test.stack));
     let dialog = adw::Dialog::builder()
-        .title("Interaction Test")
+        .title(tr!("Interaction Test"))
         .content_width(820)
         .content_height(580)
         // A sheet would take drags for itself.
@@ -300,7 +299,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         let tile = column(6, &[icon.upcast_ref()]);
         icon.set_vexpand(true);
         icon.set_valign(gtk::Align::End);
-        let name = gtk::Label::builder().label(name).vexpand(true);
+        let name = gtk::Label::builder().label(tr(name)).vexpand(true);
         tile.append(&name.valign(gtk::Align::Start).build());
         tile.add_css_class("tile");
         tile
@@ -311,7 +310,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         .column_homogeneous(true)
         .hexpand(true)
         .build();
-    for (i, name) in TILES.into_iter().enumerate() {
+    for (i, name) in FILES.into_iter().enumerate() {
         let tile = tile(name, "text-x-generic-symbolic");
         thing(name, tile.upcast_ref());
         let drag = gtk::DragSource::builder()
@@ -326,7 +325,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         tile.add_controller(drag);
         tiles.attach(&tile, i as i32 % 3, i as i32 / 3, 1, 1);
     }
-    let folder = tile("Folder", "folder-symbolic");
+    let folder = tile(tr!("Folder"), "folder-symbolic");
     thing("Folder", folder.upcast_ref());
     tiles.attach(&folder, 0, 2, 3, 1);
 
@@ -335,7 +334,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
     days.set_vexpand(true);
     for name in DAYS {
         let day = gtk::Label::builder()
-            .label(name)
+            .label(tr(name))
             .xalign(0.)
             .vexpand(true)
             .css_classes(["day"])
@@ -348,7 +347,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
     slider.add_mark(MARK, gtk::PositionType::Bottom, None);
     thing("Slider", slider.upcast_ref());
     let sentence = gtk::Label::builder()
-        .label(SENTENCE)
+        .label(tr!("The quick brown fox jumps over the lazy dog."))
         .selectable(true)
         .wrap(true)
         .xalign(0.)
@@ -356,7 +355,7 @@ fn playground() -> (HashMap<&'static str, gtk::Widget>, gtk::Widget) {
         .build();
     thing("Sentence", sentence.upcast_ref());
     let ok = gtk::Button::builder()
-        .label("OK")
+        .label(tr!("OK"))
         .halign(gtk::Align::Start)
         .build();
     thing("OK", ok.upcast_ref());
@@ -492,8 +491,11 @@ impl Test {
         self.progress
             .set_fraction(self.at.get() as f64 / self.asks.len() as f64);
         self.title.set_label(&ask.text());
-        self.note
-            .set_label(&format!("{} of {}", self.at.get() + 1, self.asks.len()));
+        self.note.set_label(&tr!(
+            "{number} of {all}",
+            number = self.at.get() + 1,
+            all = self.asks.len()
+        ));
         for (name, thing) in &self.things {
             thing.remove_css_class("asked");
             thing.remove_css_class("asked-force");
@@ -517,8 +519,10 @@ impl Test {
         self.skip.set_visible(false);
         self.progress.set_visible(false);
         let done = self.record.borrow().done;
-        self.end
-            .set_description(Some(&format!("Your recording has {done} interactions.")));
+        self.end.set_description(Some(&tr!(
+            "Your recording has {count} interactions.",
+            count = done
+        )));
         self.stack.set_visible_child_name("end");
     }
 
@@ -530,9 +534,9 @@ impl Test {
         if pad.reports.is_empty() && !lost && !pad.touches.is_empty() {
             self.running.set(false);
             self.skip.set_visible(false);
-            self.title.set_label("This test needs a newer driver");
+            self.title.set_label(tr!("This test needs a newer driver"));
             self.note
-                .set_label("Update linux-trackpad-driver and restart its service.");
+                .set_label(tr!("Update linux-trackpad-driver and restart its service."));
             return;
         }
         if lost {
@@ -590,10 +594,9 @@ impl Test {
                 .downcast_ref::<gtk::Scale>()
                 .is_some_and(|s| (s.value() - MARK).abs() <= MARK_WIDTH),
             Do::Select => {
-                let bounds = thing
-                    .downcast_ref::<gtk::Label>()
-                    .and_then(|l| l.selection_bounds());
-                let all = SENTENCE.chars().count() as i32;
+                let label = thing.downcast_ref::<gtk::Label>();
+                let bounds = label.and_then(|l| l.selection_bounds());
+                let all = label.map_or(0, |l| l.text().chars().count() as i32);
                 // The ends are easy to miss.
                 bounds.is_some_and(|(from, to)| (to - from).abs() >= all - 4)
             }
@@ -601,8 +604,8 @@ impl Test {
     }
 
     fn save(self: &Rc<Self>) {
-        let day = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d"));
-        let name = format!("interaction-test-{}.json", day.unwrap_or_default());
+        let time = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d-%H%M"));
+        let name = format!("interaction-test-{}.json", time.unwrap_or_default());
         let dialog = gtk::FileDialog::builder().initial_name(name).build();
         let t = self.clone();
         dialog.save(
@@ -619,8 +622,8 @@ impl Test {
                     gio::Cancellable::NONE,
                 );
                 let text = match saved {
-                    Ok(_) => format!("Saved as {}.", file.parse_name()),
-                    Err(e) => format!("Could not save it: {e}"),
+                    Ok(_) => tr!("Saved as {file}.", file = file.parse_name()),
+                    Err(e) => tr!("Could not save it: {reason}", reason = e),
                 };
                 t.end
                     .set_description(Some(&glib::markup_escape_text(&text)));

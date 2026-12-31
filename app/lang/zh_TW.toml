@@ -516,6 +516,76 @@
 "line {line}: " = "第 {line} 行："
 "The settings file is written in a way the app cannot change." = "本程式無法修改這種格式的設定檔。"
 
+## The interaction test: asks for clicks and drags, and records how hard the fingers press
+
+# Entry of the main menu.
+"Interaction Test…" = "互動測試…"
+"Interaction Test" = "互動測試"
+"The test needs a real trackpad." = "測試需要實體觸控板。"
+"The test needs the driver and a trackpad." = "測試需要驅動程式和觸控板。"
+"Turn this trackpad on first." = "請先啟用此觸控板。"
+"The test needs a trackpad that measures pressure." = "測試需要能感測力道的觸控板。"
+"This test needs a newer driver" = "此測試需要較新版本的驅動程式"
+"Update linux-trackpad-driver and restart its service." = "請更新 linux-trackpad-driver 並重新啟動其服務。"
+# Title of the first page.
+"How Do You Use Your Trackpad?" = "你平常怎麼用觸控板？"
+# Do not say how to press: the test is about how people press by themselves.
+"Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes." = "一切照平常的習慣來就好，沒有對錯之分，也不用急。大約需要三分鐘。"
+"Force clicks" = "用力長按"
+"Keep pressing until you feel a second click. They do nothing else during the test, and your settings come back after it." = "繼續按下，直到感覺到第二次點按。測試期間不會觸發其他動作，測試結束後會恢復你的設定。"
+"What it records" = "會記錄什麼"
+"How hard each finger presses, the pointer in this window, your trackpad model and your click settings." = "每根手指的力道、游標在此視窗中的移動、觸控板型號和你的點按設定。"
+"What stays private" = "不會記錄什麼"
+"Keys, other apps, names, serial numbers and where your fingers are. Nothing is sent: you get a file, and decide who sees it." = "按鍵、其他 App、名稱、序號和手指的位置。不會傳送任何內容：你會得到一個檔案，由你決定給誰看。"
+"Start Test" = "開始測試"
+# Button: go on without doing this task.
+"Skip" = "略過"
+# Which task it is, for example: 3 of 55
+"{number} of {all}" = "第 {number} 項，共 {all} 項"
+# The tasks. {thing} is one of the names below, or: the folder, the OK button, the switch. {fingers} is: two fingers, three fingers.
+"Click {thing}" = "點按{thing}"
+"Click {thing} with {fingers}" = "用{fingers}點按{thing}"
+"Force click {thing}" = "用力長按{thing}"
+"Force click {thing} with {fingers}" = "用{fingers}用力長按{thing}"
+"Click {thing}, and force click before you let go" = "點按{thing}，放開前再用力長按"
+"Click {thing} with {fingers}, and force click before you let go" = "用{fingers}點按{thing}，放開前再用力長按"
+"Double-click {thing}" = "按兩下{thing}"
+"Double force click {thing}" = "連續用力長按{thing}兩次"
+"Drag {file} into the folder" = "將{file}拖到資料夾中"
+"Force click {file} and drag it into the folder" = "用力長按{file}，並將它拖到資料夾中"
+"Drag {file} into the folder, and force click on the way" = "將{file}拖到資料夾中，途中用力長按"
+"Move the slider to the mark" = "將滑桿移到標記處"
+"Select the whole sentence" = "選取整句話"
+# Used as {thing}. Portuguese has "em" before it.
+"the folder" = "資料夾"
+"the OK button" = "「好」按鈕"
+"the switch" = "開關"
+# Used as {fingers}.
+"two fingers" = "兩指"
+"three fingers" = "三指"
+# Names of files to click on: short, a single word if possible. Letter is one that you write to somebody.
+"Notes" = "筆記"
+"Budget" = "預算"
+"Photo" = "照片"
+"Letter" = "信件"
+"Recipe" = "食譜"
+"Plan" = "計畫"
+"Folder" = "資料夾"
+"Monday" = "星期一"
+"Tuesday" = "星期二"
+"Wednesday" = "星期三"
+"Thursday" = "星期四"
+"Friday" = "星期五"
+"OK" = "好"
+# Any harmless sentence, about as long as this one.
+"The quick brown fox jumps over the lazy dog." = "敏捷的棕色狐狸從那隻懶洋洋的小狗身上跳了過去。"
+"Done, Thank You!" = "完成了，謝謝！"
+"Your recording has {count} interactions." = "這次記錄包含 {count} 次互動。"
+"Save Recording…" = "儲存記錄…"
+"Attach the file where you were asked for it. Anyone who can see that page can download it." = "請在向你索取檔案的地方附上它。能看到該頁面的人都可以下載。"
+"Saved as {file}." = "已儲存為 {file}。"
+"Could not save it: {reason}" = "無法儲存：{reason}"
+
 ## Keys, colors, groups and kinds of trackpad
 
 # Keys, as they are called in your language. The ones on the keyboard picture have little space. Alt, Alt Gr, Ctrl, Super, Tab and Esc usually stay.

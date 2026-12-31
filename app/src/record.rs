@@ -5,7 +5,12 @@
 //! did it wrong.
 
 use crate::driver::Report;
+use crate::lang::tr;
 use serde_json::{json, Value as Json};
+
+/// Names of things to use. The recording has them in English, whatever is shown.
+pub const FILES: [&str; 6] = ["Notes", "Budget", "Photo", "Letter", "Recipe", "Plan"];
+pub const DAYS: [&str; 5] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Do {
@@ -109,28 +114,56 @@ pub fn asks(max_fingers: u8, has_force: bool) -> Vec<Ask> {
 
 impl Ask {
     pub fn text(&self) -> String {
+        // Each is a whole sentence: words go in another order elsewhere.
         let on = match self.on {
-            "Folder" => "the folder",
-            "OK" => "the OK button",
-            "Switch" => "the switch",
-            other => other,
+            "Folder" => tr!("the folder"),
+            "OK" => tr!("the OK button"),
+            "Switch" => tr!("the switch"),
+            name => tr(name),
         };
-        let with = match self.fingers {
-            2 => " with two fingers",
-            3 => " with three fingers",
-            _ => "",
+        let fingers = match self.fingers {
+            2 => Some(tr!("two fingers")),
+            3 => Some(tr!("three fingers")),
+            _ => None,
         };
-        match self.what {
-            Do::Click => format!("Click {on}{with}"),
-            Do::Force => format!("Force click {on}{with}"),
-            Do::Deepen => format!("Click {on}{with}, and force click before you let go"),
-            Do::Double => format!("Double-click {on}"),
-            Do::DoubleForce => format!("Double force click {on}"),
-            Do::Drag => format!("Drag {on} into the folder"),
-            Do::ForceDrag => format!("Force click {on} and drag it into the folder"),
-            Do::DragDeepen => format!("Drag {on} into the folder, and force click on the way"),
-            Do::Slide => "Move the slider to the mark".into(),
-            Do::Select => "Select the whole sentence".into(),
+        match (self.what, fingers) {
+            (Do::Click, None) => tr!("Click {thing}", thing = on),
+            (Do::Click, Some(n)) => {
+                tr!("Click {thing} with {fingers}", thing = on, fingers = n)
+            }
+            (Do::Force, None) => tr!("Force click {thing}", thing = on),
+            (Do::Force, Some(n)) => {
+                tr!(
+                    "Force click {thing} with {fingers}",
+                    thing = on,
+                    fingers = n
+                )
+            }
+            (Do::Deepen, None) => {
+                tr!(
+                    "Click {thing}, and force click before you let go",
+                    thing = on
+                )
+            }
+            (Do::Deepen, Some(n)) => tr!(
+                "Click {thing} with {fingers}, and force click before you let go",
+                thing = on,
+                fingers = n
+            ),
+            (Do::Double, _) => tr!("Double-click {thing}", thing = on),
+            (Do::DoubleForce, _) => tr!("Double force click {thing}", thing = on),
+            (Do::Drag, _) => tr!("Drag {file} into the folder", file = on),
+            (Do::ForceDrag, _) => {
+                tr!("Force click {file} and drag it into the folder", file = on)
+            }
+            (Do::DragDeepen, _) => {
+                tr!(
+                    "Drag {file} into the folder, and force click on the way",
+                    file = on
+                )
+            }
+            (Do::Slide, _) => tr!("Move the slider to the mark").into(),
+            (Do::Select, _) => tr!("Select the whole sentence").into(),
         }
     }
 
