@@ -8,6 +8,46 @@ const still = matchMedia("(prefers-reduced-motion: reduce)");
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 let paused = still.matches;
 
+// A ring that spreads from a place in `el`, as wide as the press is deep.
+function ring(el, left, top, deep) {
+  if (still.matches) return;
+  const wave = document.createElement("i");
+  wave.className = deep ? "wave deep" : "wave";
+  wave.style.cssText = `left:${left};top:${top}`;
+  el.append(wave);
+  wave.animate([{ transform: "scale(.5)", opacity: 1 }, { transform: `scale(${deep ? 6 : 3.6})`, opacity: 0 }],
+    { duration: deep ? 620 : 420, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => wave.remove();
+}
+
+// Sound stands in for the buzz. Off until asked for, and only for the visitor's own presses.
+let audio = null, loud = false;
+function buzz({ deep = false, crisp = false, release = false }) {
+  if (!loud) return;
+  const now = audio.currentTime, length = deep ? 0.075 : 0.035, out = audio.createGain();
+  out.gain.value = (deep ? 0.6 : 0.4) * (release ? 0.5 : 1);
+  out.connect(audio.destination);
+  // The thump of the pad.
+  const body = audio.createOscillator(), fade = audio.createGain(), pitch = (deep ? 170 : 260) * (release ? 1.25 : 1);
+  body.type = "triangle";
+  body.frequency.setValueAtTime(pitch, now);
+  body.frequency.exponentialRampToValueAtTime(pitch * 0.35, now + length);
+  fade.gain.setValueAtTime(1, now);
+  fade.gain.exponentialRampToValueAtTime(0.001, now + length);
+  body.connect(fade).connect(out);
+  body.start(now);
+  body.stop(now + length);
+  // The tick on top: short and bright when crisp, dull when soft.
+  const samples = audio.createBuffer(1, audio.sampleRate * 0.012, audio.sampleRate), data = samples.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 4;
+  const tick = audio.createBufferSource(), filter = audio.createBiquadFilter();
+  tick.buffer = samples;
+  filter.type = "lowpass";
+  filter.frequency.value = crisp ? 7000 : 900;
+  tick.connect(filter).connect(out);
+  tick.start(now);
+}
+document.addEventListener("buzz", (e) => buzz(e.detail));
+
 // Runs `frame(dt)` only while `el` is on screen.
 function whileVisible(el, frame) {
   let id = 0, last = 0;
@@ -48,14 +88,8 @@ function makePad(el) {
       const harder = next > level;
       level = next;
       el.dataset.level = level;
-      if (harder && !still.matches) for (const finger of fingers) {
-        if (!finger.classList.contains("on")) continue;
-        const wave = document.createElement("i");
-        wave.className = "wave";
-        wave.style.cssText = `left:${finger.style.left};top:${finger.style.top}`;
-        plate.append(wave);
-        wave.animate([{ transform: "scale(.5)", opacity: 1 }, { transform: `scale(${level === 2 ? 6 : 3.6})`, opacity: 0 }],
-          { duration: level === 2 ? 620 : 420, easing: "cubic-bezier(.1,.7,.3,1)" }).onfinish = () => wave.remove();
+      if (harder) for (const { classList, style } of fingers) {
+        if (classList.contains("on")) ring(plate, style.left, style.top, level === 2);
       }
       return level;
     },
@@ -93,6 +127,7 @@ function makeDesk(el) {
     },
     grab() { held = desk.under(); desk.raise(held); held?.el.classList.add("held"); },
     drop() { held?.el.classList.remove("held"); held = null; },
+    ring(deep) { ring(el, arrow.style.left, arrow.style.top, deep); },
     page(by) { web.dataset.page = clamp(Number(web.dataset.page) + by, 0, 2); },
     reset() {
       desk.drop();
@@ -107,17 +142,27 @@ function makeDesk(el) {
   return desk;
 }
 
+// Straight up from a force click is one release.
+let eased = -1e9;
+function sound(level, before) {
+  const release = level < before, now = performance.now();
+  if (release && level === 0 && now - eased < 150) return;
+  if (release && before === 2) eased = now;
+  buzz({ deep: Math.max(level, before) === 2, release });
+}
+
 // 1. The trackpad at the top. It plays by itself until you take it.
 {
   const scene = $("#play"), pad = makePad($(".pad3d", scene)), desk = makeDesk($(".desk", scene)), say = $("#say");
-  // Time, place and pressure. The window ends where it started, so it can repeat.
+  // Time, place and pressure. The same place in the middle of a window clicks with a
+  // light press and moves the window with a harder one: no title bar needed.
+  // The window ends where it started, so this can repeat.
   const script = [
-    [0, 0.3, 0.3, 0], [900, 0.24, 0.24, 0], [1500, 0.24, 0.24, LIGHT], [1900, 0.24, 0.24, 0],
-    [2300, 0.76, 0.46, 0], [3100, 0.76, 0.46, DEEP], [3700, 0.5, 0.27, DEEP], [4700, 0.5, 0.27, 0],
-    [5500, 0.18, 0.62, 0], [6300, 0.18, 0.62, LIGHT], [6700, 0.18, 0.62, 0],
-    [7100, 0.62, 0.3, 0], [7900, 0.62, 0.3, DEEP], [8500, 0.88, 0.49, DEEP], [9500, 0.88, 0.49, 0], [10600, 0.3, 0.3, 0],
+    [0, 0.76, 0.7, 0], [1100, 0.76, 0.7, LIGHT], [1600, 0.76, 0.7, 0],
+    [2500, 0.76, 0.7, DEEP], [3200, 0.5, 0.45, DEEP], [4500, 0.5, 0.45, 0],
+    [5400, 0.5, 0.45, DEEP], [6100, 0.76, 0.7, DEEP], [7400, 0.76, 0.7, 0], [8200, 0.3, 0.3, 0],
   ];
-  const END = 10600, words = ["Resting: moves the pointer", "Click", "Force click: moves the window"];
+  const END = 9400, words = ["Resting: moves the pointer", "Click", "Force click: moves the window from anywhere"];
   let time = 0, x = 0.3, y = 0.3, p = 0, mine = false, down = 0, away = 0, level = 0;
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };
@@ -141,7 +186,9 @@ function makeDesk(el) {
       if (next === 2) desk.grab();
       else { desk.drop(); if (next > level) desk.raise(); }
       // Phones that can vibrate let you feel it.
+      if (next > level) desk.ring(next === 2);
       if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
+      if (mine) sound(next, level);
       level = next;
       say.textContent = words[level];
       say.dataset.level = level;
@@ -193,9 +240,10 @@ function makeDesk(el) {
     const finger = pad.fingers[0].getBoundingClientRect(), frame = view.getBoundingClientRect();
     view.style.setProperty("--x", `${finger.x + finger.width / 2 - frame.x}px`);
     view.style.setProperty("--y", `${finger.y + finger.height / 2 - frame.y}px`);
-    const level = pad.press(p);
+    const before = Number(view.dataset.level), level = pad.press(p);
     if (level === null) return;
     view.dataset.level = level;
+    sound(level, before);
     if (level && !still.matches) {
       const far = level * 5;
       $(".sink-body", view).animate([0, far, -far * 0.7, far * 0.4, 0].map((y) => ({ transform: `translateY(${y}px)` })), 170);
@@ -230,18 +278,21 @@ function makeDesk(el) {
     buttons.forEach((other) => other.setAttribute("aria-pressed", other === button));
     pad.press(0);
     desk.reset();
-    desk.move(...(name === "Move window" ? [0.7, 0.47] : [0.25, 0.4]));
+    desk.move(...(name === "Move window" ? [0.76, 0.7] : [0.25, 0.4]));
     pad.place(hands[hand]);
     if (!await next(650)) return;
     pad.press([0, LIGHT, DEEP][kind]);
+    if (kind) desk.ring(kind === 2);
+    if (kind && chosen) sound(kind, 0);
     act[name]();
     if (name === "Move window") {
       if (!await next(300)) return;
-      desk.move(0.5, 0.34);
+      desk.move(0.54, 0.5);
       pad.place(hands[hand].map(([x, y]) => [x - 0.12, y - 0.1]));
     }
     if (!await next(900)) return;
     pad.press(0);
+    if (kind && chosen) sound(0, kind);
     desk.drop();
     if (!await next(1100)) return;
     if (!chosen && !paused && visible) play(buttons[(buttons.indexOf(button) + 1) % buttons.length]);
@@ -309,4 +360,12 @@ pauses.forEach((button) => button.addEventListener("click", () => {
   document.dispatchEvent(new Event("motion"));
 }));
 label();
+
+const speakers = document.querySelectorAll(".sound");
+speakers.forEach((button) => button.addEventListener("click", () => {
+  loud = !loud;
+  audio ??= new AudioContext();
+  audio.resume().then(() => buzz({}));
+  speakers.forEach((other) => { other.textContent = loud ? "Turn off sound" : "Turn on sound"; });
+}));
 }

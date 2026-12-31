@@ -51,7 +51,7 @@
           <div class="sheet click"></div>
           <div class="sheet top"><button class="plate" type="button" aria-label="Try the trackpad. Arrow keys move the pointer. Space clicks. Hold Space for a force click."></button></div>
         </div>
-      <div class="say"><strong id="say" data-level="0">Resting: moves the pointer</strong><span>Use this trackpad. Click it, or hold for a force click.</span><button type="button" class="pause">Pause animations</button></div>
+      <div class="say"><strong id="say" data-level="0">Resting: moves the pointer</strong><span>Use this trackpad. Click it, or hold for a force click.</span><span class="switches"><button type="button" class="sound">Turn on sound</button><button type="button" class="pause">Pause animations</button></span></div>
     </div>
   </section>
 
@@ -61,6 +61,7 @@
       <div class="wrap sink-body">
         <div>
           <h2 id="sink-title">Scroll to press harder</h2>
+          <button type="button" class="sound">Turn on sound</button>
           <ol class="levels">
             <li>Rest<small>Moves the pointer</small></li>
             <li>Click<small>Left click, or any action you choose</small></li>
@@ -98,7 +99,7 @@
         <label><input type="radio" name="quiet" value="false"><span>Crisp</span></label>
       </fieldset>
       <div class="code"><button type="button" data-copy="config">Copy</button><pre id="config" tabindex="0" aria-label="Config file for this example"></pre></div>
-      <p class="small-print">This demo does not change your trackpad settings.</p>
+      <p class="small-print">This demo does not change your trackpad settings. <button type="button" class="sound">Turn on sound</button></p>
     </form>
   </section>
 
@@ -133,7 +134,7 @@
         </div>
         <div class="desk"></div>
       </div>
-      <p class="map-hint">Choose an action to see it. <button type="button" class="pause">Pause animations</button></p>
+      <p class="map-hint">Choose an action to see it. <button type="button" class="sound">Turn on sound</button> <button type="button" class="pause">Pause animations</button></p>
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
         <tbody>

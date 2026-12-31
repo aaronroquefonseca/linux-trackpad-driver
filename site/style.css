@@ -78,7 +78,10 @@ div.plate { pointer-events: none; }
 [data-level="1"] > .top .finger { background: #ee7657; box-shadow: 0 0 0 .8cqw #ee765755; }
 [data-level="2"] > .top .finger { background: #e06a94; box-shadow: 0 0 0 1.4cqw #e06a9455; }
 .wave { border: 3px solid #ee7657; }
-[data-level="2"] > .top .wave { border-color: #e06a94; border-width: 5px; }
+.wave.deep { border-color: #e06a94; border-width: 5px; }
+.desk > .wave { z-index: 99; width: 4%; margin: -2%; }
+.switches { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.map-hint .sound { margin-inline: 8px 10px; }
 
 .desk { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border: .9cqw solid light-dark(#1d1d20, #4a484f); border-radius: 2.4cqw; background: radial-gradient(circle at 78% 112%, #ee7657 0 34%, #c4502f 34.2% 50%, #a8436a 50.2% 68%, #74243f 68.2%); }
 .desk::before { content: ""; position: absolute; inset: 0 0 auto; height: 4.5%; background: #1d1d20cc; }
@@ -117,7 +120,7 @@ div.plate { pointer-events: none; }
 .menu i { display: block; height: 1.3cqw; margin: .8cqw 0; border-radius: 9px; background: currentColor; }
 .menu i:first-child { background: var(--button); }
 .arrow { position: absolute; z-index: 100; width: 4cqw; margin: -.4cqw; overflow: visible; fill: #1d1d20; stroke: #fff; stroke-width: 1.4; paint-order: stroke; }
-.pause { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
+.pause, .sound { padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 
 #play { margin-right: -2vw; }
 #play .desk { width: 84%; margin-left: 13%; transform: rotateY(-15deg) rotateX(5deg) rotateZ(1deg); }
@@ -126,7 +129,7 @@ div.plate { pointer-events: none; }
 .say strong { grid-column: 1 / -1; color: var(--fg); font-size: 1.25rem; }
 .say [data-level="1"] { color: var(--click); }
 .say [data-level="2"] { color: var(--force); }
-.say span { padding: 6px 0; }
+.say span:not(.switches) { padding: 6px 0; }
 
 #sink { height: 380vh; margin-inline: calc(50% - 50vw); }
 .sink-view { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; display: grid; align-items: center; background: var(--tile); transition: color .25s; }
