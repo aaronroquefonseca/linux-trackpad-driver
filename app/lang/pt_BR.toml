@@ -593,6 +593,64 @@
 "Saved as {file}." = "Salvo como {file}."
 "Could not save it: {reason}" = "Não foi possível salvar: {reason}"
 
+## Both tests, and the press test
+
+# Lists in full what a recording has.
+"Exactly what is in the file" = "O que há exatamente no arquivo"
+"It is plain text: you can read it before you share it." = "É texto simples: você pode ler antes de compartilhar."
+"Your fingers" = "Seus dedos"
+"Around 100 times a second while the test runs: how many touch the trackpad, how hard each one presses, and whether that counts as a click or a force click. Not where they are." = "Cerca de 100 vezes por segundo durante o teste: quantos dedos tocam o trackpad, a pressão de cada um e se isso conta como clique ou clique forte. Não a posição deles."
+"The test" = "O teste"
+"What it asked for and when, what you pressed or dropped in its window, and where the pointer was in there." = "O que ele pediu e quando, o que você clicou ou soltou na janela dele e onde o ponteiro estava nela."
+"What it asked for and when, what came out, how you said it felt, and what you marked as not meant." = "O que ele pediu e quando, o que aconteceu, o que você achou e o que marcou como sem querer."
+"Your setup" = "Seu equipamento"
+"The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME." = "O modelo do trackpad, se você usa USB ou Bluetooth, quantas vezes por segundo ele envia dados, as versões do app e do driver e qual ambiente de trabalho você usa, como o GNOME."
+"Your settings" = "Suas configurações"
+"The numbers and switches for the pointer, clicks, force clicks and buzz. Not the actions and shortcuts you chose." = "Os valores do ponteiro, dos cliques, dos cliques fortes e da vibração. Não as ações nem os atalhos que você escolheu."
+"Not in it" = "O que não está nele"
+"Your name, the trackpad’s name and serial number, keys, other apps, and anything from before or after the test. Only the file’s name has the date and time." = "Seu nome, o nome e o número de série do trackpad, as teclas que você pressiona, outros apps, nem nada de antes ou depois do teste. A data e a hora só aparecem no nome do arquivo."
+# The press test: many quick presses on whatever tile lights up.
+"Press Test" = "Teste de pressão"
+"Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes." = "Muitos cliques e cliques fortes rápidos, com um novo jeito de dar cliques fortes que precisa de ajustes. Cerca de quatro minutos."
+"This test needs a Magic Trackpad." = "Para fazer este teste, você precisa de um Magic Trackpad."
+# Titles and texts of the pages before each round. Apart from the last hint further down, they must not say how to press.
+"Press the Way You Always Do" = "Clique como sempre"
+"Click, double-click or force click whatever lights up. For a force click, keep pressing until you feel a second click. There is no right or wrong way." = "Clique, clique duas vezes ou dê um clique forte no que acender. Para um clique forte, continue pressionando até sentir um segundo clique. Não existe jeito certo ou errado."
+"What you do" = "O que você vai fazer"
+"Four rounds, about four minutes: as always, a little practice, mixed, and once with another click pressure. After most of them it asks how that felt." = "Quatro rodadas, cerca de quatro minutos: como sempre, um pouco de prática, tudo misturado e uma com outra pressão de clique. Depois de quase todas, ele pergunta o que você achou."
+"What it is for" = "Para que serve"
+"A new way to force click that skips the click before it. It has to tell early what a press will be, and people press differently." = "Para um novo jeito de dar cliques fortes que pula o clique anterior. Ele precisa reconhecer logo o que você vai fazer, e cada pessoa pressiona de um jeito."
+"Start" = "Começar"
+# Button to the next round.
+"Go On" = "Continuar"
+"Straight to a Force Click" = "Direto ao clique forte"
+"From now on, a force click can skip the click before it. Then you feel one click instead of two. Try to find out how." = "A partir de agora, um clique forte pode pular o clique anterior. Aí você sente um clique em vez de dois. Tente descobrir como."
+"Now Mixed Again" = "Agora, tudo misturado"
+"The same as at the start. Go straight to the force click when you can, and do not worry when it does not work." = "Igual ao começo. Vá direto ao clique forte quando conseguir e não se preocupe se não der certo."
+"One Last Round" = "Uma última rodada"
+"Clicking takes a different pressure this time." = "Desta vez, a pressão do clique é diferente."
+# On a tile, beside Click and Force click.
+"Double-click" = "Clique duplo"
+# Button: the last press did something else than the person wanted.
+"That’s Not What I Meant" = "Não era o que eu queria"
+"Noted, thank you." = "Anotado, obrigado."
+# How a try in the practice round went.
+"Straight there!" = "Direto!"
+"It clicked first." = "Primeiro houve um clique."
+# The only hint on how to press, after some tries without it.
+"It clicked first. Press through in one go, without a stop." = "Primeiro houve um clique. Pressione até o fundo de uma vez, sem parar."
+"That was a click. Press deeper." = "Isso foi um clique. Pressione mais."
+# {result} is one of the sentences above, for example: Straight there! 3 of 4 so far.
+"{result} {count} of {all} so far." = "{result} Até agora, {count} de {all}."
+# Asked after a round, with the five answers below.
+"How Did That Feel?" = "O que você achou?"
+"Only the clicking itself, not the test." = "Só os cliques, não o teste."
+"Bad" = "Ruim"
+"Not great" = "Não muito bom"
+"Good" = "Bom"
+"Great" = "Ótimo"
+"Your settings are back as they were. Save the recording, and attach it where you were asked for it." = "Suas configurações voltaram a ser como antes. Salve o registro e anexe onde ele foi pedido."
+
 ## Keys, colors, groups and kinds of trackpad
 
 # Keys, as they are called in your language. The ones on the keyboard picture have little space. Alt, Alt Gr, Ctrl, Super, Tab and Esc usually stay.

@@ -1,11 +1,9 @@
 //! The press test: many quick clicks and force clicks, first as always, then
 //! with the direct force click. Its recordings are for tuning that one.
-//!
-//! Its texts are not translated yet.
 
 use super::test::{
-    about, facts, in_the_file, now, problem, save_recording, test_settings, Recorder,
-    IN_FILE_FINGERS, IN_FILE_SETTINGS, IN_FILE_SETUP, NOT_IN_FILE,
+    about, facts, in_file_fingers, in_file_settings, in_file_setup, in_the_file, not_in_file, now,
+    problem, save_recording, test_settings, Recorder,
 };
 use super::widgets::column;
 use super::Ctx;
@@ -38,9 +36,9 @@ enum Do {
 impl Do {
     fn text(self) -> &'static str {
         match self {
-            Do::Click => "Click",
-            Do::Double => "Double-click",
-            Do::Force => "Force click",
+            Do::Click => tr!("Click"),
+            Do::Double => tr!("Double-click"),
+            Do::Force => tr!("Force click"),
         }
     }
 
@@ -56,8 +54,6 @@ impl Do {
 
 struct Part {
     name: &'static str,
-    title: &'static str,
-    text: &'static str,
     count: usize,
     is_direct: bool,
     /// Only force clicks, and it tells how each of them went.
@@ -66,11 +62,31 @@ struct Part {
     is_other: bool,
 }
 
+/// The title and the text of the page before each part.
+fn introduction(part: usize) -> (&'static str, &'static str) {
+    match part {
+        0 => (
+            tr!("Press the Way You Always Do"),
+            tr!("Click, double-click or force click whatever lights up. For a force click, keep pressing until you feel a second click. There is no right or wrong way."),
+        ),
+        1 => (
+            tr!("Straight to a Force Click"),
+            tr!("From now on, a force click can skip the click before it. Then you feel one click instead of two. Try to find out how."),
+        ),
+        2 => (
+            tr!("Now Mixed Again"),
+            tr!("The same as at the start. Go straight to the force click when you can, and do not worry when it does not work."),
+        ),
+        _ => (
+            tr!("One Last Round"),
+            tr!("Clicking takes a different pressure this time."),
+        ),
+    }
+}
+
 const PARTS: [Part; 4] = [
     Part {
         name: "as always",
-        title: "Press the Way You Always Do",
-        text: "Click, double-click or force click whatever lights up. For a force click, keep pressing until you feel a second click. There is no right or wrong way.",
         count: 60,
         is_direct: false,
         is_practice: false,
@@ -78,8 +94,6 @@ const PARTS: [Part; 4] = [
     },
     Part {
         name: "practice",
-        title: "Straight to a Force Click",
-        text: "From now on, a force click can skip the click before it. Then you feel one click instead of two. Try to find out how.",
         count: 10,
         is_direct: true,
         is_practice: true,
@@ -87,8 +101,6 @@ const PARTS: [Part; 4] = [
     },
     Part {
         name: "direct",
-        title: "Now Mixed Again",
-        text: "The same as at the start. Go straight to the force click when you can, and do not worry when it does not work.",
         count: 60,
         is_direct: true,
         is_practice: false,
@@ -96,8 +108,6 @@ const PARTS: [Part; 4] = [
     },
     Part {
         name: "other pressure",
-        title: "One Last Round",
-        text: "Clicking takes a different pressure this time.",
         count: 30,
         is_direct: true,
         is_practice: false,
@@ -170,10 +180,10 @@ pub fn open(ctx: &Ctx) {
     }
     let pad = ctx.read(|s| s.pad().clone());
     if pad.pressure != Pressure::Magic {
-        return ctx.say("This test needs a Magic Trackpad.");
+        return ctx.say(tr!("This test needs a Magic Trackpad."));
     }
     if !ctx.read(|s| s.settings.catalog.specs.contains_key("force.direct_rise")) {
-        return ctx.say("This test needs a newer driver.");
+        return ctx.say(tr!("This test needs a newer driver"));
     }
     let label = |class: &str| gtk::Label::builder().css_classes([class]).build();
     let about = about(ctx, "press", &pad, &test_settings(ctx, &pad));
@@ -181,6 +191,9 @@ pub fn open(ctx: &Ctx) {
         let tile = label("title-2");
         tile.set_hexpand(true);
         tile.set_vexpand(true);
+        // For a narrow window.
+        tile.set_wrap(true);
+        tile.set_justify(gtk::Justification::Center);
         tile.add_css_class("thing");
         tile.add_css_class("tile");
         tile
@@ -204,7 +217,7 @@ pub fn open(ctx: &Ctx) {
         note: label("dim-label"),
         said: label("heading"),
         wrong: gtk::Button::builder()
-            .label("That’s Not What I Meant")
+            .label(tr!("That’s Not What I Meant"))
             .halign(gtk::Align::Center)
             .css_classes(["pill"])
             .build(),
@@ -249,7 +262,7 @@ pub fn open(ctx: &Ctx) {
             t.record
                 .borrow_mut()
                 .add(now(), json!({ "not_meant": true }));
-            t.said.set_label("Noted, thank you.");
+            t.said.set_label(tr!("Noted, thank you."));
         }
     });
 
@@ -258,7 +271,7 @@ pub fn open(ctx: &Ctx) {
     view.add_top_bar(&test.progress);
     view.set_content(Some(&test.stack));
     let dialog = adw::Dialog::builder()
-        .title("Press Test")
+        .title(tr!("Press Test"))
         .content_width(820)
         .content_height(620)
         .presentation_mode(adw::DialogPresentationMode::Floating)
@@ -346,11 +359,10 @@ impl Test {
 
     fn introduce(self: &Rc<Self>) {
         self.apply();
-        let part = &PARTS[self.part.get()];
         let start = pill(if self.part.get() == 0 {
-            "Start"
+            tr!("Start")
         } else {
-            "Go On"
+            tr!("Go On")
         });
         let t = Rc::downgrade(self);
         start.connect_clicked(move |_| t.upgrade().iter().for_each(|t| t.start()));
@@ -358,28 +370,29 @@ impl Test {
         if self.part.get() == 0 {
             let list = facts(&[
                 (
-                    "What you do",
-                    "Four rounds, about four minutes: as always, a little practice, mixed, and once with another click pressure. After most of them it asks how that felt.",
+                    tr!("What you do"),
+                    tr!("Four rounds, about four minutes: as always, a little practice, mixed, and once with another click pressure. After most of them it asks how that felt."),
                 ),
                 (
-                    "What it is for",
-                    "A new way to force click that skips the click before it. It has to tell early what a press will be, and people press differently.",
+                    tr!("What it is for"),
+                    tr!("A new way to force click that skips the click before it. It has to tell early what a press will be, and people press differently."),
                 ),
             ]);
             list.append(&in_the_file(&[
-                IN_FILE_FINGERS,
+                in_file_fingers(),
                 (
-                    "The test",
-                    "What it asked for and when, what came out, how you said it felt, and what you marked as not meant.",
+                    tr!("The test"),
+                    tr!("What it asked for and when, what came out, how you said it felt, and what you marked as not meant."),
                 ),
-                IN_FILE_SETUP,
-                IN_FILE_SETTINGS,
-                NOT_IN_FILE,
+                in_file_setup(),
+                in_file_settings(),
+                not_in_file(),
             ]));
             content.append(&list);
         }
         content.append(&start);
-        self.show_page(part.title, part.text, &content);
+        let (title, text) = introduction(self.part.get());
+        self.show_page(title, text, &content);
     }
 
     fn start(&self) {
@@ -411,8 +424,11 @@ impl Test {
             Do::Force => "asked-force",
             _ => "asked",
         });
-        self.note
-            .set_label(&format!("{} of {}", self.at.get() + 1, part.count));
+        self.note.set_label(&tr!(
+            "{number} of {all}",
+            number = self.at.get() + 1,
+            all = part.count
+        ));
         let before: usize = PARTS[..self.part.get()].iter().map(|p| p.count).sum();
         let all: usize = PARTS.iter().map(|p| p.count).sum();
         self.progress
@@ -456,15 +472,16 @@ impl Test {
         let how = match press {
             Press {
                 is_straight: true, ..
-            } => "Straight there!",
-            Press { forces: 0, .. } => "That was a click. Press deeper.",
-            _ if self.at.get() < HINT_AFTER => "It clicked first.",
-            _ => "It clicked first. Press through in one go, without a stop.",
+            } => tr!("Straight there!"),
+            Press { forces: 0, .. } => tr!("That was a click. Press deeper."),
+            _ if self.at.get() < HINT_AFTER => tr!("It clicked first."),
+            _ => tr!("It clicked first. Press through in one go, without a stop."),
         };
-        self.said.set_label(&format!(
-            "{how} {} of {} so far.",
-            self.straight.get(),
-            self.at.get()
+        self.said.set_label(&tr!(
+            "{result} {count} of {all} so far.",
+            result = how,
+            count = self.straight.get(),
+            all = self.at.get()
         ));
     }
 
@@ -473,9 +490,15 @@ impl Test {
             .spacing(12)
             .halign(gtk::Align::Center)
             .build();
-        for (i, name) in ["Bad", "Not great", "OK", "Good", "Great"]
-            .into_iter()
-            .enumerate()
+        for (i, name) in [
+            tr!("Bad"),
+            tr!("Not great"),
+            tr!("OK"),
+            tr!("Good"),
+            tr!("Great"),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let answer = gtk::Button::builder()
                 .label(name)
@@ -490,8 +513,8 @@ impl Test {
             });
             answers.append(&answer);
         }
-        let text = "Only the clicking itself, not the test.";
-        self.show_page("How Did That Feel?", text, &answers);
+        let text = tr!("Only the clicking itself, not the test.");
+        self.show_page(tr!("How Did That Feel?"), text, &answers);
     }
 
     fn next_part(self: &Rc<Self>) {
@@ -503,15 +526,15 @@ impl Test {
         // The settings come back already, not only when the window closes.
         self.ctx.link.test_settings.take();
         self.ctx.push();
-        let save = pill("Save Recording…");
+        let save = pill(tr!("Save Recording…"));
         let t = Rc::downgrade(self);
         save.connect_clicked(move |_| {
             if let Some(t) = t.upgrade() {
                 save_recording(&t.ctx, "press-test", &t.record.borrow(), &t.page);
             }
         });
-        let text = "Your settings are back as they were. Save the recording, and attach it where you were asked for it.";
-        self.show_page("Done, Thank You!", text, &save);
+        let text = tr!("Your settings are back as they were. Save the recording, and attach it where you were asked for it.");
+        self.show_page(tr!("Done, Thank You!"), text, &save);
     }
 }
 
