@@ -102,7 +102,7 @@ fn uses(pad: &Trackpad, key: &str) -> bool {
         "enhanced_clicks" | "pointer" | "slide" => true,
         "click" => magic || !matches!(rest, "sensitivity" | "margin"),
         "force" => match rest {
-            "force_offset" | "click_wait_ms" => magic,
+            "force_offset" | "direct_speed" | "direct_offset" => magic,
             "combo_stagger_ms" => true,
             _ => pressure,
         },

@@ -55,8 +55,9 @@ pub const MAX_PINCH_DISTANCE_MM: u16 = 30;
 pub const MIN_SINGLE_RELEASE_MS: u16 = 50;
 pub const MAX_SINGLE_RELEASE_MS: u16 = 1000;
 
-/// Upper bound for `[force] click_wait_ms`: a later click feels broken.
-pub const MAX_CLICK_WAIT_MS: u16 = 100;
+/// Upper bound for `[force] direct_speed`: a finger that lands with full
+/// pressure is about three times as quick.
+pub const MAX_DIRECT_SPEED: u16 = 1000;
 /// Shared force arming threshold (`sensitivity + force_offset`, `u16` so
 /// `255 + offset` never overflows; thresholds above 255 simply never fire
 /// against a `u8` pressure byte). Clamps mirror the press path (`1..=255`,
@@ -351,9 +352,12 @@ pub struct ForceConfig {
     /// Example owner tune `130` with `sensitivity 30` fires at 160.
     #[serde(default)]
     pub force_offset: u16,
-    /// How long the click waits, in milliseconds, for the press to become a
-    /// force click. Then it is not sent. `0` (default) sends it at once.
-    pub click_wait_ms: u16,
+    /// A press this quick, in pressure per 100 ms when it gets to the click,
+    /// is a force click without the click before it. `0` (default) disables.
+    pub direct_speed: u16,
+    /// Where such a press becomes a force click, above `sensitivity`: less deep
+    /// than `force_offset`, as it is clear that it is meant.
+    pub direct_offset: u16,
     /// Force-level finger-count actions. Defaults all `none`.
     /// Each also accepts `{ action = "...", stagger_ms = 0..=500 }`.
     #[serde(default = "default_action_none")]
@@ -659,7 +663,8 @@ impl Default for ForceConfig {
     fn default() -> Self {
         Self {
             force_offset: 0,
-            click_wait_ms: 0,
+            direct_speed: 0,
+            direct_offset: 50,
             force_1: default_action_none(),
             force_2: default_action_none(),
             force_3: default_action_none(),
@@ -1126,10 +1131,16 @@ impl Config {
                 self.force.combo_stagger_ms
             );
         }
-        if self.force.click_wait_ms > MAX_CLICK_WAIT_MS {
+        if !(1..=MAX_BYTE_VALUE).contains(&self.force.direct_offset) {
             anyhow::bail!(
-                "invalid [force] click_wait_ms {} (want 0..={MAX_CLICK_WAIT_MS}, 0 = no wait)",
-                self.force.click_wait_ms
+                "invalid [force] direct_offset {} (want 1..={MAX_BYTE_VALUE})",
+                self.force.direct_offset
+            );
+        }
+        if self.force.direct_speed > MAX_DIRECT_SPEED {
+            anyhow::bail!(
+                "invalid [force] direct_speed {} (want 0..={MAX_DIRECT_SPEED}, 0 = disabled)",
+                self.force.direct_speed
             );
         }
         if self.force.force_offset > MAX_BYTE_VALUE {
