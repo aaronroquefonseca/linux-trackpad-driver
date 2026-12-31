@@ -581,16 +581,18 @@ fn combos_and_slides_on_a_clickpad_use_the_mouse() {
     assert_eq!(sent, [vec![], click(BTN_LEFT), ONE_FRAME.to_vec()]);
 }
 
-/// Two or more fingers press, then all move right by `step` per frame.
-/// Returns the pointer node's X positions and shown finger counts from there.
-fn drag_on_clickpad(cfg: &Config, count: u8, step: i32) -> (Vec<i32>, Vec<u16>) {
+/// Fingers `x` positions per frame, from the third frame on; the first two press
+/// with the first positions. Returns what the pointer node shows from there: the
+/// X positions of slot 0 and the tool bits.
+fn drag_on_clickpad(cfg: &Config, positions: &[Vec<(u8, i32)>]) -> (Vec<i32>, Vec<u16>) {
     let sinks = TestSinks::new();
-    let at = |pressure: u8, moved: i32| {
-        let fingers = (0..count).map(|id| finger(id, pressure, i32::from(id) * 1000 + moved, 0));
+    let at = |pressure: u8, fingers: &[(u8, i32)]| {
+        let fingers = fingers.iter().map(|&(id, x)| finger(id, pressure, x, 0));
         Ok(Some(frame(fingers.collect(), 0)))
     };
-    let mut script = vec![at(10, 0), at(200, 0), at(200, 0)];
-    script.extend((1..=10).map(|i| at(200, i * step)));
+    let first = &positions[0];
+    let mut script = vec![at(10, first), at(200, first), at(200, first)];
+    script.extend(positions.iter().map(|fingers| at(200, fingers)));
     let frames = script.len();
     let mut px = ClickProxy::new(
         settings(true),
@@ -611,9 +613,7 @@ fn drag_on_clickpad(cfg: &Config, count: u8, step: i32) -> (Vec<i32>, Vec<u16>) 
     }
     let events = sinks.pointer.events.lock().unwrap();
     let sent = &events[before..];
-    let x = sent
-        .iter()
-        .filter(|e| (e.0, e.1) == (EV_ABS, ABS_MT_POSITION_X));
+    let x = sent.iter().filter(|e| (e.0, e.1) == (EV_ABS, ABS_X));
     let tools = sent
         .iter()
         .filter(|e| e.0 == EV_KEY && e.2 == 1 && e.1 != BTN_TOUCH);
@@ -626,17 +626,201 @@ fn drag_on_clickpad(cfg: &Config, count: u8, step: i32) -> (Vec<i32>, Vec<u16>) 
 fn fingers_holding_a_mouse_button_drag_instead_of_scrolling() {
     let mut cfg = Config::default();
     cfg.pointer.output_rate_hz = Some(0);
-    for count in [2, 3] {
+    let mm = POSITION_RES_X;
+    // `moving` of `count` fingers move, the others rest.
+    let stroke = |count: u8, moving: u8, step: i32| -> Vec<Vec<(u8, i32)>> {
+        let at = |id: u8, i: i32| i32::from(id) * 1000 + if id < moving { i * step } else { 0 };
+        (0..=10)
+            .map(|i| (0..count).map(|id| (id, at(id, i))).collect())
+            .collect()
+    };
+    for (count, moving) in [(2, 2), (2, 1), (3, 3), (3, 1)] {
         // 1 mm per frame: one frame of rest, then the pointer follows.
-        let (x, tools) = drag_on_clickpad(&cfg, count, POSITION_RES_X);
-        assert_eq!(tools, [BTN_TOOL_FINGER], "{count}");
-        assert_eq!(x.last().unwrap() - x[0], 9 * POSITION_RES_X, "{count}");
+        let (x, tools) = drag_on_clickpad(&cfg, &stroke(count, moving, mm));
+        assert_eq!(tools, [BTN_TOOL_FINGER], "{count} {moving}");
+        assert_eq!(x.last().unwrap() - x[0], 9 * mm, "{count} {moving}");
     }
     // A trembling finger, 1 mm in all, does not move the pointer.
-    let (x, _) = drag_on_clickpad(&cfg, 2, POSITION_RES_X / 10);
+    let (x, _) = drag_on_clickpad(&cfg, &stroke(2, 2, mm / 10));
     assert!(x.iter().all(|&at| at == x[0]), "{x:?}");
     // Asking for the real count keeps the two fingers.
     cfg.spoof.click.insert(2, 2);
-    let (_, tools) = drag_on_clickpad(&cfg, 2, POSITION_RES_X);
+    let (_, tools) = drag_on_clickpad(&cfg, &stroke(2, 2, mm));
     assert_eq!(tools, [BTN_TOOL_DOUBLETAP]);
+}
+
+#[test]
+fn a_drag_never_runs_out_of_room() {
+    let mut cfg = Config::default();
+    cfg.pointer.output_rate_hz = Some(0);
+    // Both fingers across the whole pad.
+    let both = (0..=60).map(|i| vec![(0, -3600 + i * 100), (1, -2600 + i * 100)]);
+    // Two hold, a third strokes 100 mm to the right, three times. Then two more
+    // land one after the other.
+    let hold = [(0, -3000), (1, -2500)];
+    let stroke = (0..=48).map(|i| [&hold[..], &[(2, -1400 + i * 100)]].concat());
+    let mut strokes = vec![hold.to_vec()];
+    for _ in 0..3 {
+        strokes.extend(stroke.clone());
+        strokes.push(hold.to_vec());
+    }
+    strokes.push([&hold[..], &[(2, 3000)]].concat());
+    strokes.push([&hold[..], &[(2, 3000), (3, -500)]].concat());
+    // One stroke has room anyway, as the shown contact is where a finger is.
+    for (positions, travel, resets) in [(both.collect::<Vec<_>>(), 6000, 0), (strokes, 3 * 4800, 3)]
+    {
+        let (x, tools) = drag_on_clickpad(&cfg, &positions);
+        // Going to another place shows four contacts, so it is not motion.
+        let steps: Vec<i32> = x.windows(2).map(|x| x[1] - x[0]).collect();
+        let back = steps.iter().filter(|&&step| step < 0).count();
+        let four = tools
+            .iter()
+            .filter(|&&tool| tool == BTN_TOOL_QUADTAP)
+            .count();
+        assert!(four <= resets && back <= 2 * four, "{four} {steps:?}");
+        assert!(!tools.contains(&BTN_TOOL_DOUBLETAP));
+        let moved: i32 = steps.iter().filter(|&&step| step == 100).sum();
+        // Lost: the rest before the start and a report or two each time.
+        assert!(
+            moved >= travel - 100 - 300 * four as i32,
+            "{moved} {steps:?}"
+        );
+        assert!(
+            steps.iter().all(|&step| step <= 100 || step > 400),
+            "{steps:?}"
+        );
+    }
+}
+
+#[test]
+fn a_drag_follows_one_finger() {
+    let mut cfg = Config::default();
+    cfg.pointer.output_rate_hz = Some(0);
+    let mm = POSITION_RES_X;
+    let moved = |positions: &[Vec<(u8, i32)>]| {
+        let (x, _) = drag_on_clickpad(&cfg, positions);
+        (x.last().unwrap() - x[0], x)
+    };
+    // Uneven fingers, each ahead in turn: neither adds to the other.
+    let uneven = |i: i32| vec![(0, i * mm + i % 2 * mm / 2), (1, 1000 + i * mm)];
+    let (sum, x) = moved(&(0..=20).map(uneven).collect::<Vec<_>>());
+    assert!((18 * mm..=20 * mm).contains(&sum), "{x:?}");
+    // The trackpad saw two fingers as one contact in between. It jumps when
+    // they part, and back when they meet.
+    let hop = [
+        vec![vec![(0, 0), (1, 1000)]; 3],
+        vec![vec![(0, -4 * mm), (1, 1000), (2, 4 * mm)]; 3],
+        vec![vec![(0, 0), (1, 1000)]; 3],
+    ];
+    let (_, x) = moved(&hop.concat());
+    assert!(x.iter().all(|&at| at == x[0]), "{x:?}");
+    // Also in the middle of a drag, and when the followed finger lifts.
+    let mut drag: Vec<_> = (0..=10)
+        .map(|i| vec![(0, i * mm), (1, 1000 + i * mm)])
+        .collect();
+    drag.extend((11..=20).map(|i| vec![(1, 1000 + 4 * mm + i * mm)]));
+    let (sum, x) = moved(&drag);
+    assert!((17 * mm..=20 * mm).contains(&sum), "{x:?}");
+    assert!(x.windows(2).all(|x| x[1] - x[0] <= mm), "{x:?}");
+}
+
+/// Two fingers rest at the right while the pressure changes; how far the one
+/// shown contact strays, and the buttons on the pointer node.
+fn hold_with_pressures(cfg: &Config, pressures: &[u8]) -> (i32, Vec<(u16, u16, i32)>) {
+    let sinks = TestSinks::new();
+    let at = |&pressure: &u8| {
+        let fingers = [(0, 2000), (1, 3000)].map(|(id, x)| finger(id, pressure, x, 0));
+        Ok(Some(frame(fingers.to_vec(), 0)))
+    };
+    let mut px = ClickProxy::new(
+        settings(true),
+        SharedGrab(Arc::new(FakeGrab::ok())),
+        sinks.dual().with_clickpad(),
+        SharedHaptic(Arc::new(FakeHaptic::new())),
+        ScriptSource::new(pressures.iter().map(at).collect()),
+    );
+    px.set_pump_ready(true);
+    px.attach(&usb_ready("/dev/hidraw1"));
+    let t0 = std::time::Instant::now();
+    let (mut last, mut strayed) = (None, 0);
+    for i in 0..pressures.len() {
+        let before = sinks.pointer.events.lock().unwrap().len();
+        px.handle_frame_at(cfg, spaced_at(t0, i as u64)).unwrap();
+        let events = sinks.pointer.events.lock().unwrap();
+        let sent = &events[before..];
+        let one = sent.contains(&(EV_KEY, BTN_TOOL_FINGER, 1));
+        let x = sent.iter().rfind(|e| (e.0, e.1) == (EV_ABS, ABS_X));
+        let x = x.filter(|_| one).map(|e| e.2);
+        if let (Some(from), Some(to)) = (last, x) {
+            strayed = strayed.max(i32::abs(to - from));
+        }
+        last = x;
+    }
+    let events = sinks.pointer.events.lock().unwrap();
+    let buttons = [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE];
+    let buttons = events
+        .iter()
+        .filter(|e| e.0 == EV_KEY && buttons.contains(&e.1));
+    (strayed, buttons.copied().collect())
+}
+
+#[test]
+fn a_drag_goes_to_the_finger_only_when_out_of_room() {
+    let pad = PadGeometry::APPLE;
+    let mm = pad.y.resolution;
+    let top = pad.y.min + 5 * mm;
+    let at = |y0: i32, y1: i32| [finger(0, 200, 0, y0), finger(1, 200, 0, y1)];
+    let mut drag = ButtonDrag::new(&at(top, 0).iter().collect::<Vec<_>>(), &pad);
+    assert_eq!(drag.at, (0, pad.y.min + DRAG_EDGE_MM * mm));
+    let mut follow = |y0: i32, y1: i32, shown: i32| {
+        let fingers = at(y0, y1);
+        drag.follow(&fingers.iter().collect::<Vec<_>>(), Some((0, shown)), &pad);
+        (drag.leader, drag.recentered, drag.at.1)
+    };
+    // Not before the drag moves.
+    assert!(!follow(top, 0, top).1);
+    // Finger 1 is only a bit ahead, so finger 0 stays the one to follow.
+    assert_eq!(follow(top + 2 * mm, 3 * mm, 0).0, 0);
+    // Now only finger 1 moves: it takes over, and the contact goes to it.
+    assert_eq!(follow(top + 2 * mm, 5 * mm, top), (1, true, 5 * mm));
+    // Not twice in a row: with the same count shown, the jump would be motion.
+    assert!(!follow(top + 2 * mm, 5 * mm, top).1);
+    assert!(follow(top + 2 * mm, 5 * mm, top).1);
+    // Near the edge, but the finger is there too.
+    follow(top, top, 0);
+    assert!(!follow(top, top, top).1);
+}
+
+#[test]
+fn a_drag_takes_over_a_spoofed_single_contact_where_it_is() {
+    // Click, press through to force, ease off again.
+    let pressures = [10, 100, 100, 100, 240, 240, 240, 100, 100, 100];
+    for transition in ["cut", "continuous"] {
+        for spoofed in ["click", "force"] {
+            let mut cfg = Config::default();
+            cfg.pointer.output_rate_hz = Some(0);
+            cfg.force.force_offset = 130;
+            cfg.force.transition_mode = transition.to_string();
+            cfg.force.force_2 = "middle".into();
+            if spoofed == "click" {
+                cfg.spoof.click.insert(2, 1);
+            } else {
+                cfg.spoof.force.insert(2, 1);
+            }
+            let (strayed, _) = hold_with_pressures(&cfg, &pressures);
+            assert_eq!(strayed, 0, "{transition} {spoofed}");
+        }
+    }
+}
+
+#[test]
+fn a_left_click_with_two_fingers_stays_on_the_mouse_after_a_force_click() {
+    let mut cfg = Config::default();
+    cfg.click.click_2 = "left".into();
+    cfg.force.force_offset = 130;
+    cfg.force.transition_mode = "cut".to_string();
+    cfg.force.force_2 = "right".into();
+    let pressures = [10, 100, 100, 240, 240, 240, 100, 100, 100];
+    let (_, buttons) = hold_with_pressures(&cfg, &pressures);
+    assert_eq!(buttons, []);
 }
