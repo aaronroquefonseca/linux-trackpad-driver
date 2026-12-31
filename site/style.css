@@ -365,3 +365,18 @@ footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start
   .map td button { margin: -4px -6px; padding: 4px 6px; }
   .map kbd { display: block; width: fit-content; margin: 4px 0 0; white-space: normal; }
 }
+
+/* Keep the pressure levels and pad together on short screens. */
+@media (min-width: 540px) and (max-height: 820px), (min-width: 540px) and (min-aspect-ratio: 4/5) and (max-width: 1000px) {
+  .sink-body { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sink-pad { order: 0; width: min(100%, 91svh); justify-self: center; }
+  .sink-pad .pad3d { width: 76%; margin-top: 20%; }
+  .levels { margin-top: 2svh; }
+  .levels li { font-size: min(7vw, 11svh); margin-bottom: 2svh; }
+  .levels small { font-size: 1rem; margin-top: 3px; }
+}
+@media (max-width: 539px) and (max-height: 740px) {
+  .sink-pad { width: min(100%, 50svh); justify-self: center; }
+  .levels li { font-size: 6svh; margin-bottom: 1svh; }
+  .levels small { font-size: 1rem; margin-top: 2px; }
+}

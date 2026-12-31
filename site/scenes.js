@@ -169,6 +169,34 @@ function sound(level, before) {
   const goal = { x, y, p: 0 };
   const show = () => { pad.place([[x, y]]); desk.move(x, y); };
 
+  function updatePressure() {
+    const next = pad.press(p);
+    if (next !== null) {
+      if (next === 2) desk.grab();
+      else desk.drop();
+      if (next === 1 && level === 0) desk.raise();
+      // Phones that can vibrate let you feel it.
+      if (next > level) desk.ring(next === 2);
+      if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
+      if (mine) sound(next, level);
+      level = next;
+      say.textContent = words[level];
+      say.dataset.level = level;
+    }
+  }
+
+  // A tap may begin and end between frames. Register it at the press location.
+  function press() {
+    if (down) return;
+    down = 1;
+    if (level > 0) { p = 0; updatePressure(); }
+    x = goal.x;
+    y = goal.y;
+    show();
+    p = goal.p = LIGHT;
+    updatePressure();
+  }
+
   whileVisible(scene, (dt) => {
     if (mine) {
       if (down) { down += dt; goal.p = down > 420 ? DEEP : LIGHT; }
@@ -183,19 +211,7 @@ function sound(level, before) {
     x += (goal.x - x) * near;
     y += (goal.y - y) * near;
     p += (goal.p - p) * (1 - Math.exp(-dt / (goal.p > p ? 110 : 45)));
-    const next = pad.press(p);
-    if (next !== null) {
-      if (next === 2) desk.grab();
-      else desk.drop();
-      if (next === 1 && level === 0) desk.raise();
-      // Phones that can vibrate let you feel it.
-      if (next > level) desk.ring(next === 2);
-      if (mine && next > level) navigator.vibrate?.(next === 2 ? 28 : 10);
-      if (mine) sound(next, level);
-      level = next;
-      say.textContent = words[level];
-      say.dataset.level = level;
-    }
+    updatePressure();
     show();
   });
   show();
@@ -212,7 +228,7 @@ function sound(level, before) {
     if (e.button) return;
     pad.plate.setPointerCapture(e.pointerId);
     follow(e);
-    down = 1;
+    press();
   });
   for (const type of ["pointerup", "pointercancel", "blur"]) pad.plate.addEventListener(type, lift);
   pad.plate.addEventListener("keyup", (e) => { if (!e.key.startsWith("Arrow")) lift(); });
@@ -225,7 +241,7 @@ function sound(level, before) {
     if (step) {
       goal.x = clamp(goal.x + step[0] * 0.05, 0.03, 0.97);
       goal.y = clamp(goal.y + step[1] * 0.07, 0.05, 0.95);
-    } else down ||= 1;
+    } else press();
   });
 }
 
@@ -355,7 +371,10 @@ function sound(level, before) {
     visible = entry.isIntersecting;
     begin();
   }, { threshold: 0.4 }).observe(scene);
-  document.addEventListener("motion", begin);
+  document.addEventListener("motion", () => {
+    if (paused && !chosen) run++;
+    else begin();
+  });
 }
 
 // 4. The same movement twice: every report as it comes, and filled in between.
@@ -404,11 +423,13 @@ const label = () => {
   document.documentElement.classList.toggle("moving", !paused);
   pauses.forEach((button) => { button.textContent = paused ? "Play animations" : "Pause animations"; });
 };
-pauses.forEach((button) => button.addEventListener("click", () => {
-  paused = !paused;
+function setPaused(value) {
+  paused = value;
   label();
   document.dispatchEvent(new Event("motion"));
-}));
+}
+pauses.forEach((button) => button.addEventListener("click", () => setPaused(!paused)));
+still.addEventListener("change", () => { if (still.matches) setPaused(true); });
 label();
 
 const speakers = document.querySelectorAll(".sound");
