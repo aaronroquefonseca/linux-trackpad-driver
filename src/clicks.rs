@@ -121,8 +121,9 @@ pub const TOUCH_PRESSURE_FLOOR: u8 = 10;
 /// slows down. A finger waits for the click it does not feel and presses on, but
 /// slower with each report, while that of a force click still gets faster.
 const DIRECT_LIMIT: Duration = Duration::from_millis(120);
-/// Reports older than this say nothing about the press that begins now.
-const RECENT: Duration = Duration::from_millis(60);
+/// After a longer silence than this, the reports before it say nothing about
+/// the press that begins now. Low polling rates come close to it.
+const SILENCE: Duration = Duration::from_millis(60);
 /// Between two reports, for a finger that landed too lately to measure it.
 const REPORT_MS: f64 = 10.;
 /// The next press this soon after a click is the second of a double click.
@@ -488,8 +489,12 @@ impl ClickMachine {
     /// is an average: over Bluetooth some arrive late and the next right after,
     /// but the trackpad measures at a steady pace.
     fn steps(&self, hardest: u8, now: Instant) -> ([f64; 3], f64) {
-        let ago = |at: Instant| now.saturating_duration_since(at);
-        let recent = self.recent.iter().rev().filter(|(at, _)| ago(*at) < RECENT);
+        let mut next = now;
+        let recent = self.recent.iter().rev().take_while(|(at, _)| {
+            let silence = next.saturating_duration_since(*at);
+            next = *at;
+            silence <= SILENCE
+        });
         let recent: Vec<_> = recent.take(3).collect();
         // It did not touch before those.
         let pressure = |i: usize| recent.get(i).map_or(0., |(_, p)| f64::from(*p));
@@ -500,7 +505,7 @@ impl ClickMachine {
         ];
         let span = recent
             .get(2)
-            .map(|(at, _)| ago(*at).as_secs_f64() * 1000. / 3.);
+            .map(|(at, _)| (now - *at).as_secs_f64() * 1000. / 3.);
         (steps, span.unwrap_or(REPORT_MS))
     }
 
@@ -2796,6 +2801,32 @@ mod tests {
         let lands = [[12, 0, 0], [16, 0, 0], [35, 0, 0], [52, 11, 0], [60, 12, 0]];
         let click = vec![(3, ClickLevel::First, 1)];
         assert_eq!(run(&cfg, &lands), (click, false));
+    }
+
+    #[test]
+    fn a_direct_force_click_works_at_low_polling_rates() {
+        let mut cfg = Config::default();
+        cfg.force.force_offset = 130;
+        cfg.force.force_1 = "back".into();
+        cfg.force.direct_rise = 15;
+        // 100, 50 and 25 Hz: the same press seen less often.
+        let presses: [(u64, &[u8]); 3] = [
+            (10, &[14, 16, 20, 32, 48, 80, 100]),
+            (20, &[12, 16, 20, 32, 48, 80, 100]),
+            (40, &[8, 10, 14, 45, 90, 120]),
+        ];
+        for (ms, press) in presses {
+            let mut machine = ClickMachine::new();
+            let t0 = Instant::now();
+            let mut first = None;
+            for (i, &pressure) in press.iter().enumerate() {
+                let now = t0 + Duration::from_millis(ms * i as u64);
+                let fingers = [finger(1, pressure)];
+                let out = machine.update_at(&fingers, 0, &cfg, now).unwrap();
+                first = first.or(out.first.or(out.force).map(|e| e.level));
+            }
+            assert_eq!(first, Some(ClickLevel::Force), "{ms} ms");
+        }
     }
 
     #[test]
