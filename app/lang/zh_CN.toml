@@ -342,7 +342,7 @@
 "Force click buzz style" = "用力点按振动方式"
 "Time to lift after a force click" = "用力点按后抬起手指的时限"
 "Force click pressure" = "用力点按力度"
-# A press that is quick enough is a force click without the click before it.
+# A time: how long a click waits, as the press may become a force click only.
 "Straight to a force click" = "直接用力点按"
 "Tap time" = "轻点时限"
 "Pinch distance" = "捏合距离"

@@ -96,7 +96,7 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
     };
     let force_actions = ForceConfig {
         force_offset: default.force.force_offset,
-        direct_speed: default.force.direct_speed,
+        click_wait_ms: default.force.click_wait_ms,
         // Also used by slides and gestures.
         combo_stagger_ms: default.force.combo_stagger_ms,
         ..cfg.force.clone()
@@ -128,8 +128,8 @@ fn inactive_settings(cfg: &Config, pad: &PadInfo, click: bool, force: bool) -> V
             cfg.force.force_offset != default.force.force_offset,
         ),
         (
-            "[force] direct_speed (Magic Trackpads only)",
-            cfg.force.direct_speed != default.force.direct_speed,
+            "[force] click_wait_ms (Magic Trackpads only)",
+            cfg.force.click_wait_ms != default.force.click_wait_ms,
         ),
         (
             "[click] click_1..5 (separate buttons)",
@@ -172,8 +172,8 @@ fn pad_config(cfg: &Config, force: bool, haptics: bool) -> Config {
     };
     cfg.click.sensitivity = evdev_generic::CODE_SENSITIVITY;
     cfg.click.margin = evdev_generic::CODE_MARGIN;
-    // It gets the pressure in steps, so nothing is quick or slow.
-    cfg.force.direct_speed = 0;
+    // It gets the pressure in steps, so none is on its way to the force level.
+    cfg.force.click_wait_ms = 0;
     cfg.force.force_offset = if force {
         evdev_generic::CODE_FORCE_OFFSET
     } else {

@@ -294,6 +294,10 @@ impl From<&Config> for ProxySettings {
 /// collapse the gap.
 const CUT_REPRESS_GAP: std::time::Duration = std::time::Duration::from_millis(5);
 
+/// The longest a click waits to become a force click, for a press that is on
+/// its way there.
+const MAX_CLICK_WAIT: std::time::Duration = std::time::Duration::from_millis(120);
+
 /// How long a gesture's keys stay down. Same as the shortest click, which the
 /// release debounce holds this long.
 const GESTURE_HOLD: std::time::Duration =
@@ -406,6 +410,10 @@ pub struct ClickProxy<G, U, H, S> {
     /// (liftoff/ease-off), the pending press is dropped: its keys never
     /// went down, so there is nothing to release and nothing dangles.
     pending_force: Option<PendingForcePress>,
+    /// A click that was felt but not sent, as it may become a force click.
+    waiting_click: Option<WaitingClick>,
+    /// The click that is held was never sent, and is not when force ends.
+    skips_click: bool,
     /// Buttons from fresh mixed click/force/slide actions. Only emitted
     /// keys live in `held_*`; pending keys carry separate ownership so cancellation
     /// cannot release a never-pressed button or revive an old action.
@@ -421,6 +429,17 @@ pub struct ClickProxy<G, U, H, S> {
     /// Gesture action on its way down and up again. The click machine sees no
     /// contacts meanwhile, so its keys never overlap another level's.
     gesture_press: Option<GesturePress>,
+}
+
+fn click_wait(cfg: &Config) -> std::time::Duration {
+    std::time::Duration::from_millis(cfg.force.click_wait_ms.into())
+}
+
+struct WaitingClick {
+    press: ClickEvent,
+    since: std::time::Instant,
+    /// When it is sent after all.
+    due: std::time::Instant,
 }
 
 struct GesturePress {
@@ -617,6 +636,8 @@ where
             force_haptic: false,
             force_released_at: None,
             click_ended: false,
+            waiting_click: None,
+            skips_click: false,
             pending_force: None,
             pending_buttons: None,
             native_pad: None,
@@ -747,6 +768,7 @@ where
         consider(self.machine.next_release_deadline());
         consider(self.motion.as_ref().and_then(MotionResampler::deadline));
         consider(self.gesture_press.as_ref().map(|press| press.due));
+        consider(self.waiting_click.as_ref().map(|click| click.due));
         if let Some(pending) = &self.pending_buttons {
             for key in &pending.keys {
                 consider(Some(key.deadline));
@@ -979,6 +1001,8 @@ where
         self.haptic.retire_session();
         self.pending_force = None;
         self.pending_buttons = None;
+        self.waiting_click = None;
+        self.skips_click = false;
         self.native_buttons = 0;
         self.last_pos.clear();
         self.motion = None;
@@ -1088,7 +1112,12 @@ where
                     self.report_live(None, Vec::new());
                 }
                 let motion_emitted = self.emit_motion_tick(now)?;
-                if released || self.pending_force.is_some() || self.pending_buttons.is_some() {
+                let click_is_due = self.waiting_click.as_ref().is_some_and(|c| now >= c.due);
+                if released
+                    || click_is_due
+                    || self.pending_force.is_some()
+                    || self.pending_buttons.is_some()
+                {
                     // Releases must win ties with staged key-down deadlines.
                     self.finish_pressure_releases(
                         was_first,
@@ -1097,6 +1126,7 @@ where
                         cfg,
                         now,
                     )?;
+                    self.send_due_click(now)?;
                     let pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
                     self.flush_cut_pending(pressure, now)?;
                     self.flush_pending_buttons(now)?;
@@ -1218,8 +1248,6 @@ where
                 .flatten()
                 .any(|press| self.is_hidden_press(press, &frame, cfg))
         };
-        // Until it is clear what it is, libinput must not take it for a tap.
-        let hidden_press = hidden_press || edges.keeps_back;
         self.emit_touch_frame(&frame, cfg, now, hidden_press)?;
         if self.native_pad.is_some() {
             self.emit_native_buttons(frame.clicks)?;
@@ -1268,8 +1296,34 @@ where
         // edge is older than this frame's own presses).
         self.flush_cut_pending(haptic_pressure, now)?;
         if let Some(ref ev) = edges.first {
-            self.press_level(ev, haptic_pressure, now)?;
+            if absorbed.is_none() && Self::waits(ev, cfg) {
+                let fired = self.fire_haptic(ev, haptic_pressure);
+                self.set_haptic_flag(ev.level, fired);
+                self.waiting_click = Some(WaitingClick {
+                    press: ev.clone(),
+                    since: now,
+                    due: now + click_wait(cfg),
+                });
+            } else {
+                self.press_level(ev, haptic_pressure, now)?;
+            }
         }
+        if edges.force.as_ref().is_some_and(|ev| !ev.is_none()) {
+            self.skips_click |= self.waiting_click.take().is_some();
+        }
+        if let Some(click) = &mut self.waiting_click {
+            let hardest = frame.fingers.iter().map(|f| u16::from(f.pressure)).max();
+            // Clicks in recordings got to a fifth of the way at most.
+            let deep = cfg.click.sensitivity + cfg.force.force_offset / 4;
+            let is_deep = hardest.is_some_and(|pressure| pressure >= deep);
+            click.due = click.since
+                + if is_deep {
+                    MAX_CLICK_WAIT
+                } else {
+                    click_wait(cfg)
+                };
+        }
+        self.send_due_click(now)?;
         if let Some(ref ev) = edges.force {
             // Cut mode: release ALL level-1/slide wire keys first (with
             // SYN) on the edge frame; the fresh force combo follows in two
@@ -1525,6 +1579,14 @@ where
         now: std::time::Instant,
     ) -> Result<bool> {
         let first_gone = was_first && self.machine.active().is_none();
+        if first_gone {
+            if let Some(click) = self.waiting_click.take() {
+                // shortcut: it has no length then, delay the release if an app
+                // ever misses such a click.
+                self.down_keys_timed(&click.press, std::time::Duration::ZERO, now)?;
+                self.uinput.sync()?;
+            }
+        }
         let ended_force = was_force.filter(|_| self.machine.force_active().is_none());
         let haptic_pressure = cfg.click.sensitivity.clamp(1, 255) as u8;
         if first_gone || (ended_force.is_some() && self.click_ended) {
@@ -1567,7 +1629,7 @@ where
                 haptic_pressure,
                 cfg.haptics.force_quiet_click,
             );
-            if cfg.is_cut_transition(force.finger_count) {
+            if cfg.is_cut_transition(force.finger_count) && !self.skips_click {
                 if let Some(ev) = self.machine.active().cloned() {
                     self.repress_keys(&ev, now)?;
                 }
@@ -1666,6 +1728,25 @@ where
                 let fired = self.fire_haptic(ev, pressure);
                 self.set_haptic_flag(ev.level, fired);
             }
+        }
+        Ok(())
+    }
+
+    /// Whether this click may still become a force click.
+    fn waits(press: &ClickEvent, cfg: &Config) -> bool {
+        let force = cfg.force_action(press.finger_count);
+        cfg.force.click_wait_ms > 0
+            && cfg.force_enabled()
+            && !press.is_none()
+            && !press.is_empty()
+            && force.is_ok_and(|action| !matches!(action.kind, crate::config::ActionKind::None))
+    }
+
+    fn send_due_click(&mut self, now: std::time::Instant) -> Result<()> {
+        if let Some(click) = self.waiting_click.take_if(|click| now >= click.due) {
+            self.down_keys_timed(&click.press, Self::combo_stagger(&click.press, 0), now)?;
+            self.emit_btn_left()?;
+            self.uinput.sync()?;
         }
         Ok(())
     }
@@ -2135,6 +2216,8 @@ where
     /// Detach/pump-loss pass `false` (no frame in hand): every up is
     /// forced there so no key-up is ever lost.
     fn release_held(&mut self, phys_down: bool) -> Result<()> {
+        self.waiting_click = None;
+        self.skips_click = false;
         self.pending_buttons = None;
         self.pending_force = None;
         let first = std::mem::take(&mut self.held_first);
@@ -11674,36 +11757,65 @@ click_1 = { action = "super+left", stagger_ms = 50 }"#,
     }
 
     #[test]
-    fn a_direct_force_click_sends_no_click() {
+    fn a_click_can_wait_to_become_a_force_click() {
         for transition in ["cut", "continuous"] {
             let mut cfg = owner_cfg();
             cfg.force.force_1 = "right".into();
             cfg.force.transition_mode = transition.into();
-            cfg.force.direct_speed = 85;
-            // Reports 10 ms apart, then `None` once the last timer is due.
-            let send = |pressures: &[u8]| {
+            cfg.force.click_wait_ms = 50;
+            // What is sent and felt, and when, with 10 ms between reports.
+            // The pump also wakes up at each deadline.
+            let send = |cfg: &Config, pressures: &[u8]| {
                 let (sinks, haptic) = (TestSinks::new(), Arc::new(FakeHaptic::new()));
                 let press = |&p| Ok(Some(frame(vec![finger(1, p, 0, 0)], 0)));
-                let mut reports: Vec<_> = pressures.iter().map(press).collect();
-                reports.extend([Ok(Some(frame(vec![], 0))), Ok(None)]);
-                let last = reports.len() as u64 - 1;
+                let mut reports = Vec::new();
+                for pressure in pressures {
+                    reports.extend([press(pressure), Ok(None)]);
+                }
                 let mut px = drive_ready_proxy(&sinks, &haptic, reports);
                 let t0 = std::time::Instant::now();
-                for i in 0..last {
-                    px.handle_frame_at(&cfg, ms_after(t0, 10 * i)).unwrap();
+                let mut seen = Vec::new();
+                let mut before = [0; 4];
+                for i in 0..2 * pressures.len() as u64 {
+                    // Halfway to the next report.
+                    let at = 5 * i;
+                    px.handle_frame_at(cfg, ms_after(t0, at)).unwrap();
+                    let now = [
+                        key_values(&sinks.pointer, BTN_LEFT).len(),
+                        key_values(&sinks.pointer, BTN_RIGHT).len(),
+                        haptic.calls.lock().unwrap().len(),
+                        haptic.releases.lock().unwrap().len(),
+                    ];
+                    for (name, n) in ["left", "right", "buzz", "end"].into_iter().zip(0..) {
+                        seen.extend((before[n]..now[n]).map(|_| (at, name)));
+                    }
+                    before = now;
                 }
-                px.handle_frame_at(&cfg, ms_after(t0, 10 * last + 50))
-                    .unwrap();
-                let buzzes = haptic.calls.lock().unwrap().len();
-                let ends = haptic.releases.lock().unwrap().len();
-                let keys = |code| key_values(&sinks.pointer, code);
-                (keys(BTN_LEFT), keys(BTN_RIGHT), buzzes, ends)
+                assert!(px.waiting_click.is_none() && px.held_first.is_empty());
+                seen
             };
-            let quick = [12, 22, 35, 80, 150, 200, 200, 200, 200, 90, 90, 90, 90, 10];
-            assert_eq!(send(&quick), (vec![], vec![1, 0], 1, 1), "{transition}");
-            // A quick tap that goes no deeper is a click after all.
-            let tap = [12, 22, 35, 40, 15];
-            assert_eq!(send(&tap), (vec![1, 0], vec![], 1, 1), "{transition}");
+            let click = |sent: u64, end: u64| {
+                let all = [(0, "buzz"), (sent, "left"), (end, "left"), (end, "end")];
+                all.to_vec()
+            };
+            // Felt at once, sent later, for as long as it is held.
+            let press = [&[31, 35][..], &[40; 8], &[10]].concat();
+            assert_eq!(send(&cfg, &press), click(50, 100), "{transition}");
+            // A shorter one is sent when it ends.
+            assert_eq!(send(&cfg, &[31, 40, 40, 40, 10]), click(40, 40));
+            // Straight to the force click, and no click when it ends either.
+            let deep = [31, 40, 90, 150, 200, 200, 200, 100, 60, 60, 60, 60, 60, 10];
+            let straight = [(0, "buzz"), (40, "right"), (40, "buzz")];
+            let straight = [&straight[..], &[(90, "right"), (90, "end"), (130, "end")]].concat();
+            assert_eq!(send(&cfg, &deep), straight, "{transition}");
+            // On its way there: a bit longer, but not for ever.
+            let slower = [&[31, 40, 50, 60, 70, 90, 120, 150, 200][..], &[10]].concat();
+            assert!(send(&cfg, &slower).iter().all(|(_, what)| *what != "left"));
+            let never = [&[31, 60][..], &[90; 14], &[10]].concat();
+            assert_eq!(send(&cfg, &never), click(120, 160));
+            // Without a force action there is nothing to wait for.
+            cfg.force.force_1 = "none".into();
+            assert_eq!(send(&cfg, &press)[..2], [(0, "left"), (0, "buzz")]);
         }
     }
 

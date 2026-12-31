@@ -342,7 +342,7 @@
 "Force click buzz style" = "Tipo de vibração do clique forte"
 "Time to lift after a force click" = "Tempo para levantar o dedo após o clique forte"
 "Force click pressure" = "Pressão do clique forte"
-# A press that is quick enough is a force click without the click before it.
+# A time: how long a click waits, as the press may become a force click only.
 "Straight to a force click" = "Clique forte direto"
 "Tap time" = "Duração máxima do toque"
 "Pinch distance" = "Distância do gesto de pinça"

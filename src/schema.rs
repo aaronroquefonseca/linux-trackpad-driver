@@ -173,8 +173,8 @@ pub fn settings() -> &'static [Setting] {
         );
         add("haptics.single_release_ms", Trackpad, Some("ms"), quick);
         add("force.force_offset", Trackpad, None, byte());
-        let direct = number(0, config::MAX_DIRECT_SPEED.into());
-        add("force.direct_speed", Trackpad, None, direct);
+        let wait = number(0, config::MAX_CLICK_WAIT_MS.into());
+        add("force.click_wait_ms", Trackpad, Some("ms"), wait);
         let transition = Rule::Choice(&["cut", "continuous"]);
         add("force.transition_mode", Trackpad, None, transition);
         let release = Rule::Choice(&["step", "all"]);
@@ -296,7 +296,7 @@ impl Abilities {
             ("", name) => name == "enhanced_clicks",
             ("device", _) => self.is_apple && self.is_usb,
             ("click", "sensitivity" | "margin") => self.is_apple,
-            ("force", "force_offset" | "direct_speed") => self.is_apple,
+            ("force", "force_offset" | "click_wait_ms") => self.is_apple,
             ("click", _) => self.is_apple || self.has_pressure || self.is_clickpad,
             // Slides and gestures use it too.
             ("force", "combo_stagger_ms") => true,

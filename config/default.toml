@@ -58,10 +58,10 @@ single_release_ms = 150
 # Offset 0..255 (0 disables), default 0. Example owner tune 130 with
 # sensitivity 30 fires at 160.
 force_offset = 0
-# A quick press is a force click without the click before it: pressure per
-# 100 ms when it gets to the click, 0..1000. 0 (default) = always click first.
-# Try 85; lower = catches more, but quick clicks can come a moment later.
-direct_speed = 0
+# Straight to a force click: the click waits this long, 0..100 ms, and is not
+# sent when the press gets that deep. You feel it at once either way.
+# 0 (default) = sent at once. Try 50.
+click_wait_ms = 0
 force_1 = "none"
 force_2 = "none"
 force_3 = "none"
