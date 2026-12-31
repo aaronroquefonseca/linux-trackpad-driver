@@ -61,10 +61,10 @@ force_offset = 0
 # Experimental, may change or go away.
 # Straight to a force click, without the click before it: how much a press has
 # to speed up when it gets to the click, 0..255. 0 (default) = always click
-# first. Try 10; lower = catches more, but clicks can come a moment later.
+# first. Try 15; lower = catches more, but clicks can come a moment later.
 direct_rise = 0
 # Where such a press becomes a force click, above sensitivity, 1..255.
-direct_offset = 50
+direct_offset = 40
 force_1 = "none"
 force_2 = "none"
 force_3 = "none"
