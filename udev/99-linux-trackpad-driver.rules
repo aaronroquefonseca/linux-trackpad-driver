@@ -65,3 +65,10 @@ ACTION=="add", SUBSYSTEM=="hidraw", KERNELS=="0005:05AC:0324.*", TAG+="systemd",
 # `change` event rebuilds properties and would drop an add-only tag.
 # Exact name, so the Extras keyboard outlet is untouched.
 SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Linux Trackpad Driver", ENV{ID_INPUT_TOUCHPAD_INTEGRATION}="external"
+
+# The Extras node sends the right and middle clicks. Marked as a mouse, it would
+# swap them for users who swapped the buttons of their mouse, which the clicks
+# of a real clickpad never do. Without the mark libinput still takes buttons and
+# scrolling from it, as from a keyboard with a wheel. It reads the marks of
+# eventN and of its inputN parent, hence no KERNEL.
+SUBSYSTEM=="input", ATTRS{name}=="Linux Trackpad Driver Extras", ENV{ID_INPUT_MOUSE}=""

@@ -247,7 +247,7 @@ fn parent_key_matches(cond: &Cond, p: &FakeDev) -> bool {
 
 /// udev matching: every device-level key must hold on the node, and — when
 /// the rule carries parent keys — every parent key must hold on ONE AND THE
-/// SAME ancestor (systemd udev: "all these keys must match at one and the
+/// SAME device, the node itself or an ancestor (systemd udev: "all these keys must match at one and the
 /// same parent device"; multiple `ATTRS` likewise share one device).
 fn rule_matches(line: &str, ev: &FakeEvent) -> bool {
     let conds = parse_match_conds(line).unwrap_or_else(|e| panic!("invalid rule {line:?}: {e}"));
@@ -265,8 +265,8 @@ fn rule_matches(line: &str, ev: &FakeEvent) -> bool {
     if parent_conds.is_empty() {
         return true;
     }
-    ev.parents
-        .iter()
+    std::iter::once(&ev.node)
+        .chain(&ev.parents)
         .any(|p| parent_conds.iter().all(|c| parent_key_matches(c, p)))
 }
 
@@ -438,6 +438,24 @@ fn virtual_pointer(kernel: &str, name: &str) -> FakeEvent {
 }
 
 #[test]
+fn extras_node_is_not_marked_as_a_mouse() {
+    // libinput swaps the buttons of a mouse in left-handed mode. It reads the
+    // mark from the event node and from its parent.
+    let name = "Linux Trackpad Driver Extras";
+    let parent = FakeEvent {
+        action: "add".to_string(),
+        node: dev("input33", "input", &[("name", name)]),
+        parents: vec![],
+    };
+    for ev in [virtual_pointer("event260", name), parent] {
+        let hits = matching_rules(&ev);
+        assert_eq!(hits.len(), 1, "{ev:?}: {hits:?}");
+        assert!(hits[0].contains(r#"ENV{ID_INPUT_MOUSE}="""#), "{hits:?}");
+        assert!(!hits[0].contains("ACTION"), "{hits:?}");
+    }
+}
+
+#[test]
 fn virtual_pointer_tagged_external_on_event_node() {
     // libinput reads ID_INPUT_TOUCHPAD_INTEGRATION from the event node.
     // Untagged, its fallback (USB + ModelAppleTouchpad) says internal and
@@ -452,10 +470,9 @@ fn virtual_pointer_tagged_external_on_event_node() {
         !hits[0].contains("ACTION"),
         "must also hold on change events, or udev drops the property: {hits:?}"
     );
-    // Not the inputN parent, the Extras keyboard, or other virtual input.
+    // Not the inputN parent or other virtual input.
     for ev in [
         virtual_pointer("input32", "Linux Trackpad Driver"),
-        virtual_pointer("event260", "Linux Trackpad Driver Extras"),
         virtual_input_node(),
     ] {
         assert!(matching_rules(&ev).is_empty(), "must not match: {ev:?}");
