@@ -1,3 +1,36 @@
+## [0.1.12] - 2026-12-31
+
+### Highlights
+
+- Clicks with two or more fingers feel much more consistent. The driver now looks at all the fingers in a click together, so pressure moving from one finger to another no longer ends the click or causes an accidental double click ([#177](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/177)).
+- You can hold a click and move the pointer with another finger, for example to drag something across a large screen. Before, this scrolled ([#168](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/168)). Thanks to Stropitor for the idea ([#164](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/164)).
+- You can also drag with a two-finger right click or a three-finger middle click. The pointer follows one finger at full speed, and you can continue with another one ([#169](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/169), [#173](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/173)).
+- The click areas in your desktop's touchpad settings work now: bottom right for a right click, bottom middle for a middle click ([#168](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/168)). Thanks to Stropitor for reporting it ([#165](https://github.com/aaronroquefonseca/linux-trackpad-driver/issues/165)).
+- A Magic Trackpad clicks normally again after the driver stops. Before, you had to turn it off and on ([#170](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/170)). If the driver crashes, that still doesn't work until it starts again.
+- With `enhanced_clicks = false`, the trackpad now clicks by itself. Before, it could stop clicking completely ([#172](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/172), [#174](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/174)).
+- The service no longer starts a second driver while another one is still running ([#171](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/171)).
+- Right and middle clicks now follow your desktop's mouse settings, such as left-handed mode ([#168](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/168)).
+
+### Details
+
+#### Features
+
+- Drag with a right or middle click ([#169](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/169)) (proxy) ([192aa65](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/192aa65010e21c35609e9cd5487c80718bca8043))
+
+#### Bug Fixes
+
+- Do not click twice when pressure moves between fingers ([#177](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/177)) (clicks) ([810b11d](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/810b11db1acb4bebd5bfc14b991e20f83f084a64))
+- Keep full pointer speed when dragging with several fingers ([#173](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/173)) (proxy) ([9989ea0](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/9989ea0be2cfab187f5307671ed34358de1126d9))
+- Correct the click mode in both directions over USB ([#174](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/174)) (init) ([7ba557d](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/7ba557d48bb9feb8bb80cd2b15564e0a7a6572b7))
+- Give the buttons their own pressed look ([#176](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/176)) (site) ([d7edc70](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/d7edc7070f0cf981edb4eaab918bcee9531903c9))
+- Stop the trackpad picture turning blue on touch ([#175](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/175)) (site) ([1d0d3c1](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/1d0d3c123ca6f6750754268b601362caad568980))
+- Let the trackpad click by itself with the click engine off ([#172](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/172)) (init) ([31d476e](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/31d476e5d6c9f10fdc1a4b2e93bef5e2f913eb07))
+- Keep the lock directory when the service stops ([#171](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/171)) (systemd) ([68fb254](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/68fb2545e60b2b4210a91391e40880dc17ec33db))
+- Give the click back when the driver stops ([#170](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/170)) (init) ([08f3422](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/08f34222532d176ffbf40db4bd7788794db77af6))
+- Make the virtual Magic Trackpad a clickpad ([#168](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/168)) (proxy) ([cbadbbf](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/cbadbbff853a2dc26f057acd0db607f91b04cd22))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.11...v0.1.12
+
 ## [0.1.11] - 2026-12-29
 
 ### Highlights

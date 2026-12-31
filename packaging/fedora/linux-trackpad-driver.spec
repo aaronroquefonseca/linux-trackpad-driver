@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.11
+Version:        0.1.12
 Release:        1%{?dist}
 Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
 License:        MIT OR Apache-2.0
@@ -94,6 +94,9 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Thu Dec 31 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.12-1
+- Clicks and drags with several fingers are more consistent.
+
 * Tue Dec 29 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.11-1
 - Trackpad Studio saves changes only when you keep them.
 
