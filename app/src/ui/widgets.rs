@@ -50,26 +50,14 @@ pub fn column(spacing: i32, children: &[&gtk::Widget]) -> gtk::Box {
     column
 }
 
-/// A small window with a few things to choose from, each a title and a text.
-pub fn chooser<const N: usize>(
-    title: &str,
-    text: &str,
+/// A list of things to open, each a title and a text.
+pub fn entries<const N: usize>(
     entries: [(&str, &str); N],
     icon: &str,
-) -> (adw::Dialog, [adw::ActionRow; N]) {
+) -> (gtk::ListBox, [adw::ActionRow; N]) {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
-        .build();
-    let page = column(18, &[soft(text).upcast_ref(), list.upcast_ref()]);
-    page.add_css_class("page");
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page));
-    let dialog = adw::Dialog::builder()
-        .title(title)
-        .content_width(440)
-        .child(&view)
         .build();
     let rows = entries.map(|(title, text)| {
         let row = adw::ActionRow::builder()
@@ -81,7 +69,7 @@ pub fn chooser<const N: usize>(
         list.append(&row);
         row
     });
-    (dialog, rows)
+    (list, rows)
 }
 
 pub fn panel(children: &[&gtk::Widget]) -> gtk::Widget {

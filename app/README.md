@@ -111,7 +111,7 @@ The app talks to the driver as described in [docs/CONTROL.md](../docs/CONTROL.md
 hard you press, not where your fingers are.
 
 **About and Feedback** in the main menu shows the version, and opens the project, its
-discussions or a new issue on GitHub in your browser.
+website, discussions or a new issue in your browser.
 
 ## Languages
 

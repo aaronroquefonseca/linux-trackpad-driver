@@ -737,9 +737,11 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "關於與意見回饋"
-"Trackpad Studio {version} is free and open source. Your feedback helps to improve it." = "Trackpad Studio {version} 免費且開放原始碼。你的意見能幫助它變得更好。"
+"Free, open source and open to your ideas." = "免費、開放原始碼，歡迎你的想法。"
 "Star on GitHub" = "在 GitHub 上加星號"
-"Shows that you like it, and helps others find it." = "表示你喜歡它，也能幫助更多人發現它。"
+"If you like it, a star helps others find it." = "如果你喜歡它，加個星號能幫助更多人發現它。"
+"Website" = "網站"
+"What the driver can do, with things to try." = "了解驅動程式的功能，並親自試一試。"
 "Share Your Thoughts" = "分享你的想法"
 "Questions, ideas, or how it works for you." = "提問、建議，或說說你的使用感受。"
 "Report a Problem" = "回報問題"

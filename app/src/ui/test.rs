@@ -1,7 +1,7 @@
 //! The interaction test: asks for clicks, force clicks and drags on ordinary
 //! things, and records what the trackpad reports meanwhile.
 
-use super::widgets::{chooser, column, panels, soft};
+use super::widgets::{column, entries, panels, soft};
 use super::Ctx;
 use crate::driver::Live;
 use crate::lang::tr;
@@ -212,12 +212,24 @@ pub fn choose(ctx: &Ctx) {
             super::press_test::open,
         ),
     ];
-    let (dialog, rows) = chooser(
-        tr!("Tests"),
-        tr!("They record how you press, to make the driver better. Nothing is sent."),
+    let (list, rows) = entries(
         tests.map(|(title, text, _)| (title, text)),
         "go-next-symbolic",
     );
+    let page = column(18, &[]);
+    page.append(&soft(tr!(
+        "They record how you press, to make the driver better. Nothing is sent."
+    )));
+    page.append(&list);
+    page.add_css_class("page");
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&page));
+    let dialog = adw::Dialog::builder()
+        .title(tr!("Tests"))
+        .content_width(440)
+        .child(&view)
+        .build();
     for (row, (_, _, open)) in rows.into_iter().zip(tests) {
         let (c, d) = (ctx.clone(), dialog.clone());
         row.connect_activated(move |_| {

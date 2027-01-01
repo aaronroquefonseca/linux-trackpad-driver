@@ -6,6 +6,7 @@ rust-version = "1.92"
 description = "Desktop app for linux-trackpad-driver"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/aaronroquefonseca/linux-trackpad-driver"
+homepage = "https://aaronroquefonseca.github.io/linux-trackpad-driver/"
 publish = false
 
 # Not part of the driver's build: the driver's packages must not need GTK.

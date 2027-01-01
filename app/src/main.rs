@@ -19,10 +19,13 @@ mod ui;
 
 use adw::prelude::*;
 
+/// Also the name of its icon.
+const APP_ID: &str = "io.github.aaronroquefonseca.LinuxTrackpadDriver";
+
 fn main() -> gtk::glib::ExitCode {
     let demo = std::env::args().any(|a| a == "--demo");
     let app = adw::Application::builder()
-        .application_id("io.github.aaronroquefonseca.LinuxTrackpadDriver")
+        .application_id(APP_ID)
         // Otherwise it would only show the window of one that runs already.
         .flags(match demo {
             true => gtk::gio::ApplicationFlags::NON_UNIQUE,

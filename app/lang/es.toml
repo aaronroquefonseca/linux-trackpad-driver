@@ -737,9 +737,11 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "Información y comentarios"
-"Trackpad Studio {version} is free and open source. Your feedback helps to improve it." = "Trackpad Studio {version} es gratuito y de código abierto. Tus comentarios ayudan a mejorarlo."
+"Free, open source and open to your ideas." = "Gratuito, de código abierto y abierto a tus ideas."
 "Star on GitHub" = "Dar una estrella en GitHub"
-"Shows that you like it, and helps others find it." = "Demuestra que te gusta y ayuda a que otras personas lo encuentren."
+"If you like it, a star helps others find it." = "Si te gusta, una estrella ayuda a que otras personas lo encuentren."
+"Website" = "Sitio web"
+"What the driver can do, with things to try." = "Lo que puede hacer el controlador, con cosas para probar."
 "Share Your Thoughts" = "Compartir tu opinión"
 "Questions, ideas, or how it works for you." = "Preguntas, ideas o qué tal te funciona."
 "Report a Problem" = "Informar de un problema"
