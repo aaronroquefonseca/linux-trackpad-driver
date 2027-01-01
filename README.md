@@ -83,7 +83,7 @@ same settings in a text file.
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | NixOS | [Import the module](INSTALL.md#nixos) and set `services.linux-trackpad-driver = { enable = true; enableStudio = true; };` |
 
-You can use Trackpad Studio in English, Spanish, Brazilian Portuguese or Chinese.
+You can use Trackpad Studio in English, Spanish, Portuguese or Chinese.
 See [more about the app](app/README.md).
 
 ## Which trackpads work
