@@ -3,7 +3,7 @@
 
 use super::test::{
     about, facts, how_to_share, in_file_fingers, in_file_settings, in_file_setup, in_the_file,
-    not_in_file, now, problem, save_recording, test_settings, Recorder,
+    not_in_file, now, problem, save_recording, test_settings, wait_until_used, Recorder,
 };
 use super::widgets::column;
 use super::Ctx;
@@ -312,9 +312,9 @@ impl Recorder for Test {
 }
 
 impl Test {
-    /// Turns on what this part needs, before it starts: the driver changes its
+    /// Turns on what this part needs, and returns it, before it starts: the driver changes its
     /// settings only between two touches.
-    fn apply(&self) {
+    fn apply(&self) -> Vec<(&'static str, Value)> {
         let part = &PARTS[self.part.get()];
         let mut changed = test_settings(&self.ctx, &self.pad);
         changed.push((
@@ -347,6 +347,10 @@ impl Test {
         let settings = self.ctx.read(|s| s.settings.with(&self.pad, &changed));
         self.ctx.link.test_settings.replace(Some(settings));
         self.ctx.push();
+        // What is different between the parts.
+        let differs = |key| key == "force.direct_rise" || key == "click.sensitivity";
+        changed.retain(|(key, _)| differs(*key));
+        changed
     }
 
     fn show_page(&self, title: &str, text: &str, child: &impl IsA<gtk::Widget>) {
@@ -358,7 +362,7 @@ impl Test {
     }
 
     fn introduce(self: &Rc<Self>) {
-        self.apply();
+        let wanted = self.apply();
         let start = pill(if self.part.get() == 0 {
             tr!("Start")
         } else {
@@ -391,6 +395,7 @@ impl Test {
             content.append(&list);
         }
         content.append(&start);
+        wait_until_used(&self.ctx, &self.pad, wanted, &start, &content);
         let (title, text) = introduction(self.part.get());
         self.show_page(title, text, &content);
     }

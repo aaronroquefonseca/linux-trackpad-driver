@@ -64,7 +64,8 @@ can send [every report](../docs/CONTROL.md#watch).
 
 During the test, one, two and three fingers click left, right and middle, and
 force clicks only buzz. Actions with four and five fingers, slides and gestures are
-off. Your own settings come back when you close it.
+off. Your own settings come back when you close it. The test starts once the driver uses
+its settings, which it only changes while no finger is on the trackpad.
 
 ## Press test
 

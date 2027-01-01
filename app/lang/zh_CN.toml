@@ -530,6 +530,8 @@
 "They record how you press, to make the driver better. Nothing is sent." = "记录你的按压方式，用来改进驱动程序。不会发送任何数据。"
 "Clicks, drags and selections on ordinary things. About three minutes." = "在普通界面元素上点按、拖移和选择。大约三分钟。"
 "Interaction Test" = "交互测试"
+# While the start button of a test waits for that.
+"Lift your fingers off the trackpad for a moment." = "请将手指从触控板上移开片刻。"
 "The test needs a real trackpad." = "测试需要使用实体触控板。"
 "The test needs the driver and a trackpad." = "测试需要驱动程序和触控板。"
 "Turn this trackpad on first." = "请先启用此触控板。"
