@@ -77,7 +77,8 @@ function advance(dt) {
     // Straight up from a force click is one release.
     if (what === "Lets go" && s.time - s.eased < 150) continue;
     if (what === "Eases off") s.eased = s.time;
-    const deep = what === "Force click" || what === "Eases off";
+    const deep = what === "Force click" || what === "Eases off", release = what === "Lets go" || what === "Eases off";
+    if (!s.replay) document.dispatchEvent(new CustomEvent("buzz", { detail: { deep, release, crisp: !feel.quiet } }));
     shake = { age: 0, strength: deep ? 0.031 : 0.012, at: deep ? feel.force : feel.click };
   }
   return true;

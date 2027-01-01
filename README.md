@@ -83,28 +83,29 @@ same settings in a text file.
 | Fedora | `linux-trackpad-driver-app-*.x86_64.rpm` from the [latest release](https://github.com/aaronroquefonseca/linux-trackpad-driver/releases/latest) |
 | NixOS | [Import the module](INSTALL.md#nixos) and set `services.linux-trackpad-driver = { enable = true; enableStudio = true; };` |
 
-You can use Trackpad Studio in English, Spanish, Brazilian Portuguese or Chinese.
+You can use Trackpad Studio in English, Spanish, Portuguese or Chinese.
 See [more about the app](app/README.md).
 
 ## Which trackpads work
 
-The Magic Trackpad comes first. The goal is to bring all these features to
-every haptic trackpad that lets Linux play the click.
-
-Other USB and Bluetooth touchpads have experimental support. Run `ltd doctor`
-and [select a compatible pad by name](docs/CONFIG.md#other-touchpads-touchpad).
-A mechanical clickpad can remap clicks without a pressure sensor.
+You can remap clicks without a pressure sensor. Force click requires
+per-finger pressure readings. To adjust click strength, Linux needs control
+of the haptic engine.
 
 | Trackpad | Status |
 | --- | --- |
 | Magic Trackpad (USB-C) | Works over USB and Bluetooth. The maintainer uses it every day. |
 | Magic Trackpad 2 (Lightning) | Users report that it works over Bluetooth. The maintainer has not tested it. |
-| Haptic laptop touchpads that let Linux play the click | Experimental and [off by default](docs/CONFIG.md#other-touchpads-touchpad). You can adjust click strength and use force click. Tested only on a simulated touchpad. Needs Linux 6.18 or newer, or the Asahi kernel on Apple silicon. |
-| Other laptop touchpads | Experimental and off by default. Actions, pointer speed and smoothing. Some can also have a basic force click once you [set the pressure levels](docs/CONFIG.md#other-touchpads-touchpad), but you won't feel a buzz for it. Tested on one Dell laptop. |
+| Haptic Chromebooks | Experimental, tested only in simulation. Haptic force clicks, adjustable click pressure and strength, actions, pointer speed and smoothing. Needs Linux 6.18 or newer. |
+| Apple silicon MacBooks | Experimental. Untested on hardware. Same features as haptic Chromebooks. Needs a recent Asahi kernel. |
+| Touchpads with built-in haptic control | Experimental. Actions, pointer speed and smoothing. The driver can't change how the click feels. Includes some Intel MacBooks with Force Touch. |
+| Touchpads with a mechanical click (clickpads) | Experimental. Actions, pointer speed and smoothing. Most other laptops, including older MacBooks. |
 
-Force click needs a trackpad that reports pressure. To adjust click strength,
-Linux must be able to play the click. Run `ltd doctor` to see what your
-trackpad supports.
+Support for other built-in, USB and Bluetooth touchpads is experimental
+and off by default. You can enable one alongside your Magic Trackpad.
+Run `ltd doctor` and [select the touchpad by name](docs/CONFIG.md#other-touchpads-touchpad).
+The `auto` setting only selects a built-in pad. For force click, set the
+pressure thresholds too. The last two groups get no extra vibration on force click.
 
 ## AUR packages
 

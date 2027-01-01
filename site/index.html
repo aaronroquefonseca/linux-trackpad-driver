@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Magic Trackpad force click on Linux | linux-trackpad-driver</title>
-  <meta name="description" content="Free, open-source Linux driver for the Apple Magic Trackpad. Adjust click pressure, feel and actions. Support for laptop touchpads is experimental.">
+  <meta name="description" content="Free, open-source Linux driver for the Apple Magic Trackpad. Adjust click pressure, feel and actions. Support for other touchpads is experimental.">
   <link rel="canonical" href="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Force click for the Magic Trackpad on Linux">
-  <meta property="og:description" content="Choose how hard to press, how the click feels and what it does. Support for laptop touchpads is experimental.">
+  <meta property="og:description" content="Choose how hard to press, how the click feels and what it does. Support for other touchpads is experimental.">
   <meta property="og:url" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/">
   <meta property="og:image" content="https://aaronroquefonseca.github.io/linux-trackpad-driver/assets/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -19,6 +19,14 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+
+<button type="button" class="sound" hidden aria-label="Mute sound">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 9h4l5-4v14l-5-4H3z"/>
+    <path class="waves" d="M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/>
+    <path class="mute" d="m16 10 5 5m0-5-5 5"/>
+  </svg>
+</button>
 
 <header class="wrap top">
   <a class="brand" href="./"><img src="assets/icon.svg" width="34" height="34" alt="">linux-trackpad-driver</a>
@@ -34,14 +42,48 @@
 
 <main id="main" class="wrap">
   <section class="hero">
-    <h1>Force click for the Magic Trackpad on Linux</h1>
-    <div>
-      <p class="lead">Choose how hard to press and how the click feels. Press harder for a second action. Support for <a href="#trackpads">laptop touchpads</a> is experimental.</p>
+    <div class="intro">
+      <h1>Force click for the Magic Trackpad on Linux</h1>
+      <p class="lead">Choose how hard to press and how the click feels. Press harder for a second action. Support for <a href="#trackpads">other touchpads</a> is experimental.</p>
       <p class="actions">
         <a class="button" href="#install">Install the driver</a>
         <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">View source code</a>
       </p>
       <p class="small-print">Free and open source. Runs as a system service. No kernel module needed.</p>
+    </div>
+    <!-- The moving pictures: scenes.js. -->
+    <div class="scene" id="play">
+      <div class="desk" aria-hidden="true"></div>
+      <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><button class="plate" type="button" aria-label="Try the trackpad. Arrow keys move the pointer. Space clicks. Hold Space for a force click."></button></div>
+        </div>
+      <div class="say"><strong id="say" data-level="0">Touch</strong><span>On the demo trackpad, click to focus a window. Hold to simulate a force click, then drag.</span><span class="switches"><button type="button" class="pause">Pause animations</button></span></div>
+    </div>
+  </section>
+
+  <section id="sink" aria-labelledby="sink-title">
+    <div class="sink-view" data-level="0">
+      <div class="flood click"></div><div class="flood force"></div>
+      <div class="wrap sink-body">
+        <div>
+          <h2 id="sink-title">Scroll to press harder</h2>
+          <ol class="levels">
+            <li>Touch<small>Move the pointer</small></li>
+            <li>Click<small>Left click by default</small></li>
+            <li>Force click<small>Trigger a custom action</small></li>
+          </ol>
+        </div>
+        <div class="sink-pad" aria-hidden="true">
+        <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><div class="plate"></div></div>
+        </div>
+        <p>Pressure <span id="gauge">0</span></p>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -81,11 +123,25 @@
         <tr><th scope="row">Scrolling and gestures</th><td>Your desktop handles them</td><td>Your desktop still handles them</td></tr>
       </tbody>
     </table></div>
+    <figure id="race">
+      <div><h3>Linux alone</h3><canvas id="raw" role="img" aria-label="A pointer that jumps from one report to the next"></canvas></div>
+      <div><h3>With the driver</h3><canvas id="smooth" role="img" aria-label="The same movement with the steps filled in"></canvas></div>
+      <figcaption>Pointer motion on a 240 Hz display, slowed down 14×. Smoothing fills in the gaps between trackpad updates and adds about 10 ms of delay. <button type="button" class="pause">Pause animations</button></figcaption>
+    </figure>
   </section>
 
   <section id="actions">
-    <div class="head"><h2>Actions for one to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
+    <div class="head"><h2>Actions for up to five fingers</h2><p>Choose what happens when you touch, click or press harder with each number of fingers. You can use a mouse button, a key or a shortcut.</p></div>
     <div class="tile">
+      <div class="scene" id="map-scene" aria-hidden="true">
+        <div class="pad3d">
+          <div class="sheet force"></div>
+          <div class="sheet click"></div>
+          <div class="sheet top"><div class="plate"></div></div>
+        </div>
+        <div class="desk"></div>
+      </div>
+      <p class="map-hint">Select an action to preview it. <button type="button" class="pause">Pause animations</button></p>
       <div class="scroll"><table class="map">
         <thead><tr><th scope="col">On the pad</th><th scope="col"><i class="dot"></i>Touch</th><th scope="col"><i class="dot click"></i>Click</th><th scope="col"><i class="dot force"></i>Force click</th></tr></thead>
         <tbody>
@@ -112,25 +168,75 @@
       <figure><picture><source srcset="assets/shots/actions-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/actions-light.webp" width="1800" height="1309" loading="lazy" alt="The Actions page shows a one-finger click set to left click and a force click set to move a window"></picture><figcaption>Set actions for one to five fingers.</figcaption></figure>
       <figure><picture><source srcset="assets/shots/pointer-dark.webp" media="(prefers-color-scheme: dark)"><img src="assets/shots/pointer-light.webp" width="1800" height="1309" loading="lazy" alt="The Pointer page shows how the pointer follows your finger as you change speed and smoothing"></picture><figcaption>Change pointer speed and smoothing.</figcaption></figure>
     </div>
-    <p class="after">Trackpad Studio is available for Arch Linux, Debian, Ubuntu, Fedora and NixOS. You can use it in English, Spanish, Brazilian Portuguese or Chinese. <a href="#install">How to install it</a>.</p>
+    <p class="after">Trackpad Studio is available for Arch Linux, Debian, Ubuntu, Fedora and NixOS. You can use it in English, Spanish, Portuguese or Chinese. <a href="#install">How to install it</a>.</p>
   </section>
 
   <section id="trackpads">
-    <div class="head"><h2>Which trackpads work</h2><p>The Magic Trackpad comes first. The goal is to bring all these features to every haptic trackpad that lets Linux play the click.</p></div>
-    <ul class="pads">
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/></svg><h3>Magic Trackpad (USB-C)</h3><p>Works over USB and Bluetooth. The maintainer uses this one every day.</p></li>
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/></svg><h3>Magic Trackpad 2 (Lightning)</h3><p>Users report that it works over Bluetooth. The maintainer has not tested it. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us how yours works</a>.</p></li>
-      <li class="tile"><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="144" height="8" rx="2"/><rect x="8" y="18" width="144" height="8" rx="2"/><rect x="8" y="29" width="144" height="8" rx="2"/></g><rect x="33" y="46" width="94" height="61" rx="4" fill="#b1b3b9"/></svg><h3>Haptic laptop touchpads</h3><p>If Linux can play the click, you can adjust its strength and use force click. Tested only on a simulated touchpad. Off by default.</p></li>
-    </ul>
-    <h3 class="sub">What works on laptop touchpads</h3>
-    <table class="compare kinds">
-      <thead><tr><th scope="col">Your touchpad</th><th scope="col">What the driver adds</th></tr></thead>
-      <tbody>
-        <tr><th scope="row">Lets Linux play the click<small>Haptic Chromebooks with Linux 6.18 or newer. Apple silicon MacBooks with the Asahi kernel.</small></th><td>A force click you can feel, adjustable click pressure and strength, actions, pointer speed and smoothing</td></tr>
-        <tr><th scope="row">Has a mechanical click or buzzes by itself<small>Most other laptops, and Intel MacBooks.</small></th><td>Actions, pointer speed and smoothing. Some can also have a basic force click, but you won't feel a buzz for it.</td></tr>
-      </tbody>
-    </table>
-    <p class="after">The driver leaves laptop touchpads alone until you <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">turn it on for them</a>. Run <code>ltd doctor</code> to see what yours supports. If your laptop has a haptic touchpad, please try the driver and <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">tell us what works</a>.</p>
+    <div class="head"><h2>Which trackpads work</h2><p>You can remap clicks without a pressure sensor. Force click needs a pad that measures pressure under each finger.</p></div>
+    <!-- Grouped by what makes the click. In each picture, the part that decides lights up. -->
+    <div class="clicks">
+      <article class="tile best">
+        <div class="open" data-kind="linux" role="img" aria-label="Linux receives the pressure reading and triggers the haptic engine.">
+          <div class="rig">
+            <div class="block tray"><b><svg viewBox="0 0 160 115"><path class="trace" d="M80 57H146"/><path class="spark" pathLength="100" d="M80 57H146"/></svg></b></div>
+            <div class="block engine"><b></b></div>
+            <div class="block glass"><b><i class="touch"></i><i class="ripple"></i></b></div>
+          </div>
+          <svg class="cable" viewBox="0 0 100 64"><path class="trace" d="M65 38C73 46 84 44 84 26"/><path class="spark" pathLength="100" d="M65 38C73 46 84 44 84 26"/><path class="lead" d="M38 37L47 56"/></svg>
+          <div class="host"><span>Linux</span></div>
+          <span class="tag" style="left:47%;top:86%">Haptic engine</span>
+        </div>
+        <div>
+          <h3>Linux controls the click</h3>
+          <p>A brief vibration under the glass feels like a click. You can set how hard to press and how strong the vibration feels.</p>
+          <ul class="does"><li>Haptic feedback on force click</li><li>Adjustable click pressure and strength</li><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li></ul>
+        </div>
+        <ul class="devices">
+          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#c9cacf"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#1d1d20"/><g fill="#ee7657"><circle cx="80" cy="56" r="18.0" opacity=".25"/><circle cx="80" cy="56" r="12.0" opacity=".5"/><circle cx="80" cy="56" r="6.8999999999999995"/></g></svg><strong>Magic Trackpad (USB-C)</strong><span>Works over USB and Bluetooth. The maintainer uses it every day.</span></li>
+          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="9" fill="#b9bbc2"/><rect x="1.5" y="1.5" width="157" height="109" rx="8" fill="#f8f8fa"/><g fill="#ee7657"><circle cx="80" cy="56" r="18.0" opacity=".25"/><circle cx="80" cy="56" r="12.0" opacity=".5"/><circle cx="80" cy="56" r="6.8999999999999995"/></g></svg><strong>Magic Trackpad 2 (Lightning)</strong><span>Users report that it works over Bluetooth. <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/issues">Tell us about yours</a>.</span></li>
+          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#85878d"/><g fill="#4a4b50"><rect x="8" y="7" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="81" y="7" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="8" y="17" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="81" y="17" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="8" y="27" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="81" y="27" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="8" y="37" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="37" width="12.6" height="8" rx="1.6"/><rect x="81" y="37" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="37" width="12.6" height="8" rx="1.6"/></g><rect x="36" y="52" width="88" height="57" rx="4" fill="#b1b3b9"/><g fill="#ee7657"><circle cx="80.0" cy="80.5" r="12" opacity=".25"/><circle cx="80.0" cy="80.5" r="8" opacity=".5"/><circle cx="80.0" cy="80.5" r="4.6"/></g></svg><strong>Haptic Chromebooks</strong><span>Experimental, tested only in simulation. Needs Linux 6.18 or newer.</span></li>
+          <li><svg viewBox="0 0 160 115" aria-hidden="true"><rect width="160" height="115" rx="7" fill="#c9cacf"/><g fill="#2b2b2f"><rect x="8" y="7" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="81" y="7" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="7" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="7" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="7" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="7" width="12.6" height="8" rx="1.6"/><rect x="8" y="17" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="81" y="17" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="17" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="17" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="17" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="17" width="12.6" height="8" rx="1.6"/><rect x="8" y="27" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="81" y="27" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="27" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="27" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="27" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="27" width="12.6" height="8" rx="1.6"/><rect x="8" y="37" width="12.6" height="8" rx="1.6"/><rect x="22.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="37.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="51.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="66.4" y="37" width="12.6" height="8" rx="1.6"/><rect x="81" y="37" width="12.6" height="8" rx="1.6"/><rect x="95.6" y="37" width="12.6" height="8" rx="1.6"/><rect x="110.2" y="37" width="12.6" height="8" rx="1.6"/><rect x="124.8" y="37" width="12.6" height="8" rx="1.6"/><rect x="139.4" y="37" width="12.6" height="8" rx="1.6"/></g><rect x="30" y="50" width="100" height="61" rx="4" fill="#dcdde1"/><g fill="#ee7657"><circle cx="80.0" cy="80.5" r="12" opacity=".25"/><circle cx="80.0" cy="80.5" r="8" opacity=".5"/><circle cx="80.0" cy="80.5" r="4.6"/></g></svg><strong>Apple silicon MacBooks</strong><span>Experimental. Untested on hardware. Needs a recent Asahi kernel.</span></li>
+        </ul>
+      </article>
+      <article class="tile">
+        <div class="open" data-kind="pad" role="img" aria-label="The touchpad controller triggers the haptic engine directly.">
+          <div class="rig">
+            <div class="block tray"><b><svg viewBox="0 0 160 115"><path class="trace" d="M34 30V57H60"/><path class="spark" pathLength="100" d="M34 30V57H60"/></svg><i class="chip"></i></b></div>
+            <div class="block engine"><b></b></div>
+            <div class="block glass"><b><i class="touch"></i><i class="ripple"></i></b></div>
+          </div>
+          <svg class="cable" viewBox="0 0 100 64"><path class="trace" d="M65 38C73 46 84 44 84 26"/><path class="spark" pathLength="100" d="M65 38C73 46 84 44 84 26"/><path class="lead" d="M38 37L47 56M16 34L10 56"/></svg>
+          <div class="host"><span>Linux</span></div>
+          <span class="tag" style="left:47%;top:86%">Haptic engine</span><span class="tag" style="left:2%;top:86%">Controller</span>
+        </div>
+        <h3>The touchpad controls the click</h3>
+        <p>A chip inside the touchpad controls the haptic engine. The driver can change what a click does, but not how it feels.</p>
+        <ul class="does"><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li><li>Force click on pressure-sensitive models, without extra vibration</li></ul>
+        <p>Found on some Intel MacBooks with Force Touch and other laptops.</p>
+      </article>
+      <article class="tile">
+        <div class="open" data-kind="switch" role="img" aria-label="An open touchpad. A finger pushes the front of the pad down until it presses a switch">
+          <div class="rig">
+            <div class="block tray"><b><svg viewBox="0 0 160 115"><path class="trace" d="M80 96H146"/><path class="spark" pathLength="100" d="M80 96H146"/></svg></b></div>
+            <div class="block switch"><b></b></div>
+            <div class="block glass"><b><i class="touch"></i><i class="ripple"></i></b></div>
+          </div>
+          <svg class="cable" viewBox="0 0 100 64"><path class="trace" d="M65 38C73 46 84 44 84 26"/><path class="spark" pathLength="100" d="M65 38C73 46 84 44 84 26"/><path class="lead" d="M40 43L47 56"/></svg>
+          <div class="host"><span>Linux</span></div>
+          <span class="tag" style="left:47%;top:86%">Switch</span>
+        </div>
+        <h3>Mechanical click</h3>
+        <p>Pressing down on a clickpad trips a physical switch.</p>
+        <ul class="does"><li>Actions for up to five fingers</li><li>Pointer speed and smoothing</li><li>Force click on pressure-sensitive models, without extra vibration</li></ul>
+        <p>Found on older MacBooks, many other laptops and some external touchpads.</p>
+      </article>
+    </div>
+    <div class="after">
+      <h3>Set up a laptop or external touchpad</h3>
+      <p>Support is experimental and off by default. You can enable one touchpad alongside your Magic Trackpad.</p>
+      <p>Run <code>ltd doctor</code> to check compatibility. For an external USB or Bluetooth pad, <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">select the touchpad by name</a>. The <code>auto</code> setting only selects a built-in pad. For force click, set the pressure thresholds too.</p>
+    </div>
+    <p class="after small-print"><button type="button" class="pause">Pause animations</button></p>
   </section>
 
   <section id="know">
@@ -141,7 +247,6 @@
       <li><h3>You can go back</h3><p>Turn off the service and reconnect your trackpad to use it as before. The driver does not change the Linux kernel.</p></li>
       <li><h3>It is free and open source</h3><p>The code is on <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver">GitHub</a> under the MIT or Apache-2.0 license. It comes as is, without warranty.</p></li>
     </ul>
-    <p class="after">Other USB and Bluetooth touchpads have experimental support. Run <code>ltd doctor</code> to check compatibility, then <a href="https://github.com/aaronroquefonseca/linux-trackpad-driver/blob/main/docs/CONFIG.md#other-touchpads-touchpad">select your touchpad by name</a>.</p>
   </section>
 
   <section id="install">
@@ -201,6 +306,20 @@
     <span>MIT or Apache-2.0</span>
   </nav>
 </footer>
+<template id="desk">
+  <div class="win web" data-page="1">
+    <div class="tabs"><i></i><i></i></div>
+    <div class="pages">
+      <div><b class="sun"></b><b class="hill"></b></div>
+      <div><b class="photo"></b><i></i><i></i><i class="short"></i></div>
+      <div><b class="tile1"></b><b class="tile2"></b><b class="tile3"></b><b class="tile4"></b></div>
+    </div>
+  </div>
+  <div class="win term"><div class="tabs"></div><div class="lines"><i></i><i></i><i class="short"></i><i></i><i class="short"></i></div></div>
+  <div class="menu"><i></i><i></i><i></i></div>
+  <svg class="arrow" viewBox="-2 -2 18 24"><path d="M0 0v17l4.6-4.3 3 6.8 3-1.3-3-6.7h6.2z"/></svg>
+</template>
 <script src="press.js"></script>
+<script src="scenes.js"></script>
 </body>
 </html>
