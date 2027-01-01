@@ -732,3 +732,16 @@
 "White" = "白色"
 # Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
 "Windows" = "視窗"
+
+## About and Feedback: links to the project on GitHub
+
+# Entry of the main menu, and the title of the window it opens.
+"About and Feedback" = "關於與意見回饋"
+"Trackpad Studio {version} is free and open source. Your feedback helps to improve it." = "Trackpad Studio {version} 免費且開放原始碼。你的意見能幫助它變得更好。"
+"Star on GitHub" = "在 GitHub 上加星號"
+"Shows that you like it, and helps others find it." = "表示你喜歡它，也能幫助更多人發現它。"
+"Share Your Thoughts" = "分享你的想法"
+"Questions, ideas, or how it works for you." = "提問、建議，或說說你的使用感受。"
+"Report a Problem" = "回報問題"
+"Or ask for a feature that is missing." = "也可以請求缺少的功能。"
+"Could not open {link}" = "無法開啟 {link}"

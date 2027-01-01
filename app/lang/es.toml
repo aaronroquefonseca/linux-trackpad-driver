@@ -732,3 +732,16 @@
 "White" = "Blanco"
 # Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
 "Windows" = "Ventanas"
+
+## About and Feedback: links to the project on GitHub
+
+# Entry of the main menu, and the title of the window it opens.
+"About and Feedback" = "Información y comentarios"
+"Trackpad Studio {version} is free and open source. Your feedback helps to improve it." = "Trackpad Studio {version} es gratuito y de código abierto. Tus comentarios ayudan a mejorarlo."
+"Star on GitHub" = "Dar una estrella en GitHub"
+"Shows that you like it, and helps others find it." = "Demuestra que te gusta y ayuda a que otras personas lo encuentren."
+"Share Your Thoughts" = "Compartir tu opinión"
+"Questions, ideas, or how it works for you." = "Preguntas, ideas o qué tal te funciona."
+"Report a Problem" = "Informar de un problema"
+"Or ask for a feature that is missing." = "O pedir una función que falta."
+"Could not open {link}" = "No se ha podido abrir {link}"
