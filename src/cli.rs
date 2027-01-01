@@ -70,7 +70,8 @@ impl From<String> for ParseFailure {
 fn top_usage(prog: &str) -> ParseFailure {
     ParseFailure {
         message: format!(
-            "usage:\n  {prog} run [-c config]\n  {prog} reconnect <hidraw-dev> [-f] [-p Hz] [-d] [-c config]\n  {prog} resume [-f] [-p Hz] [-c config]\n  {prog} doctor [-c config]\n  {prog} --version | -V"
+            "usage:\n  {prog} run [-c config]\n  {prog} reconnect <hidraw-dev> [-f] [-p Hz] [-d] [-c config]\n  {prog} resume [-f] [-p Hz] [-c config]\n  {prog} doctor [-c config]\n  {prog} --version | -V\n\nFeedback and problems: {}",
+            env!("CARGO_PKG_REPOSITORY")
         ),
         is_help: true,
     }

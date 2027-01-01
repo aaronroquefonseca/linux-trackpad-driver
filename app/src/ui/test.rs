@@ -1,7 +1,7 @@
 //! The interaction test: asks for clicks, force clicks and drags on ordinary
 //! things, and records what the trackpad reports meanwhile.
 
-use super::widgets::{column, panels, soft};
+use super::widgets::{column, entries, panels, soft};
 use super::Ctx;
 use crate::driver::Live;
 use crate::lang::tr;
@@ -200,10 +200,22 @@ pub fn choose(ctx: &Ctx) {
     if ctx.window.visible_dialog().is_some() {
         return;
     }
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
+    let tests = [
+        (
+            tr!("Interaction Test"),
+            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
+            open as fn(&Ctx),
+        ),
+        (
+            tr!("Press Test"),
+            tr!("Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes."),
+            super::press_test::open,
+        ),
+    ];
+    let (list, rows) = entries(
+        tests.map(|(title, text, _)| (title, text)),
+        "go-next-symbolic",
+    );
     let page = column(18, &[]);
     page.append(&soft(tr!(
         "They record how you press, to make the driver better. Nothing is sent."
@@ -218,25 +230,7 @@ pub fn choose(ctx: &Ctx) {
         .content_width(440)
         .child(&view)
         .build();
-    let tests = [
-        (
-            tr!("Interaction Test"),
-            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
-            open as fn(&Ctx),
-        ),
-        (
-            tr!("Press Test"),
-            tr!("Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes."),
-            super::press_test::open,
-        ),
-    ];
-    for (title, text, open) in tests {
-        let row = adw::ActionRow::builder()
-            .title(title)
-            .subtitle(text)
-            .activatable(true)
-            .build();
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    for (row, (_, _, open)) in rows.into_iter().zip(tests) {
         let (c, d) = (ctx.clone(), dialog.clone());
         row.connect_activated(move |_| {
             // Only one can be open.
@@ -244,7 +238,6 @@ pub fn choose(ctx: &Ctx) {
             d.connect_closed(move |_| open(&c));
             d.close();
         });
-        list.append(&row);
     }
     dialog.present(Some(&ctx.window));
 }
