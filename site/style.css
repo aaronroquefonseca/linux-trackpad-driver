@@ -237,6 +237,7 @@ fieldset input:focus-visible + span { outline: 3px solid var(--fg); outline-offs
 kbd { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font: 600 .8125rem/1.6 "Schibsted Grotesk", system-ui, sans-serif; white-space: nowrap; }
 .facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; margin-top: 40px; }
 .know { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0; }
+#project .facts { margin-top: 0; }
 .facts p, .install p { margin-top: 8px; color: var(--muted); }
 
 /* Trackpad Studio */
@@ -326,9 +327,6 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .install:has([value="rpm"]:checked) [data-for]:not([data-for~="rpm"]),
 .install:has([value="nix"]:checked) [data-for]:not([data-for~="nix"]),
 .install:has([value="other"]:checked) [data-for]:not([data-for~="other"]) { display: none; }
-
-.star { margin-top: clamp(72px, 9vw, 120px); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
-.star .button { display: inline-flex; align-items: center; gap: 9px; margin-top: 10px; }
 
 footer { margin-top: clamp(72px, 9vw, 120px); padding-block: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); display: grid; grid-template-columns: 7fr 5fr; gap: 24px 64px; }
 footer p { font-size: .95rem; max-width: 46em; }
