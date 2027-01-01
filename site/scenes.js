@@ -308,19 +308,27 @@ function sound(level, before) {
   const points = [[0, 0], [0.08, 0], [0.3, 30], [0.46, 52], [0.68, 160], [0.84, 215], [1, 215]];
   pad.place([[0.5, 0.5]]);
   // A link that leads past this scene scrolls over one quiet screen of it, not the whole press.
-  // It gets its height back out of sight.
+  // Navigation can stop anywhere, including halfway through the scene.
+  // Always restore its height. Keep the destination still if we're past it.
   let passing = false, stop = 0;
   const settle = () => {
-    if (sink.classList.contains("passing")) {
-      const box = sink.getBoundingClientRect(), above = box.bottom <= 0, y = scrollY;
-      if (!above && box.top < innerHeight) return;
-      sink.classList.remove("passing");
-      if (above) scrollTo({ top: y + sink.offsetHeight - box.height, behavior: "instant" });
-    }
+    if (!passing) return;
+    clearTimeout(stop);
     passing = false;
+    const box = sink.getBoundingClientRect(), y = scrollY;
+    sink.classList.remove("passing");
+    const shift = box.bottom <= 0 ? sink.offsetHeight - box.height : 0;
+    // Also cancel any outstanding smooth scroll before manual input takes over.
+    scrollTo({ top: y + shift, behavior: "instant" });
     press();
   };
   const wait = () => { clearTimeout(stop); stop = setTimeout(settle, 200); };
+  for (const type of ["wheel", "touchmove"]) {
+    addEventListener(type, settle, { passive: true });
+  }
+  addEventListener("keydown", (e) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) settle();
+  });
   document.addEventListener("click", (e) => {
     const link = e.target.closest('a[href^="#"]'), target = link && $(link.hash);
     if (!target || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
