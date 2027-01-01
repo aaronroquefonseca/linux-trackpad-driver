@@ -94,13 +94,12 @@ pub fn wait_until_used(
         };
         let in_use = ctx.link.in_use.borrow();
         let is_used = in_use.get(&node).is_some_and(|used| {
-            let is = |(key, value): &(&str, Value)| {
+            wanted.iter().all(|(key, value)| {
+                // A driver may not have all of them.
                 let now = used.get(*key);
                 now.and_then(|now| ctx.read(|s| s.settings.catalog.value(key, now)))
-                    .as_ref()
-                    == Some(value)
-            };
-            wanted.iter().all(is)
+                    .is_none_or(|now| now == *value)
+            })
         });
         checks += 1;
         // Most of the time it is used at once.
@@ -374,8 +373,7 @@ fn open(ctx: &Ctx) {
         not_in_file(),
     ]));
     let content = column(24, &[list.upcast_ref(), start.upcast_ref()]);
-    let empty = vec![("force.force_1", Value::action("empty"))];
-    wait_until_used(ctx, &pad, empty, &start, &content);
+    wait_until_used(ctx, &pad, changed.clone(), &start, &content);
     let intro = adw::StatusPage::builder()
         .title(tr!("How Do You Use Your Trackpad?"))
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))

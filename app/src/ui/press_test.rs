@@ -347,9 +347,6 @@ impl Test {
         let settings = self.ctx.read(|s| s.settings.with(&self.pad, &changed));
         self.ctx.link.test_settings.replace(Some(settings));
         self.ctx.push();
-        // What is different between the parts.
-        let differs = |key| key == "force.direct_rise" || key == "click.sensitivity";
-        changed.retain(|(key, _)| differs(*key));
         changed
     }
 
