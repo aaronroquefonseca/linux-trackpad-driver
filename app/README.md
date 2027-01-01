@@ -111,6 +111,9 @@ know it. So far that is only black. A color you pick yourself wins, and is kept 
 The app talks to the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
 hard you press, not where your fingers are.
 
+**About and Feedback** in the main menu shows the version, and opens the project, its
+website, discussions or a new issue in your browser.
+
 ## Languages
 
 The app is in English, Spanish, Brazilian Portuguese, and Simplified and

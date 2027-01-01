@@ -50,6 +50,28 @@ pub fn column(spacing: i32, children: &[&gtk::Widget]) -> gtk::Box {
     column
 }
 
+/// A list of things to open, each a title and a text.
+pub fn entries<const N: usize>(
+    entries: [(&str, &str); N],
+    icon: &str,
+) -> (gtk::ListBox, [adw::ActionRow; N]) {
+    let list = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let rows = entries.map(|(title, text)| {
+        let row = adw::ActionRow::builder()
+            .title(title)
+            .subtitle(text)
+            .activatable(true)
+            .build();
+        row.add_suffix(&gtk::Image::from_icon_name(icon));
+        list.append(&row);
+        row
+    });
+    (list, rows)
+}
+
 pub fn panel(children: &[&gtk::Widget]) -> gtk::Widget {
     let panel = column(14, children);
     panel.add_css_class("card");

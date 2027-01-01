@@ -734,3 +734,17 @@
 "White" = "白色"
 # Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
 "Windows" = "視窗"
+
+## About and Feedback: links to the project on GitHub
+
+# Entry of the main menu, and the title of the window it opens.
+"About and Feedback" = "關於與意見回饋"
+"Version {version}. Free and open source." = "版本 {version}，免費且開放原始碼。"
+"The code and what is new. If you like it, leave a star." = "原始碼和最新消息。如果喜歡，歡迎加個星號。"
+"Website" = "網站"
+"What the driver can do, with things to try." = "了解驅動程式的功能，並親自試一試。"
+"Share Your Thoughts" = "分享你的想法"
+"Questions, ideas, or how it works for you." = "提問、建議，或說說你的使用感受。"
+"Report a Problem" = "回報問題"
+"Or ask for a feature that is missing." = "也可以請求缺少的功能。"
+"Could not open {link}" = "無法開啟 {link}"

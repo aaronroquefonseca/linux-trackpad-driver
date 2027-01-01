@@ -734,3 +734,17 @@
 "White" = "Branco"
 # Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
 "Windows" = "Janelas"
+
+## About and Feedback: links to the project on GitHub
+
+# Entry of the main menu, and the title of the window it opens.
+"About and Feedback" = "Informações e comentários"
+"Version {version}. Free and open source." = "Versão {version}. Gratuito e de código aberto."
+"The code and what is new. If you like it, leave a star." = "O código e as novidades. Se gostar, deixe uma estrela."
+"Website" = "Site"
+"What the driver can do, with things to try." = "O que o driver pode fazer, com coisas para experimentar."
+"Share Your Thoughts" = "Compartilhar sua opinião"
+"Questions, ideas, or how it works for you." = "Perguntas, ideias ou como está funcionando para você."
+"Report a Problem" = "Relatar um problema"
+"Or ask for a feature that is missing." = "Ou pedir um recurso que falta."
+"Could not open {link}" = "Não foi possível abrir {link}"
