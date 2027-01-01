@@ -737,9 +737,8 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "關於與意見回饋"
-"Free, open source and open to your ideas." = "免費、開放原始碼，歡迎你的想法。"
-"Star on GitHub" = "在 GitHub 上加星號"
-"If you like it, a star helps others find it." = "如果你喜歡它，加個星號能幫助更多人發現它。"
+"Version {version}. Free and open source." = "版本 {version}，免費且開放原始碼。"
+"The code and what is new. If you like it, leave a star." = "原始碼和最新消息。如果喜歡，歡迎加個星號。"
 "Website" = "網站"
 "What the driver can do, with things to try." = "了解驅動程式的功能，並親自試一試。"
 "Share Your Thoughts" = "分享你的想法"

@@ -737,9 +737,8 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "Información y comentarios"
-"Free, open source and open to your ideas." = "Gratuito, de código abierto y abierto a tus ideas."
-"Star on GitHub" = "Dar una estrella en GitHub"
-"If you like it, a star helps others find it." = "Si te gusta, una estrella ayuda a que otras personas lo encuentren."
+"Version {version}. Free and open source." = "Versión {version}. Gratuito y de código abierto."
+"The code and what is new. If you like it, leave a star." = "El código y las novedades. Si te gusta, deja una estrella."
 "Website" = "Sitio web"
 "What the driver can do, with things to try." = "Lo que puede hacer el controlador, con cosas para probar."
 "Share Your Thoughts" = "Compartir tu opinión"

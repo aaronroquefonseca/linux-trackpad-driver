@@ -14,35 +14,27 @@ pub fn open(ctx: &Ctx) {
     }
     let icon = gtk::Image::builder()
         .icon_name(crate::APP_ID)
-        .pixel_size(112)
+        .pixel_size(96)
         .build();
     let name = gtk::Label::builder()
         .label("Trackpad Studio")
         .css_classes(["title-1"])
         .build();
-    let version = soft(env!("CARGO_PKG_VERSION"));
-    let about = soft(tr!("Free, open source and open to your ideas."));
-    let star = gtk::Button::builder()
-        .child(
-            &adw::ButtonContent::builder()
-                .icon_name("starred-symbolic")
-                .label(tr!("Star on GitHub"))
-                .build(),
-        )
-        .halign(gtk::Align::Center)
-        .css_classes(["suggested-action", "pill"])
-        .build();
-    let why = soft(tr!("If you like it, a star helps others find it."));
-    // Their width is the window's here.
-    for text in [&version, &about, &why] {
-        text.set_xalign(0.5);
-        text.set_justify(gtk::Justification::Center);
-    }
-    let (list, [website, discuss, report]) = entries(
+    let about = soft(&tr!(
+        "Version {version}. Free and open source.",
+        version = env!("CARGO_PKG_VERSION")
+    ));
+    about.set_xalign(0.5);
+    about.set_justify(gtk::Justification::Center);
+    let (list, [website, project, discuss, report]) = entries(
         [
             (
                 tr!("Website"),
                 tr!("What the driver can do, with things to try."),
+            ),
+            (
+                "GitHub",
+                tr!("The code and what is new. If you like it, leave a star."),
             ),
             (
                 tr!("Share Your Thoughts"),
@@ -55,17 +47,10 @@ pub fn open(ctx: &Ctx) {
         ],
         "adw-external-link-symbolic",
     );
-    let who = column(6, &[name.upcast_ref(), version.upcast_ref()]);
-    let praise = column(8, &[star.upcast_ref(), why.upcast_ref()]);
+    let who = column(6, &[name.upcast_ref(), about.upcast_ref()]);
     let page = column(
-        20,
-        &[
-            icon.upcast_ref(),
-            who.upcast_ref(),
-            about.upcast_ref(),
-            praise.upcast_ref(),
-            list.upcast_ref(),
-        ],
+        18,
+        &[icon.upcast_ref(), who.upcast_ref(), list.upcast_ref()],
     );
     page.add_css_class("page");
     let view = adw::ToolbarView::new();
@@ -89,10 +74,9 @@ pub fn open(ctx: &Ctx) {
             visit(&c, &path);
         }
     };
-    let to_star = go(PROJECT.into());
-    star.connect_clicked(move |_| to_star());
     for (row, link) in [
         (website, WEBSITE.into()),
+        (project, PROJECT.into()),
         (discuss, format!("{PROJECT}/discussions")),
         (report, format!("{PROJECT}/issues/new/choose")),
     ] {
