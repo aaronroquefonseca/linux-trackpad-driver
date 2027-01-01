@@ -258,22 +258,22 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .block > .side, .block > b { position: absolute; inset: 0; border-radius: inherit; }
 .block > .side { box-shadow: 0 0 1.5px var(--edge); }
 .tray { --edge: #8d8e94; inset: 0; }
-.tray > b { background: #2b2b30; box-shadow: inset 0 0 0 1.4cqw #b9bbc2, 0 0 1.5px .5px #b9bbc2; }
+.tray > b { background: #2b2b30; box-shadow: inset 0 0 1.6px 1.4cqw #b9bbc2, 0 0 1.5px .5px #b9bbc2; }
 .tray svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .trace, .spark { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke: #6d6b74; }
 .spark { stroke: #ff9478; stroke-width: 3.4; stroke-dasharray: 22 200; stroke-dashoffset: 24; }
-.chip { position: absolute; left: 13%; top: 17%; width: 17%; aspect-ratio: 1; border-radius: 12%; background: #55525b; box-shadow: inset 0 0 0 .3cqw #85828c; }
+.chip { position: absolute; left: 13%; top: 17%; width: 17%; aspect-ratio: 1; border-radius: 12%; background: #55525b; box-shadow: inset 0 0 1.5px .3cqw #85828c, 0 0 1.5px .4px #85828c; }
 .engine { --edge: #17171a; left: 34%; top: 31%; width: 32%; height: 38%; transform: translateZ(3cqw); }
-.engine > b { background: repeating-linear-gradient(90deg, #d08a5c 0 .45cqw, #8f5432 .45cqw .8cqw) center / 78% 62% no-repeat #3a3a40; box-shadow: inset 0 0 0 .35cqw #6d6b74; }
+.engine > b { background: repeating-linear-gradient(90deg, #d08a5c 0 .32cqw, #8f5432 .56cqw, #d08a5c .9cqw) center / 78% 62% no-repeat #3a3a40; box-shadow: inset 0 0 1.5px .35cqw #6d6b74; }
 .switch { --edge: #55525b; left: 41%; top: 73%; width: 18%; height: 21%; transform: translateZ(3cqw); }
 .switch > b { background: radial-gradient(circle, #f4f3f5 0 22%, #b9bbc2 24% 44%, #6d6b74 46%); }
-.glass { --edge: #c9cacf; --up: translateZ(14cqw); --down: translateZ(13.2cqw); inset: 0; transform: var(--down); }
-.glass > .side { background: none; box-shadow: inset 0 0 1px 1px #b9bbc2; }
-.glass > b { background: linear-gradient(115deg, #ffffff24 0 30%, #ffffff40 30.3% 42%, #ffffff1a 42.3%); box-shadow: inset 0 0 1.5px 1.5px #e8e8ec, 0 0 1.5px .5px #b9bbc2; }
+.glass { --up: translateZ(14cqw); --down: translateZ(13.2cqw); inset: 0; transform: var(--down); }
+/* One soft rim keeps the tilted glass edge continuous at 1× scale. */
+.glass > b { background: linear-gradient(115deg, #ffffff24 0 30%, #ffffff40 30.3% 42%, #ffffff1a 42.3%); box-shadow: inset 0 0 2px 2px light-dark(#b9bbc2, #e8e8ec), 0 0 1.8px .6px #b9bbc2; }
 [data-kind="switch"] .glass { --up: translateZ(8.6cqw) rotateX(0deg); --down: translateZ(8.6cqw) rotateX(-8.4deg); transform-origin: 50% 0; }
 .touch, .ripple { position: absolute; left: 50%; top: 50%; width: 11%; aspect-ratio: 1; margin: -5.5%; border-radius: 50%; }
-.touch { background: #ee7657; box-shadow: 0 0 0 1cqw #ee765755; }
-.ripple { border: .5cqw solid #ee7657; opacity: 0; }
+.touch { background: #ee7657; box-shadow: 0 0 1.5px .5px #ee7657, 0 0 2px 1cqw #ee765755; }
+.ripple { box-shadow: inset 0 0 1.4px .48cqw #ee7657; opacity: 0; }
 [data-kind="switch"] :is(.touch, .ripple) { top: 80%; }
 .cable { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .cable .trace { stroke: var(--muted); stroke-width: .7; }

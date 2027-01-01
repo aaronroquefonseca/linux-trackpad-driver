@@ -412,7 +412,7 @@ function sound(level, before) {
 }
 
 // 5. The open trackpads get their thickness.
-for (const [part, depth] of [[".tray", 8], [".engine", 14], [".switch", 14], [".glass", 1]]) {
+for (const [part, depth] of [[".tray", 8], [".engine", 14], [".switch", 14]]) {
   for (const block of document.querySelectorAll(part)) {
     for (let i = 1; i <= depth; i++) block.insertAdjacentHTML("afterbegin", `<i class="side" style="--i:${i}"></i>`);
   }
