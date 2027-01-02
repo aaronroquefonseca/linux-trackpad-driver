@@ -327,13 +327,12 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: 1rem; }
 .install:has([value="nix"]:checked) [data-for]:not([data-for~="nix"]),
 .install:has([value="other"]:checked) [data-for]:not([data-for~="other"]) { display: none; }
 
-footer { margin-top: clamp(72px, 9vw, 120px); padding-block: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); display: grid; grid-template-columns: 7fr 5fr; gap: 24px 64px; }
+footer { margin-top: clamp(72px, 9vw, 120px); padding-block: 32px 48px; border-top: 1px solid var(--line); color: var(--muted); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 64px; }
 footer p { font-size: .95rem; max-width: 46em; }
-footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; align-content: start; }
 
 @media (max-width: 1000px) {
   kbd { margin-left: 0; }
-  .hero, .head, footer { grid-template-columns: minmax(0, 1fr); }
+  .hero, .head { grid-template-columns: minmax(0, 1fr); }
   .hero { padding: 24px 0 48px; }
   #play { margin-right: 0; }
   .say { margin-inline: 0; }
