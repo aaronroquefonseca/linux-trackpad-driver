@@ -13,7 +13,7 @@
 # The CI Fedora job additionally builds and installs a binary RPM.
 
 Name:           linux-trackpad-driver
-Version:        0.1.13
+Version:        0.1.14
 Release:        1%{?dist}
 Summary:        Force click and haptic feedback for the Apple Magic Trackpad
 License:        MIT OR Apache-2.0
@@ -95,6 +95,9 @@ fi
 %{_prefix}/lib/systemd/system-sleep/ltd-resume
 
 %changelog
+* Sat Jan 02 2027 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.14-1
+- You can choose an external USB or Bluetooth touchpad by its name.
+
 * Thu Dec 31 2026 Aarón Roque Fonseca <aaronroquefonseca@gmail.com> - 0.1.13-1
 - A force click that replaces the click no longer clicks a second time.
 
