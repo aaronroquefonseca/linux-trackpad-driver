@@ -14,7 +14,7 @@
   </developer>
   <description>
     <p>Trackpad Studio changes the settings of linux-trackpad-driver, a driver for the Apple Magic Trackpad.</p>
-    <p xml:lang="es">Trackpad Studio permite cambiar los ajustes de linux-trackpad-driver, un controlador para el Magic Trackpad de Apple.</p>
+    <p xml:lang="es">Trackpad Studio permite cambiar los ajustes de linux-trackpad-driver, un driver para el Magic Trackpad de Apple.</p>
     <p xml:lang="pt_BR">O Trackpad Studio permite configurar o linux-trackpad-driver, um driver para o Magic Trackpad da Apple.</p>
     <p xml:lang="zh_CN">Trackpad Studio 可更改 linux-trackpad-driver 的设置。这是专为 Apple Magic Trackpad 开发的驱动程序。</p>
     <p xml:lang="zh_TW">Trackpad Studio 可變更 linux-trackpad-driver 的設定。這是專為 Apple Magic Trackpad 設計的驅動程式。</p>
@@ -41,7 +41,7 @@
       <li xml:lang="zh_TW">讓多個觸控板共用設定，也可以為個別觸控板另做設定</li>
     </ul>
     <p>It needs the driver to be installed and running. The driver works without this app.</p>
-    <p xml:lang="es">Para usar esta app, el controlador debe estar instalado y en ejecución. El controlador funciona también sin la app.</p>
+    <p xml:lang="es">Para usar esta app, el driver debe estar instalado y en ejecución. El driver funciona también sin la app.</p>
     <p xml:lang="pt_BR">Para usar o app, o driver precisa estar instalado e em execução. O driver funciona mesmo sem o app.</p>
     <p xml:lang="zh_CN">使用本应用前，需要安装并启动驱动程序。即使不使用本应用，驱动程序也能独立运行。</p>
     <p xml:lang="zh_TW">使用本程式前，必須先安裝並啟動驅動程式。即使沒有本程式，驅動程式也能獨立運作。</p>

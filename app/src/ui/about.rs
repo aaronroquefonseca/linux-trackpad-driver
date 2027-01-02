@@ -1,6 +1,6 @@
 //! What the app is, and where to say something about it.
 
-use super::widgets::{column, entries, soft};
+use super::widgets::{column, entries, heading, soft};
 use super::Ctx;
 use adw::prelude::*;
 use gtk::gio;
@@ -20,38 +20,64 @@ pub fn open(ctx: &Ctx) {
         .label("Trackpad Studio")
         .css_classes(["title-1"])
         .build();
-    let about = soft(&tr!(
-        "Version {version}. Free and open source.",
-        version = env!("CARGO_PKG_VERSION")
-    ));
-    about.set_xalign(0.5);
-    about.set_justify(gtk::Justification::Center);
-    let (list, [website, project, news, discuss, report]) = entries(
-        [
-            (
-                tr!("Website"),
-                tr!("What the driver can do, with things to try."),
-            ),
-            (
-                "GitHub",
-                tr!("The source code. If you like it, leave a star."),
-            ),
-            (tr!("What’s New"), tr!("The changes in each version.")),
-            (
-                tr!("Share Your Thoughts"),
-                tr!("Questions, ideas, or how it works for you."),
-            ),
-            (
-                tr!("Report a Problem"),
-                tr!("Or ask for a feature that is missing."),
-            ),
-        ],
-        "adw-external-link-symbolic",
+    let app = env!("CARGO_PKG_VERSION");
+    let driver = ctx.link.version.borrow();
+    let versions = soft(&match driver.as_str() {
+        "" => tr!("App {app} · Driver not connected", app = app),
+        driver => tr!("App {app} · Driver {driver}", app = app, driver = driver),
+    });
+    let free = soft(tr!("Free and open source."));
+    for text in [&versions, &free] {
+        text.set_xalign(0.5);
+        text.set_justify(gtk::Justification::Center);
+    }
+    const LINK: &str = "adw-external-link-symbolic";
+    let (links, [website, project, news]) = entries([
+        (
+            tr!("Website"),
+            tr!("What the driver can do, with things to try."),
+            LINK,
+        ),
+        (
+            "GitHub",
+            tr!("The source code. If you like it, leave a star."),
+            LINK,
+        ),
+        (tr!("What’s New"), tr!("The changes in each version."), LINK),
+    ]);
+    let (feedback, [discuss, report, tests]) = entries([
+        (
+            tr!("Share Your Thoughts"),
+            tr!("Questions, ideas, or how it works for you."),
+            LINK,
+        ),
+        (
+            tr!("Report a Problem"),
+            tr!("Or ask for a feature that is missing."),
+            LINK,
+        ),
+        (
+            tr!("Tests"),
+            tr!("Record how you press, to help improve the driver."),
+            "go-next-symbolic",
+        ),
+    ]);
+    let who = column(
+        4,
+        &[name.upcast_ref(), versions.upcast_ref(), free.upcast_ref()],
     );
-    let who = column(6, &[name.upcast_ref(), about.upcast_ref()]);
+    let feedback = column(
+        8,
+        &[heading(tr!("Feedback")).upcast_ref(), feedback.upcast_ref()],
+    );
     let page = column(
         18,
-        &[icon.upcast_ref(), who.upcast_ref(), list.upcast_ref()],
+        &[
+            icon.upcast_ref(),
+            who.upcast_ref(),
+            links.upcast_ref(),
+            feedback.upcast_ref(),
+        ],
     );
     page.add_css_class("page");
     let view = adw::ToolbarView::new();
@@ -85,6 +111,13 @@ pub fn open(ctx: &Ctx) {
         let visit = go(link);
         row.connect_activated(move |_| visit());
     }
+    let (c, d) = (ctx.clone(), dialog.clone());
+    tests.connect_activated(move |_| {
+        // Only one can be open.
+        let c = c.clone();
+        d.connect_closed(move |_| super::test::choose(&c));
+        d.close();
+    });
     dialog.present(Some(&ctx.window));
 }
 

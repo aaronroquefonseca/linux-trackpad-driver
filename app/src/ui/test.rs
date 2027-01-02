@@ -253,10 +253,7 @@ pub fn choose(ctx: &Ctx) {
             super::press_test::open,
         ),
     ];
-    let (list, rows) = entries(
-        tests.map(|(title, text, _)| (title, text)),
-        "go-next-symbolic",
-    );
+    let (list, rows) = entries(tests.map(|(title, text, _)| (title, text, "go-next-symbolic")));
     let page = column(18, &[]);
     page.append(&soft(tr!(
         "They record how you press, to make the driver better. Nothing is sent."

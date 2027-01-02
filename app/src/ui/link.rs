@@ -45,7 +45,7 @@ pub struct Link {
     unsaved: RefCell<Option<(String, String)>>,
     /// The window closes once the changes are saved.
     closing: Cell<bool>,
-    /// The driver's version.
+    /// The version of the driver that runs, empty without one.
     pub version: RefCell<String>,
     /// The interaction test while it is open, and the settings it uses.
     pub test: RefCell<Option<Rc<dyn Recorder>>>,
@@ -152,6 +152,7 @@ impl Ctx {
                 }
             }
             let session = ctx.link.session.take();
+            ctx.link.version.take();
             ctx.stop_looking();
             ctx.link.closing.set(false);
             if ctx.link.loaded.replace(false) {

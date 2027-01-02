@@ -250,8 +250,8 @@
 "Type It Instead" = "Usar el teclado"
 "Cancel" = "Cancelar"
 "Press the shortcut on your keyboard now. If your desktop reacts to it, cancel and click the keys." = "Pulsa ahora la combinación de teclas. Si el escritorio responde, cancela y haz clic en las teclas."
-"The driver cannot send that key. Try another one." = "El controlador no puede enviar esa pulsación. Prueba con otra tecla."
-"The driver cannot send this key" = "El controlador no puede enviar esta pulsación"
+"The driver cannot send that key. Try another one." = "El driver no puede enviar esa pulsación. Prueba con otra tecla."
+"The driver cannot send this key" = "El driver no puede enviar esta pulsación"
 "Mouse button" = "Botón del ratón"
 "More keys, like media keys" = "Más teclas, como las multimedia"
 # In a list of keys: no key. Do not translate what is behind the |, it is only a note.
@@ -405,7 +405,7 @@
 "The pointer moves only when the trackpad reports. No added delay." = "El puntero solo se mueve cuando el trackpad envía datos. Sin retardo adicional."
 "Always fills in movement at this rate." = "Se añaden posiciones intermedias a un ritmo fijo."
 "Fills in movement between the trackpad's reports, to match your screen. Touch the trackpad to start it." = "Se añaden posiciones entre las que envía el trackpad para seguir el ritmo de la pantalla. Toca el trackpad para empezar."
-"Off for now: this driver version smooths only when your screen is faster than the trackpad." = "Desactivado por ahora. Esta versión del controlador solo suaviza el movimiento si la pantalla se actualiza más rápido que el trackpad."
+"Off for now: this driver version smooths only when your screen is faster than the trackpad." = "Desactivado por ahora. Esta versión del driver solo suaviza el movimiento si la pantalla se actualiza más rápido que el trackpad."
 "Your trackpad reports about {reports} times a second. Fills in the movement in between, {positions} positions a second to match your screen. Adds a tiny delay." = "El trackpad envía unas {reports} posiciones por segundo. Para seguir el ritmo de la pantalla, se añaden posiciones intermedias hasta llegar a {positions} por segundo. Esto añade un ligero retardo."
 "Pointer movement" = "Movimiento del puntero"
 "Move over the pad in the picture. The screen shows how the pointer follows." = "Pasa el puntero por el trackpad del dibujo y mira cómo te sigue en la pantalla."
@@ -427,10 +427,10 @@
 "Find this trackpad" = "Identificar este trackpad"
 # Button: makes the trackpad buzz, to find out which one it is.
 "Buzz It" = "Hacer vibrar"
-"Works once the driver handles it" = "Disponible cuando el controlador gestione el trackpad"
+"Works once the driver handles it" = "Disponible cuando el driver gestione el trackpad"
 "The click buzz is off on the Feel page" = "La vibración del clic está desactivada en Tacto"
 "Buzzes it three times" = "El trackpad vibrará tres veces"
-"The driver is getting it ready." = "El controlador está preparando el trackpad."
+"The driver is getting it ready." = "El driver está preparando el trackpad."
 "What It Can Do" = "Funciones disponibles"
 "A second action when you push harder" = "Una segunda acción al presionar más"
 "Choose how hard to press" = "Elige cuánto tienes que presionar"
@@ -455,7 +455,7 @@
 ## Used on every page
 
 "Linux Handles {trackpad}" = "Linux gestiona {trackpad}"
-"The driver cannot use this touchpad. {reason}" = "El controlador no puede usar este panel táctil. {reason}"
+"The driver cannot use this touchpad. {reason}" = "El driver no puede usar este panel táctil. {reason}"
 # Button.
 "Turn On" = "Activar"
 "Turn it on to use your clicks, actions and pointer settings. This turns on all your Magic Trackpads." = "Actívalo para usar tus ajustes de clic, acciones y puntero. Se activarán todos tus Magic Trackpad."
@@ -476,11 +476,11 @@
 
 ## Shown when there is a problem with the driver or a file
 
-"The driver did not take this change. {reason}" = "El controlador ha rechazado el cambio. {reason}"
-"The system settings file has a mistake. The driver still uses the settings from before it." = "Hay un error en el archivo de configuración del sistema. El controlador sigue usando los ajustes anteriores."
+"The driver did not take this change. {reason}" = "El driver ha rechazado el cambio. {reason}"
+"The system settings file has a mistake. The driver still uses the settings from before it." = "Hay un error en el archivo de configuración del sistema. El driver sigue usando los ajustes anteriores."
 "Could not read your settings: {reason}" = "No se han podido leer tus ajustes: {reason}"
 "Your settings file was changed outside this app, so it was loaded again." = "Tu archivo de configuración se ha modificado fuera de la app y se ha vuelto a cargar."
-"Saved, but the driver has not used it yet." = "Se ha guardado el cambio, pero el controlador aún no lo ha aplicado."
+"Saved, but the driver has not used it yet." = "Se ha guardado el cambio, pero el driver aún no lo ha aplicado."
 # Question when the window closes, with the text below it.
 "Keep your changes?" = "¿Mantener los cambios?"
 "They are not saved yet." = "Aún no se han guardado."
@@ -490,18 +490,18 @@
 "_Keep" = "_Mantener"
 "Could not save your choice: {reason}" = "No se ha podido guardar tu elección: {reason}"
 "Connecting…" = "Conectando…"
-"Lost the connection to the driver." = "Se ha perdido la conexión con el controlador."
+"Lost the connection to the driver." = "Se ha perdido la conexión con el driver."
 "This app changes the settings of linux-trackpad-driver, which is not running. To start it now and with every boot:" = "Esta app cambia los ajustes de linux-trackpad-driver, que no está en marcha. Para iniciarlo ahora y en cada arranque:"
-"Start the Driver First" = "Inicia primero el controlador"
-"Update the Driver" = "Actualiza el controlador"
-"The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update." = "La versión del controlador es demasiado antigua para esta app. Actualiza el controlador a la versión 0.1.6 o posterior y reinícialo."
-"The Driver Does Not Answer" = "El controlador no responde"
-"It only talks to the user in front of this computer. It says: {reason}." = "Solo responde al usuario que está delante del equipo. Mensaje del controlador: {reason}."
+"Start the Driver First" = "Inicia primero el driver"
+"Update the Driver" = "Actualiza el driver"
+"The driver that is running is too old for this app. It needs version 0.1.6 or newer, and a restart after the update." = "La versión del driver es demasiado antigua para esta app. Actualiza el driver a la versión 0.1.6 o posterior y reinícialo."
+"The Driver Does Not Answer" = "El driver no responde"
+"It only talks to the user in front of this computer. It says: {reason}." = "Solo responde al usuario que está delante del equipo. Mensaje del driver: {reason}."
 "An Old Service File Is in Use" = "Se está usando un archivo de servicio antiguo"
-"{file} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:" = "El archivo {file} se copió a mano y sustituye al del paquete. Hace que el controlador use un archivo de configuración propio en lugar del tuyo. Para quitarlo y usar el del paquete:"
+"{file} was copied there by hand and replaces the one of your package. It gives the driver its own config file, so the driver does not use yours. To remove it and use the packaged one:" = "El archivo {file} se copió a mano y sustituye al del paquete. Hace que el driver use un archivo de configuración propio en lugar del tuyo. Para quitarlo y usar el del paquete:"
 # Title: they cannot be changed. (Not: repaired.)
 "Settings Are Fixed" = "No se pueden cambiar los ajustes"
-"The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app." = "El controlador se inició con un archivo de configuración propio y no usa el tuyo. Para usar esta app, inicia el controlador sin -c ni LTD_CONFIG."
+"The driver was started with its own config file, so it does not use yours. Start it without -c and LTD_CONFIG to use this app." = "El driver se inició con un archivo de configuración propio y no usa el tuyo. Para usar esta app, inicia el driver sin -c ni LTD_CONFIG."
 "Connect a Trackpad" = "Conecta un trackpad"
 "Plug in your trackpad or turn it on. It shows up here by itself." = "Conecta el trackpad por cable o enciéndelo. Aparecerá aquí automáticamente."
 "Your Settings File Has a Mistake" = "Hay un error en tu archivo de configuración"
@@ -531,20 +531,18 @@
 
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
-# Entry of the main menu.
-"Tests…" = "Pruebas…"
-# The window it opens, to choose one of them.
+# A window to choose one of them, and what opens it.
 "Tests" = "Pruebas"
-"They record how you press, to make the driver better. Nothing is sent." = "Registran cómo presionas, para mejorar el controlador. No se envía nada."
+"They record how you press, to make the driver better. Nothing is sent." = "Registran cómo presionas, para mejorar el driver. No se envía nada."
 "Clicks, drags and selections on ordinary things. About three minutes." = "Clics, arrastres y selecciones en elementos normales. Unos tres minutos."
 "Interaction Test" = "Prueba de interacción"
 # While the start button of a test waits for that.
 "Lift your fingers off the trackpad for a moment." = "Levanta los dedos del trackpad un momento."
 "The test needs a real trackpad." = "Para hacer la prueba necesitas un trackpad real."
-"The test needs the driver and a trackpad." = "Para hacer la prueba necesitas el controlador y un trackpad."
+"The test needs the driver and a trackpad." = "Para hacer la prueba necesitas el driver y un trackpad."
 "Turn this trackpad on first." = "Primero activa este trackpad."
 "The test needs a trackpad that measures pressure." = "Para hacer la prueba necesitas un trackpad que mida la presión."
-"This test needs a newer driver" = "Esta prueba requiere una versión más reciente del controlador"
+"This test needs a newer driver" = "Esta prueba requiere una versión más reciente del driver"
 "Update linux-trackpad-driver and restart its service." = "Actualiza linux-trackpad-driver y reinicia su servicio."
 # Title of the first page.
 "How Do You Use Your Trackpad?" = "¿Cómo usas tu trackpad?"
@@ -616,7 +614,7 @@
 "What it asked for and when, what you pressed or dropped in its window, and where the pointer was in there." = "Qué te pidió y cuándo, qué pulsaste o soltaste en su ventana y dónde estaba el puntero dentro de ella."
 "What it asked for and when, what came out, how you said it felt, and what you marked as not meant." = "Qué te pidió y cuándo, qué ocurrió, qué te pareció y qué marcaste como no intencionado."
 "Your setup" = "Tu equipo"
-"The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME." = "El modelo del trackpad, si usas USB o Bluetooth, cuántas veces por segundo envía datos, las versiones de la app y del controlador, y qué escritorio usas, por ejemplo, GNOME."
+"The trackpad’s model, USB or Bluetooth, how often it reports, the versions of the app and the driver, and which desktop you use, like GNOME." = "El modelo del trackpad, si usas USB o Bluetooth, cuántas veces por segundo envía datos, las versiones de la app y del driver, y qué escritorio usas, por ejemplo, GNOME."
 "Your settings" = "Tus ajustes"
 "The numbers and switches for the pointer, clicks, force clicks and buzz. Not the actions and shortcuts you chose." = "Los valores del puntero, los clics, los clics fuertes y la vibración. No las acciones ni los atajos que hayas elegido."
 "Not in it" = "Qué no contiene"
@@ -746,13 +744,17 @@
 ## About and Feedback: links to the project on GitHub
 
 # Entry of the main menu, and the title of the window it opens.
-"About and Feedback" = "Información y comentarios"
-"Version {version}. Free and open source." = "Versión {version}. Gratuito y de código abierto."
+"About and Feedback" = "Acerca de Trackpad Studio"
+"App {app} · Driver {driver}" = "App {app} · Driver {driver}"
+"App {app} · Driver not connected" = "App {app} · Driver sin conexión"
+"Free and open source." = "Gratuito y de código abierto."
+"Feedback" = "Ayuda a mejorar la app"
+"Record how you press, to help improve the driver." = "Registra cómo presionas, para ayudar a mejorar el driver."
 "The source code. If you like it, leave a star." = "El código fuente. Si te gusta, deja una estrella."
 "What’s New" = "Novedades"
 "The changes in each version." = "Los cambios de cada versión."
 "Website" = "Sitio web"
-"What the driver can do, with things to try." = "Lo que puede hacer el controlador, con cosas para probar."
+"What the driver can do, with things to try." = "Lo que puede hacer el driver, con cosas para probar."
 "Share Your Thoughts" = "Compartir tu opinión"
 "Questions, ideas, or how it works for you." = "Preguntas, ideas o qué tal te funciona."
 "Report a Problem" = "Informar de un problema"
