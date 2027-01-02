@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-/// `force.direct_rise` when it is on: what `docs/CONFIG.md` suggests to try.
+/// Where `force.direct_rise` starts when it is turned on: what `docs/CONFIG.md` suggests to try.
 pub const STRAIGHT: i64 = 15;
 
 #[derive(Clone, PartialEq, Debug)]

@@ -374,8 +374,6 @@ pub fn value_name(key: &str, value: &Value) -> String {
         Value::Bool(on) => [tr!("off"), tr!("on")][*on as usize].into(),
         Value::Int(0) if key.starts_with("spoof") => tr!("as they are").into(),
         Value::Int(0) => tr!("off").into(),
-        // What its switch sets.
-        Value::Int(crate::settings::STRAIGHT) if key == "force.direct_rise" => tr!("on").into(),
         Value::Int(v) if key == "pointer.speed" => format!("{v}%"),
         Value::Int(v) => v.to_string(),
         Value::Text(t) => match (key, t.as_str()) {

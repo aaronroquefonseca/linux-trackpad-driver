@@ -102,25 +102,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
 
     let force_on = gtk::Switch::new();
     label(&force_on, tr!("Force click"));
-    let c = ctx.clone();
-    force_on.connect_active_notify(move |switch| {
-        if c.syncing.get() {
-            return;
-        }
-        let (id, now) = c.read(|s| {
-            let pad = s.pad();
-            (pad.id.clone(), s.settings.int(pad, "force.force_offset"))
-        });
-        let last = match now {
-            0 => c.last_force.borrow().get(&id).copied().unwrap_or(130),
-            _ => now,
-        };
-        c.last_force.borrow_mut().insert(id, last);
-        c.set(
-            "force.force_offset",
-            Value::Int(if switch.is_active() { last } else { 0 }),
-        );
-    });
+    turns_on(ctx, &force_on, "force.force_offset", 130);
     let mut deeper = Slider::new(
         "force.force_offset",
         tr!("How much harder than a click"),
@@ -240,26 +222,80 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
     )
 }
 
-/// Skips the click before a force click.
+/// Turning it on brings back the last value, or `start`.
+fn turns_on(ctx: &Ctx, switch: &gtk::Switch, key: &'static str, start: i64) {
+    let c = ctx.clone();
+    switch.connect_active_notify(move |switch| {
+        if c.syncing.get() {
+            return;
+        }
+        let (id, now) = c.read(|s| (s.pad().id.clone(), s.settings.int(s.pad(), key)));
+        let mut lasts = c.last_on.borrow_mut();
+        let last = lasts.entry((id, key)).or_insert(start);
+        if now > 0 {
+            *last = now;
+        }
+        let value = if switch.is_active() { *last } else { 0 };
+        drop(lasts);
+        c.set(key, Value::Int(value));
+    });
+}
+
+/// Force clicks without the click before them. Closed, so that only those who
+/// want to try it get to see it.
 fn straight(ctx: &Ctx) -> gtk::Widget {
-    let text = soft(tr!("Experimental. A fast, hard press does the force click without the click before it. Some clicks come a little later."));
-    // Or the panels would no longer fit side by side.
-    text.set_max_width_chars(28);
-    let title = heading(tr!("Straight to a force click"));
-    let words = column(2, &[title.upcast_ref(), text.upcast_ref()]);
-    words.set_hexpand(true);
     let on = gtk::Switch::builder().valign(gtk::Align::Center).build();
     label(&on, tr!("Straight to a force click"));
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    row.append(&words);
-    row.append(&on);
-    let c = ctx.clone();
-    on.connect_active_notify(move |on| {
-        let rise = if on.is_active() { STRAIGHT } else { 0 };
-        c.set("force.direct_rise", Value::Int(rise));
+    turns_on(ctx, &on, "force.direct_rise", STRAIGHT);
+    let title = heading(tr!("Straight to a force click"));
+    title.set_hexpand(true);
+    let top = gtk::Box::builder().spacing(12).build();
+    top.append(&title);
+    top.append(&on);
+    let text = soft(tr!("A fast press does only the force click, not the click before it. This is still being tested: some clicks come a little later, and it may change or go away."));
+    let mut rise = Slider::new(
+        "force.direct_rise",
+        tr!("How fast to press"),
+        (1, 100),
+        (tr!("A little faster"), tr!("Much faster")),
+        |_, _| {
+            tr!("Lower if fast presses still click first, higher if normal clicks come late.")
+                .into()
+        },
+    );
+    rise.class = "force";
+    rise.reset = Some(vec![("force.direct_rise", Value::Int(STRAIGHT))]);
+    let mut deep = Slider::new(
+        "force.direct_offset",
+        tr!("How deep to press"),
+        (1, 223),
+        (tr!("A little"), tr!("A lot")),
+        |s, v| {
+            let int = |key| s.settings.int(s.pad(), key);
+            let (click, force) = (int("click.sensitivity"), int("force.force_offset"));
+            tr!(
+                "A fast press does the force click at {fast}, others at {slow}.",
+                fast = click + v.min(force),
+                slow = click + force
+            )
+        },
+    );
+    deep.class = "force";
+    let more = column(GAP, &[&rise.build(ctx), &deep.build(ctx)]);
+    let what = column(6, &[top.upcast_ref(), text.upcast_ref()]);
+    let all = column(GAP, &[what.upcast_ref(), more.upcast_ref()]);
+    all.set_margin_top(12);
+    let is_on = |s: &State| s.settings.int(s.pad(), "force.direct_rise") > 0;
+    let closed = gtk::Expander::builder()
+        .label(tr!("Experimental"))
+        .expanded(ctx.read(is_on))
+        .child(&all)
+        .build();
+    ctx.on_sync(move |s| {
+        on.set_active(is_on(s));
+        more.set_visible(is_on(s));
     });
-    ctx.on_sync(move |s| on.set_active(s.settings.int(s.pad(), "force.direct_rise") > 0));
-    row.upcast()
+    closed.upcast()
 }
 
 /// A touchpad with its own pressure units.
