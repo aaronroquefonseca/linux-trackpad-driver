@@ -15,7 +15,7 @@
 Name:           linux-trackpad-driver
 Version:        0.1.13
 Release:        1%{?dist}
-Summary:        Userspace driver enhancing Apple Magic Trackpad 2 functionality
+Summary:        Force click and haptic feedback for the Apple Magic Trackpad
 License:        MIT OR Apache-2.0
 URL:            https://github.com/aaronroquefonseca/linux-trackpad-driver
 Source0:        %{name}-%{version}.tar.gz
@@ -28,9 +28,10 @@ Requires:       systemd
 Suggests:       linux-trackpad-driver-app
 
 %description
-Userspace Linux driver currently supporting Apple Magic Trackpad 2 (Lightning
-and USB-C). Features configurable USB polling, pressure-sensitive clicks,
-adjustable haptic feedback, multi-finger action mappings, and pointer speed.
+Choose how hard to press, how a click feels and what it does, with different
+actions for a click and a harder force click with one to five fingers. It works
+with the Apple Magic Trackpad over USB and Bluetooth. Support for other
+touchpads is experimental.
 
 Ships the ltd binary, udev rules, systemd units, a resume hook, and a system
 configuration file. The service is not enabled or started at installation;
