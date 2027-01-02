@@ -3,7 +3,7 @@
 use crate::trackpad::{Model, Native, Pressure, Told, Trackpad};
 use serde::Deserialize;
 use serde_json::Value as Json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
 pub fn socket_path() -> PathBuf {
@@ -82,6 +82,8 @@ struct Pad {
     haptics: bool,
     report_hz: Option<u32>,
     output_hz: Option<u32>,
+    /// It still uses older settings than these.
+    waiting: bool,
     settings: BTreeMap<String, Setting>,
 }
 
@@ -101,6 +103,7 @@ struct Range {
 
 #[derive(Deserialize)]
 struct Setting {
+    value: Json,
     used: bool,
 }
 
@@ -130,6 +133,19 @@ pub struct Touch {
 }
 
 impl State {
+    /// What each trackpad works with now. Without those that will only change
+    /// to their settings once nothing touches them.
+    pub fn in_use(&self) -> HashMap<String, BTreeMap<String, Json>> {
+        let settled = self.trackpads.iter().filter(|p| !p.waiting);
+        let values = |p: &Pad| {
+            let settings = p.settings.iter();
+            settings
+                .map(|(k, s)| (k.clone(), s.value.clone()))
+                .collect()
+        };
+        settled.map(|p| (p.node.clone(), values(p))).collect()
+    }
+
     pub fn trackpads(self) -> Vec<Trackpad> {
         let mut all: Vec<_> = self.trackpads.into_iter().map(Pad::known).collect();
         // Two of the same: tell them apart by how they are connected.
@@ -239,6 +255,18 @@ pub mod tests {
     pub fn state(user: Json, trackpads: Vec<Json>) -> Json {
         let system = json!({ "path": "/etc/x", "status": "absent", "hash": null, "problems": [] });
         json!({ "files": { "system": system, "user": user }, "trackpads": trackpads, "trying": false })
+    }
+
+    #[test]
+    fn a_trackpad_that_is_touched_does_not_use_its_new_settings_yet() {
+        let user = json!({ "path": "/c", "status": "applied", "hash": null });
+        let mut touched = pad("hidraw5", "B", "usb", "magic_trackpad_usb_c");
+        touched["waiting"] = json!(true);
+        let all = vec![pad("hidraw4", "A", "usb", "magic_trackpad_usb_c"), touched];
+        let state: State = serde_json::from_value(state(user, all)).unwrap();
+        let in_use = state.in_use();
+        assert_eq!(in_use["hidraw4"]["pointer.speed"], 100);
+        assert!(!in_use.contains_key("hidraw5"));
     }
 
     #[test]

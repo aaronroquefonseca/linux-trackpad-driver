@@ -12,9 +12,9 @@ use crate::settings::{Catalog, Layers, Settings};
 use crate::trackpad::Finish;
 use adw::prelude::*;
 use gtk::{gio, glib};
-use serde_json::json;
+use serde_json::{json, Value as Json};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -50,6 +50,8 @@ pub struct Link {
     /// The interaction test while it is open, and the settings it uses.
     pub test: RefCell<Option<Rc<dyn Recorder>>>,
     pub test_settings: RefCell<Option<Layers>>,
+    /// The settings each trackpad works with now, by node.
+    pub in_use: RefCell<HashMap<String, BTreeMap<String, Json>>>,
     /// Why the window shows no pages.
     missing: RefCell<Option<Missing>>,
 }
@@ -247,6 +249,7 @@ impl Ctx {
 
     fn state_changed(&self, state: driver::State) {
         self.stop_looking();
+        self.link.in_use.replace(state.in_use());
         let missing = match (&state.files.system, &state.files.user) {
             (_, None) => Some(Missing::UserFiles),
             (system, Some(user)) if user.status == "loading" => {
