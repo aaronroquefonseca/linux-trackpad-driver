@@ -5,7 +5,7 @@ use super::Ctx;
 use crate::actions::action_name;
 use crate::draw::{line, stage, Color};
 use crate::press::{Event, Feel};
-use crate::settings::Value;
+use crate::settings::{Value, STRAIGHT};
 use crate::state::State;
 use crate::trackpad::Pressure;
 use adw::prelude::*;
@@ -102,25 +102,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
 
     let force_on = gtk::Switch::new();
     label(&force_on, tr!("Force click"));
-    let c = ctx.clone();
-    force_on.connect_active_notify(move |switch| {
-        if c.syncing.get() {
-            return;
-        }
-        let (id, now) = c.read(|s| {
-            let pad = s.pad();
-            (pad.id.clone(), s.settings.int(pad, "force.force_offset"))
-        });
-        let last = match now {
-            0 => c.last_force.borrow().get(&id).copied().unwrap_or(130),
-            _ => now,
-        };
-        c.last_force.borrow_mut().insert(id, last);
-        c.set(
-            "force.force_offset",
-            Value::Int(if switch.is_active() { last } else { 0 }),
-        );
-    });
+    turns_on(ctx, &force_on, "force.force_offset", 130);
     let mut deeper = Slider::new(
         "force.force_offset",
         tr!("How much harder than a click"),
@@ -186,6 +168,10 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
             &style(ctx, "haptics.force_quiet_click", "force-buzz", Event::Force),
         ],
     );
+    // Newer than the app's oldest driver.
+    if ctx.read(|s| s.pad().supports("force.direct_rise")) {
+        more.append(&straight(ctx));
+    }
     let title = tr!("Push deeper for a second action.");
     let force = panel(&[
         &part_title(
@@ -216,7 +202,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         let after = after.clone();
         move |s| {
             let on = s.settings.int(s.pad(), "force.force_offset") > 0;
-            force_on.set_active(on);
+            show_on(&force_on, on);
             more.set_visible(on);
             after.set_visible(on);
             same.set_active(follows_click(s));
@@ -234,6 +220,90 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
             &letting_go,
         ],
     )
+}
+
+/// Turning it on brings back the last value, or `start`.
+fn turns_on(ctx: &Ctx, switch: &gtk::Switch, key: &'static str, start: i64) {
+    let c = ctx.clone();
+    switch.connect_active_notify(move |switch| {
+        if c.syncing.get() {
+            return;
+        }
+        let (id, now) = c.read(|s| (s.pad().id.clone(), s.settings.int(s.pad(), key)));
+        let mut lasts = c.last_on.borrow_mut();
+        let last = lasts.entry((id, key)).or_insert(start);
+        if now > 0 {
+            *last = now;
+        }
+        let value = if switch.is_active() { *last } else { 0 };
+        drop(lasts);
+        c.set(key, Value::Int(value));
+    });
+}
+
+/// Force clicks without the click before them. Closed, so that only those who
+/// want to try it get to see it.
+fn straight(ctx: &Ctx) -> gtk::Widget {
+    let on = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    label(&on, tr!("Straight to a force click"));
+    turns_on(ctx, &on, "force.direct_rise", STRAIGHT);
+    let title = heading(tr!("Straight to a force click"));
+    title.set_hexpand(true);
+    let top = gtk::Box::builder().spacing(12).build();
+    top.append(&title);
+    top.append(&on);
+    let text = soft(tr!("A fast press does only the force click, not the click before it. This is still being tested: some clicks come a little later, and it may change or go away."));
+    let mut rise = Slider::new(
+        "force.direct_rise",
+        tr!("How fast to press"),
+        (1, 100),
+        (tr!("A little faster"), tr!("Much faster")),
+        |_, _| {
+            tr!("Lower if fast presses still click first, higher if normal clicks come late.")
+                .into()
+        },
+    );
+    rise.class = "force";
+    // While it is off: what turning it on brings.
+    let c = ctx.clone();
+    rise.get = Box::new(
+        move |s| match s.settings.int(s.pad(), "force.direct_rise") {
+            0 => {
+                let lasts = c.last_on.borrow();
+                let last = lasts.get(&(s.pad().id.clone(), "force.direct_rise"));
+                last.copied().unwrap_or(STRAIGHT)
+            }
+            rise => rise,
+        },
+    );
+    rise.reset = Some(vec![("force.direct_rise", Value::Int(STRAIGHT))]);
+    let mut deep = Slider::new(
+        "force.direct_offset",
+        tr!("How deep to press"),
+        (1, 223),
+        (tr!("A little"), tr!("A lot")),
+        |s, v| {
+            let int = |key| s.settings.int(s.pad(), key);
+            let (click, force) = (int("click.sensitivity"), int("force.force_offset"));
+            tr!(
+                "A fast press does the force click at {fast}, others at {slow}.",
+                fast = click + v.min(force),
+                slow = click + force
+            )
+        },
+    );
+    deep.class = "force";
+    // Always there, so that turning it on moves nothing.
+    let more = column(GAP, &[&rise.build(ctx), &deep.build(ctx)]);
+    let what = column(6, &[top.upcast_ref(), text.upcast_ref()]);
+    let all = column(GAP, &[what.upcast_ref(), more.upcast_ref()]);
+    let is_on = |s: &State| s.settings.int(s.pad(), "force.direct_rise") > 0;
+    let section = folded(tr!("Experimental"), &all, ctx.read(is_on));
+    ctx.on_sync(move |s| {
+        show_on(&on, is_on(s));
+        more.set_sensitive(is_on(s));
+    });
+    section
 }
 
 /// A touchpad with its own pressure units.
@@ -364,7 +434,7 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
     ctx.on_sync(move |s| {
         let on = s.feel().force.is_some();
         after.iter().for_each(|after| after.set_visible(on));
-        force_on.set_active(on);
+        show_on(&force_on, on);
         deep.set_visible(on);
     });
     page_with(
@@ -432,7 +502,7 @@ fn by_pressure(ctx: &Ctx, max: i64) -> gtk::Widget {
         }
         c.set_many(&values);
     });
-    ctx.on_sync(move |s| on.set_active(!s.feel().switch));
+    ctx.on_sync(move |s| show_on(&on, !s.feel().switch));
     row.upcast()
 }
 

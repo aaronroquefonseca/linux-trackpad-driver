@@ -7,6 +7,9 @@ use serde_json::Value as Json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+/// Where `force.direct_rise` starts when it is turned on: what `docs/CONFIG.md` suggests to try.
+pub const STRAIGHT: i64 = 15;
+
 #[derive(Clone, PartialEq, Debug)]
 pub enum Value {
     Int(i64),

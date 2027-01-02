@@ -193,7 +193,7 @@ pub fn page(ctx: &Ctx) -> gtk::Widget {
         .build();
     main.add(&waiting);
     ctx.on_sync(move |s| {
-        o.set_active(s.is_on(s.pad()));
+        show_on(&o, s.is_on(s.pad()));
         // The driver is still taking it over, or cannot.
         let native = s.pad().native.as_ref();
         let native = native.filter(|n| n.unsupported || s.is_on(s.pad()));

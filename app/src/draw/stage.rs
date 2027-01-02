@@ -3,7 +3,7 @@
 
 use super::pad::{look, LAPTOP_CASE, LAPTOP_PAD};
 use super::*;
-use crate::press::{Event, Feel, Press, Sample, WINDOW_MS};
+use crate::press::{Event, Feel, Level, Press, Sample, WINDOW_MS};
 use crate::trackpad::{Finish, Trackpad};
 use std::f64::consts::PI;
 
@@ -99,13 +99,13 @@ fn smooth(trace: &[Sample]) -> Vec<Sample> {
         let end = if is_step(after) { to - way } else { to };
         let goes_on = before * after < 0.;
         if start < end || !goes_on || !is_step(before) || !is_step(after) {
-            points.push((start, value));
+            points.push((start, value, false));
         }
         if start < end && !(goes_on && run.len() <= REPEATS) {
-            points.push((end, value));
+            points.push((end, value, false));
         }
         if let Some(next) = runs.get(i + 1).filter(|_| is_step(after)) {
-            points.push(((to + next[0].0) / 2., value + after / 2.));
+            points.push(((to + next[0].0) / 2., value + after / 2., false));
         }
     }
     points
@@ -293,8 +293,13 @@ impl Stage<'_> {
                 };
                 fill(TOP, pal.soft.alpha(0.24));
                 within(cr, None, || {
-                    self.while_clicked(cr, x_at);
+                    self.only_while(cr, x_at, |l, kept| !l.ended && (l.click || !kept));
                     fill(y.0, pal.click.alpha(0.75));
+                });
+                // Straight to a force click: it is one from the top.
+                within(cr, None, || {
+                    self.only_while(cr, x_at, |l, kept| l.force && !l.click && kept);
+                    fill(y.0, pal.force);
                 });
                 if let Some(y) = y.1 {
                     fill(y, pal.force);
@@ -305,21 +310,27 @@ impl Stage<'_> {
         });
     }
 
-    /// Leaves out the part of the line where the click has already ended.
-    fn while_clicked(&self, cr: &Context, x_at: &dyn Fn(f64) -> f64) {
+    /// Limits what follows to the parts of the line where `is` holds for the
+    /// level, and for whether the driver kept the click back.
+    fn only_while(
+        &self,
+        cr: &Context,
+        x_at: &dyn Fn(f64) -> f64,
+        is: impl Fn(&Level, bool) -> bool,
+    ) {
         let mut level = self.press.before;
-        let mut from = (!level.ended).then_some(0.);
+        let mut from = is(&level, false).then_some(0.);
         let until = |from: f64, to: f64| cr.rectangle(from, 0., to - from, HEIGHT);
         cr.new_path();
         for sample in &self.press.trace {
             level.step(*sample, self.feel);
             let x = x_at(sample.0);
-            match from {
-                Some(start) if level.ended => {
+            match (from, is(&level, sample.2)) {
+                (Some(start), false) => {
                     until(start, x);
                     from = None;
                 }
-                None if !level.ended => from = Some(x),
+                (None, true) => from = Some(x),
                 _ => {}
             }
         }
@@ -334,13 +345,18 @@ impl Stage<'_> {
         let (pal, feel) = (&self.pal, self.feel);
         let mut level = self.press.before;
         cr.set_line_cap(gtk::cairo::LineCap::Round);
-        for (t, p) in &self.press.trace {
-            for (event, buzz) in level.step((*t, *p), feel) {
-                let (x, y) = (x_at(*t), TOP + depth(*p, feel.max));
+        for sample in &self.press.trace {
+            let clicked = level.click;
+            for (event, buzz) in level.step(*sample, feel) {
+                let (x, y) = (x_at(sample.0), TOP + depth(sample.1, feel.max));
                 if x < l.start {
                     continue;
                 }
-                let deep = matches!(event, Event::Force | Event::Ease);
+                let deep = match event {
+                    Event::Force | Event::Ease => true,
+                    Event::Release => !clicked,
+                    Event::Click => false,
+                };
                 let c = if deep { pal.force } else { pal.click };
                 let part = match event {
                     Event::Click => "click-buzz",
@@ -596,7 +612,7 @@ mod tests {
     #[test]
     fn a_slow_press_is_no_stairs_and_stays_true() {
         let trace = |pressures: &[f64]| -> Vec<Sample> {
-            let at = |(i, p): (usize, &f64)| (i as f64 * 9., *p);
+            let at = |(i, p): (usize, &f64)| (i as f64 * 9., *p, false);
             pressures.iter().enumerate().map(at).collect()
         };
         let slow = trace(&[
@@ -606,7 +622,7 @@ mod tests {
         assert!(line
             .windows(2)
             .all(|p| p[0].0 < p[1].0 && p[0].1 != p[1].1 || p[0].0 == 0.));
-        for (at, pressure) in &slow {
+        for (at, pressure, _) in &slow {
             let i = line.partition_point(|p| p.0 < *at).max(1);
             let (a, b) = (line[i - 1], line[i]);
             let drawn = a.1 + (b.1 - a.1) * (at - a.0) / (b.0 - a.0);
@@ -617,7 +633,7 @@ mod tests {
         assert_eq!(smooth(&quick), [&quick[..7], &quick[8..]].concat());
         // A long rest gives way only near its ends.
         let rest = trace(&[&[12.; 2][..], &[13.; 40], &[14.; 2]].concat());
-        assert!(smooth(&rest).contains(&(18. + 60., 13.)));
+        assert!(smooth(&rest).contains(&(18. + 60., 13., false)));
         // What repeats while the buzz shakes the trackpad.
         let buzz = trace(&[20., 31., 31., 31., 49.]);
         assert_eq!(smooth(&buzz), [buzz[0], buzz[1], buzz[4]]);

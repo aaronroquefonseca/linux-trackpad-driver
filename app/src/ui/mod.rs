@@ -63,8 +63,8 @@ pub struct Inner {
     last_frame: Cell<i64>,
     shake: Cell<Option<(Instant, f64, f64)>>,
     asking: Cell<bool>,
-    /// How deep a force click was before it was turned off, for each trackpad.
-    last_force: RefCell<HashMap<String, i64>>,
+    /// What a setting was before its switch turned it off, for each trackpad.
+    last_on: RefCell<HashMap<(String, &'static str), i64>>,
     /// The toast about other trackpads, and the setting it is about.
     told: RefCell<Option<(String, adw::Toast)>>,
     /// Write the texts that are outside of the parts.
@@ -711,7 +711,7 @@ fn choose_demo_pads(ctx: &Ctx) {
             let (r, id) = (row.clone(), pad.id);
             ctx.on_sync(move |s| {
                 let on = s.connected().any(|p| p.id == id);
-                r.set_active(on);
+                widgets::show_on(&r, on);
                 // One has to stay.
                 r.set_sensitive(!on || s.connected().count() > 1);
             });
@@ -848,7 +848,7 @@ pub fn window(app: &adw::Application, demo: bool) {
         last_frame: Cell::new(0),
         shake: Cell::new(None),
         asking: Cell::new(false),
-        last_force: RefCell::default(),
+        last_on: RefCell::default(),
         told: RefCell::default(),
         texts: RefCell::default(),
     }));

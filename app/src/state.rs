@@ -142,9 +142,11 @@ impl State {
 
     pub fn feel(&self) -> Feel {
         let mut feel = Feel::of(self.pad(), &self.settings);
-        // Without an action there is no force click that could end the click.
-        feel.force_ends_click &=
-            self.action_on(self.pad(), "force", self.press.fingers()) != "none";
+        // Without an action there is no force click that could end the click
+        // or come without it.
+        let has_force = self.action_on(self.pad(), "force", self.press.fingers()) != "none";
+        feel.force_ends_click &= has_force;
+        feel.direct = feel.direct.filter(|_| has_force);
         feel
     }
 
