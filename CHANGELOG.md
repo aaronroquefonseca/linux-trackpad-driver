@@ -1,3 +1,35 @@
+## [0.1.14] - 2027-01-02
+
+### Highlights
+
+- You can try force clicks without the normal click before them in Trackpad Studio. It is in the Force click panel under **Experimental**, off by default and only for Magic Trackpads ([#198](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/198)).
+- Switches in Trackpad Studio no longer get stuck halfway and lose your click ([#198](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/198)).
+- The tests in Trackpad Studio now start a round only once the driver uses its settings. In 0.1.13, a round could run with the settings of the one before if a finger stayed on the trackpad ([#193](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/193)).
+- You can choose an external USB or Bluetooth touchpad by its name. This is experimental and was not tried on a real one yet ([#192](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/192)).
+- Trackpad Studio has an **About and Feedback** window with the versions of the app and the driver, and links to the website, GitHub, the changes, the discussions and the issues. The tests moved there from the main menu ([#195](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/195), [#197](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/197), [#199](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/199)).
+
+### Details
+
+#### Features
+
+- Show the driver's version, and move the tests to the feedback ([#199](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/199)) (app) ([feb548f](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/feb548f6313e7b04ab875f9e78674d4ef5163e15))
+- Add the experimental direct force click to the settings ([#198](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/198)) (app) ([25c89a6](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/25c89a6f0abbec10f3b760325c394cd12277c9a6))
+- End the page with the project's links on GitHub ([#194](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/194)) (site) ([c8d2e20](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/c8d2e20bbf91b6148043fd0b6caf57f32beb54a3))
+- Link to what is new in the about window ([#197](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/197)) (app) ([cca4255](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/cca42550a6ddb430395381d060c2229fe1eb2b7f))
+- Add an about window with links to the project ([#195](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/195)) (app) ([0a47a4b](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/0a47a4b574c7c65d59c3462c74bde670e6fa7481))
+- Demonstrate force clicks and pointer smoothing ([#191](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/191)) (site) ([e1e7a91](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/e1e7a9197ddff125115a44c70e1b2d8b3fd85a84))
+- Support external USB and Bluetooth touchpads by name ([#192](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/192)) (touchpad) ([efc0165](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/efc0165fd19d989ad45ea9b560266f6359a961e7))
+
+#### Bug Fixes
+
+- Start a test only once the driver uses its settings ([#193](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/193)) (app) ([bfefad5](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/bfefad5e7a9ea39a886bb2d1585267a304c35257))
+
+#### Miscellaneous
+
+- Say what the driver does now in the descriptions ([#196](https://github.com/aaronroquefonseca/linux-trackpad-driver/pull/196)) (packaging) ([212210b](https://github.com/aaronroquefonseca/linux-trackpad-driver/commit/212210bfa56cf9478d5fda8aa927b9e2c7999088))
+
+Full diff: https://github.com/aaronroquefonseca/linux-trackpad-driver/compare/v0.1.13...v0.1.14
+
 ## [0.1.13] - 2026-12-31
 
 ### Highlights
