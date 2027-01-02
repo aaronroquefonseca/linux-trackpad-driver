@@ -202,7 +202,7 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
         let after = after.clone();
         move |s| {
             let on = s.settings.int(s.pad(), "force.force_offset") > 0;
-            force_on.set_active(on);
+            show_on(&force_on, on);
             more.set_visible(on);
             after.set_visible(on);
             same.set_active(follows_click(s));
@@ -264,6 +264,18 @@ fn straight(ctx: &Ctx) -> gtk::Widget {
         },
     );
     rise.class = "force";
+    // While it is off: what turning it on brings.
+    let c = ctx.clone();
+    rise.get = Box::new(
+        move |s| match s.settings.int(s.pad(), "force.direct_rise") {
+            0 => {
+                let lasts = c.last_on.borrow();
+                let last = lasts.get(&(s.pad().id.clone(), "force.direct_rise"));
+                last.copied().unwrap_or(STRAIGHT)
+            }
+            rise => rise,
+        },
+    );
     rise.reset = Some(vec![("force.direct_rise", Value::Int(STRAIGHT))]);
     let mut deep = Slider::new(
         "force.direct_offset",
@@ -281,21 +293,17 @@ fn straight(ctx: &Ctx) -> gtk::Widget {
         },
     );
     deep.class = "force";
+    // Always there, so that turning it on moves nothing.
     let more = column(GAP, &[&rise.build(ctx), &deep.build(ctx)]);
     let what = column(6, &[top.upcast_ref(), text.upcast_ref()]);
     let all = column(GAP, &[what.upcast_ref(), more.upcast_ref()]);
-    all.set_margin_top(12);
     let is_on = |s: &State| s.settings.int(s.pad(), "force.direct_rise") > 0;
-    let closed = gtk::Expander::builder()
-        .label(tr!("Experimental"))
-        .expanded(ctx.read(is_on))
-        .child(&all)
-        .build();
+    let section = folded(tr!("Experimental"), &all, ctx.read(is_on));
     ctx.on_sync(move |s| {
-        on.set_active(is_on(s));
-        more.set_visible(is_on(s));
+        show_on(&on, is_on(s));
+        more.set_sensitive(is_on(s));
     });
-    closed.upcast()
+    section
 }
 
 /// A touchpad with its own pressure units.
@@ -426,7 +434,7 @@ fn own(ctx: &Ctx, max: i64, unit: &'static str, default: (i64, i64)) -> gtk::Wid
     ctx.on_sync(move |s| {
         let on = s.feel().force.is_some();
         after.iter().for_each(|after| after.set_visible(on));
-        force_on.set_active(on);
+        show_on(&force_on, on);
         deep.set_visible(on);
     });
     page_with(
@@ -494,7 +502,7 @@ fn by_pressure(ctx: &Ctx, max: i64) -> gtk::Widget {
         }
         c.set_many(&values);
     });
-    ctx.on_sync(move |s| on.set_active(!s.feel().switch));
+    ctx.on_sync(move |s| show_on(&on, !s.feel().switch));
     row.upcast()
 }
 

@@ -19,6 +19,8 @@ pub struct Feel {
     pub click: f64,
     pub release: f64,
     pub force: Option<f64>,
+    /// Where a press that goes straight to a force click gets there.
+    pub direct: Option<f64>,
     /// The lowest pressure at which the force level can end.
     force_floor: f64,
     pub click_buzz: Option<Buzz>,
@@ -50,12 +52,16 @@ impl Feel {
                     _ => strength,
                 };
                 let soft = |key| s.bool(pad, key);
+                let force = (force > click && force <= 253.).then_some(force);
+                let direct =
+                    (int("force.direct_rise") > 0.).then(|| click + int("force.direct_offset"));
                 Feel {
                     max: 253.,
                     unit: "",
                     click,
                     release: (click - margin).max(1.),
-                    force: (force > click && force <= 253.).then_some(force),
+                    force,
+                    direct: force.zip(direct).map(|(force, direct)| force.min(direct)),
                     force_floor: (click - margin).max(1.) + 1.,
                     click_buzz: buzz(strength / 255., soft("haptics.quiet_click")),
                     force_buzz: buzz(force_strength / 255., soft("haptics.force_quiet_click")),
@@ -86,6 +92,7 @@ impl Feel {
                     click,
                     release,
                     force: (force > click).then_some(force),
+                    direct: None,
                     force_floor: click,
                     click_buzz: buzz(strength, false),
                     force_buzz: buzz(strength, false),
@@ -105,6 +112,7 @@ impl Feel {
             click: 25.,
             release: 22.,
             force: None,
+            direct: None,
             force_floor: 25.,
             click_buzz: None,
             force_buzz: None,
@@ -142,18 +150,22 @@ pub struct Level {
 impl Level {
     /// Moves to pressure `p` at `now` ms and returns what happened, with its
     /// buzz.
-    pub fn step(&mut self, (now, p): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
+    pub fn step(&mut self, (now, p, kept): Sample, feel: &Feel) -> Vec<(Event, Option<Buzz>)> {
         let mut out = vec![];
         let (was_down, was_forced) = (self.click, self.force);
         self.ended &= p > feel.release;
-        if !self.click && !self.ended && p >= feel.click {
+        if !self.click && !self.ended && !kept && p >= feel.click {
             *self = Level {
                 click: true,
                 ..Default::default()
             };
             out.push((Event::Click, feel.click_buzz));
         }
-        if let Some(force) = feel.force {
+        let force = match kept && !self.click && !self.ended {
+            true => feel.direct.or(feel.force),
+            false => feel.force,
+        };
+        if let Some(force) = force {
             if !self.force && p >= force {
                 self.force = true;
                 out.push((Event::Force, feel.force_buzz));
@@ -161,11 +173,14 @@ impl Level {
         }
         if was_forced
             && feel
-                .force
+                .direct
+                .filter(|_| !self.click)
+                .or(feel.force)
                 .is_none_or(|f| p <= feel.force_release(f) || p <= feel.release)
         {
             self.force = false;
-            if feel.force_ends_click {
+            // Without a click there is none to go back to.
+            if feel.force_ends_click || !self.click {
                 let click_buzz = feel.click_buzz.filter(|_| self.click);
                 out.push((Event::Release, feel.force_buzz.or(click_buzz)));
                 (self.click, self.ended) = (false, p > feel.release);
@@ -184,8 +199,9 @@ impl Level {
     }
 }
 
-/// One recorded moment: milliseconds and pressure.
-pub type Sample = (f64, f64);
+/// One recorded moment: milliseconds, pressure, and whether the driver keeps
+/// the click back or has left it out.
+pub type Sample = (f64, f64, bool);
 
 /// How long the picture's line reaches back.
 pub const WINDOW_MS: f64 = 2900.;
@@ -207,6 +223,8 @@ pub struct Press {
     pub target: f64,
     /// What the trackpad reported since the last frame.
     reported: Vec<Sample>,
+    /// The last part of a [`Sample`].
+    kept: bool,
     /// Between the trackpad's clock and `time`, once it reported in this touch.
     clock: Option<f64>,
     /// How many fingers touch the trackpad.
@@ -242,6 +260,7 @@ impl Press {
         self.idle = 0.;
         self.peak = 0.;
         self.most = 0;
+        self.kept = false;
     }
 
     /// How many fingers press.
@@ -269,9 +288,19 @@ impl Press {
         let was_pressed = self.pressed;
         self.pressed = matches!(pressed, Some("click" | "force"));
         let tries = fingers > 1 && self.pressed && !was_pressed;
+        // Without a direct force click, a press this deep always clicked.
+        self.kept = feel.direct.is_some()
+            && match pressed {
+                None => true,
+                Some(level) => level == "force" && self.kept,
+            };
+        let force = match self.kept {
+            true => feel.direct,
+            false => feel.force,
+        };
         // A peak between two messages is only seen by the driver.
         let least = match pressed {
-            Some("force") => feel.force.unwrap_or(feel.click),
+            Some("force") => force.unwrap_or(feel.click),
             Some("click") if !self.level.click => feel.click,
             Some("click") => feel.release + feel.max * 0.002,
             _ => 0.,
@@ -291,7 +320,7 @@ impl Press {
     /// Keeps where `touch` got for the line, with its time in ms.
     pub fn report(&mut self, at: f64) {
         if self.touching > 0 {
-            self.reported.push((at, self.target));
+            self.reported.push((at, self.target, self.kept));
         }
     }
 
@@ -305,7 +334,7 @@ impl Press {
         // Enough to click, but not to force click by accident.
         let to_force = feel.force.unwrap_or(feel.max) - feel.click;
         self.target = feel.click + (to_force * 0.4).min(feel.click * 0.8 + feel.max * 0.02);
-        self.trace.push((self.time, 0.));
+        self.trace.push((self.time, 0., false));
     }
 
     pub fn release(&mut self) {
@@ -345,7 +374,7 @@ impl Press {
                 let start = self.trace.iter().find(pressed).map_or(0., |s| s.0) - 120.;
                 let end = self.trace.iter().rfind(pressed).map_or(0., |s| s.0) + 620.;
                 let part = self.trace.iter().filter(|s| (start..=end).contains(&s.0));
-                part.map(|s| (s.0 - start, s.1)).collect()
+                part.map(|s| (s.0 - start, s.1, s.2)).collect()
             }
         };
         self.replay = Some((source, 0.));
@@ -362,28 +391,32 @@ impl Press {
         let mut events = vec![];
         let reported = std::mem::take(&mut self.reported);
         let last = reported.last().copied();
-        if let Some((at, _)) = last {
+        if let Some((at, ..)) = last {
             let now = self.time + dt;
             let clock = self
                 .clock
                 .filter(|c| (now - LATE_MS..=now).contains(&(at + c)));
             let clock = *self.clock.insert(clock.unwrap_or(now - at));
-            for (at, pressure) in reported {
+            for (at, pressure, kept) in reported {
                 let before = self.trace.last().map_or(0., |s| s.0);
-                self.add(((at + clock).max(before), pressure), feel, &mut events);
+                self.add(
+                    ((at + clock).max(before), pressure, kept),
+                    feel,
+                    &mut events,
+                );
             }
         }
         if let Some((source, at)) = &mut self.replay {
             *at += dt;
             match source.iter().find(|s| s.0 >= *at) {
-                Some(sample) => self.pressure = sample.1,
+                Some(sample) => (self.pressure, self.kept) = (sample.1, sample.2),
                 None => {
                     self.replay = None;
                     self.pressure = 0.;
                     self.idle = TAIL_MS;
                 }
             }
-        } else if let Some((_, pressure)) = last {
+        } else if let Some((_, pressure, _)) = last {
             self.pressure = pressure;
         } else if self.touching > 0 {
             self.pressure = self.target;
@@ -402,7 +435,7 @@ impl Press {
         self.time += dt;
         // The next report brings the next point, not each frame until then.
         if last.is_none() && (self.touching == 0 || self.clock.is_none()) {
-            self.add((self.time, self.pressure), feel, &mut events);
+            self.add((self.time, self.pressure, self.kept), feel, &mut events);
         }
         let start = self.time - WINDOW_MS - 300.;
         let old = self.trace.iter().take_while(|s| s.0 < start).count();
@@ -433,7 +466,16 @@ fn example(feel: &Feel) -> Vec<Sample> {
             (p, p)
         }
     };
-    let points = [
+    let straight = [
+        (0., 0.),
+        (150., rest),
+        (560., rest),
+        (720., deep),
+        (1400., deep),
+        (1580., 0.),
+        (2760., 0.),
+    ];
+    let steps = [
         (0., 0.),
         (150., rest),
         (560., rest),
@@ -444,13 +486,18 @@ fn example(feel: &Feel) -> Vec<Sample> {
         (1860., 0.),
         (2760., 0.),
     ];
+    let points = match feel.direct {
+        Some(_) => &straight[..],
+        None => &steps[..],
+    };
     let mut out = vec![];
     for pair in points.windows(2) {
         let ((t0, a), (t1, b)) = (pair[0], pair[1]);
         let mut t = t0;
         while t < t1 {
             let f = (t - t0) / (t1 - t0);
-            out.push((t, a + (b - a) * f * f * (3. - 2. * f)));
+            let pressure = a + (b - a) * f * f * (3. - 2. * f);
+            out.push((t, pressure, feel.direct.is_some()));
             t += 10.;
         }
     }
@@ -468,7 +515,7 @@ mod tests {
         let mut level = Level::default();
         path.iter()
             .enumerate()
-            .flat_map(|(i, p)| level.step((i as f64 * 149., *p), feel))
+            .flat_map(|(i, p)| level.step((i as f64 * 149., *p, false), feel))
             .map(|(e, b)| (e, b.is_some()))
             .collect()
     }
@@ -534,6 +581,59 @@ mod tests {
             expected[i].1 = false;
         }
         assert_eq!(events(&Feel::of(&pads[0], &s), &path), expected);
+    }
+
+    #[test]
+    fn a_press_straight_to_a_force_click_shows_no_click() {
+        let (pads, mut s) = (demo::trackpads(), demo::settings());
+        let direct = [("force.direct_rise", Value::Int(15))];
+        s.set(&pads[0], Scope::All, &direct).unwrap();
+        let feel = Feel::of(&pads[0], &s);
+        assert_eq!((feel.direct, feel.force), (Some(70.), Some(160.)));
+        let run = |reports: &[(f64, Option<&str>)]| -> Vec<Event> {
+            let mut press = Press::default();
+            let mut events = vec![];
+            for (i, (pressure, pressed)) in reports.iter().enumerate() {
+                press.touch(1, Some(*pressure), *pressed, &feel);
+                press.report(i as f64 * 11.);
+                events.extend(press.advance(11., &feel).unwrap());
+            }
+            // Drawn from the line again, it is the same.
+            let mut level = Level::default();
+            let drawn = press.trace.iter().flat_map(|s| level.step(*s, &feel));
+            assert!(drawn.eq(events.iter().copied()));
+            events.into_iter().map(|e| e.0).collect()
+        };
+        let (click, force) = (Some("click"), Some("force"));
+        use Event::*;
+        // It ends well above the click, which does not come back.
+        let straight = [
+            (20., None),
+            (45., None),
+            (80., force),
+            (120., force),
+            (60., None),
+            (5., None),
+        ];
+        assert_eq!(run(&straight), [Force, Release]);
+        // Kept back, but then it was a click after all.
+        let late = [(20., None), (45., None), (50., click), (10., None)];
+        assert_eq!(run(&late), [Click, Release]);
+        // A slow press goes through both, as always.
+        let slow = [
+            (20., None),
+            (31., click),
+            (100., click),
+            (165., force),
+            (80., click),
+            (5., None),
+        ];
+        assert_eq!(run(&slow), [Click, Force, Ease, Release]);
+        let mut level = Level::default();
+        let shown = example(&feel)
+            .into_iter()
+            .flat_map(|at| level.step(at, &feel));
+        assert_eq!(shown.map(|e| e.0).collect::<Vec<_>>(), [Force, Release]);
     }
 
     #[test]
@@ -656,7 +756,7 @@ mod tests {
         let events = press.advance(20., &feel).unwrap();
         let names: Vec<_> = events.into_iter().map(|e| e.0).collect();
         assert_eq!(names, [Event::Click, Event::Release]);
-        let line = [(16., 10.), (18., 40.), (27., 70.), (36., 12.)];
+        let line = [(16., 10.), (18., 40.), (27., 70.), (36., 12.)].map(|s| (s.0, s.1, false));
         assert_eq!(press.trace, line);
         assert_eq!((press.time, press.peak), (36., 70.));
         // Never back in time, also when several come late, and nothing twice.
@@ -664,12 +764,12 @@ mod tests {
         report(&mut press, 5080., 14., None);
         press.advance(8., &feel);
         press.advance(8., &feel);
-        assert_eq!(press.trace[4..], [(36., 13.), (44., 14.)]);
+        assert_eq!(press.trace[4..], [(36., 13., false), (44., 14., false)]);
         // The finger lifted since: the line still gets to where it was.
         report(&mut press, 5090., 35., Some("click"));
         report(&mut press, 5099., 0., None);
         press.advance(8., &feel);
-        assert_eq!(press.trace.last(), Some(&(54., 35.)));
+        assert_eq!(press.trace.last(), Some(&(54., 35., false)));
         assert_eq!((press.time, press.touching), (60., 0));
     }
 

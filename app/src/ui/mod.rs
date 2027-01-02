@@ -711,7 +711,7 @@ fn choose_demo_pads(ctx: &Ctx) {
             let (r, id) = (row.clone(), pad.id);
             ctx.on_sync(move |s| {
                 let on = s.connected().any(|p| p.id == id);
-                r.set_active(on);
+                widgets::show_on(&r, on);
                 // One has to stay.
                 r.set_sensitive(!on || s.connected().count() > 1);
             });

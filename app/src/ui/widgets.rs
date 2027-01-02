@@ -50,6 +50,35 @@ pub fn column(spacing: i32, children: &[&gtk::Widget]) -> gtk::Box {
     column
 }
 
+/// Something few people need, under a title that opens it.
+pub fn folded(title: &str, child: &gtk::Box, is_open: bool) -> gtk::Widget {
+    let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    line.append(&gtk::Image::from_icon_name("pan-end-symbolic"));
+    line.append(&gtk::Label::new(Some(title)));
+    let button = gtk::ToggleButton::builder()
+        .child(&line)
+        .active(is_open)
+        .css_classes(["flat", "fold"])
+        .build();
+    child.set_margin_top(10);
+    let inside = gtk::Revealer::builder()
+        .transition_type(gtk::RevealerTransitionType::SlideDown)
+        .transition_duration(250)
+        .reveal_child(is_open)
+        .child(child)
+        .build();
+    let tell = |button: &gtk::ToggleButton| {
+        let is_open = button.is_active();
+        button.update_state(&[gtk::accessible::State::Expanded(Some(is_open))]);
+    };
+    tell(&button);
+    button.connect_toggled(tell);
+    button
+        .bind_property("active", &inside, "reveal-child")
+        .build();
+    column(0, &[button.upcast_ref(), inside.upcast_ref()]).upcast()
+}
+
 /// A list of things to open, each a title and a text.
 pub fn entries<const N: usize>(
     entries: [(&str, &str); N],
@@ -286,6 +315,14 @@ fn origin(ctx: &Ctx, keys: Vec<&'static str>, reset: Vec<(&'static str, Value)>)
     row
 }
 
+/// Shows `on` on a switch. Only when it differs: setting one that slides to
+/// where it was would stop it halfway, and lose the click.
+pub fn show_on(switch: &impl IsA<gtk::glib::Object>, on: bool) {
+    if switch.property::<bool>("active") != on {
+        switch.set_property("active", on);
+    }
+}
+
 /// How a slider spreads its values.
 #[derive(Clone, Copy)]
 pub enum Curve {
@@ -374,6 +411,11 @@ impl Slider {
         top.append(&title);
         let default = ctx.read(|s| s.settings.catalog.specs[self.key].default.clone());
         let reset = self.reset.unwrap_or(vec![(self.key, default)]);
+        // A start that fits most people.
+        let start = reset.iter().find_map(|(key, value)| match value {
+            Value::Int(v @ 1..) if *key == self.key => Some(*v as f64),
+            _ => None,
+        });
         top.append(&origin(ctx, vec![self.key], reset));
         let exact = gtk::SpinButton::with_range(range.0, range.1, 1.);
         exact.set_valign(gtk::Align::Center);
@@ -396,6 +438,13 @@ impl Slider {
         }
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0., 1000., 1.);
         scale.set_draw_value(false);
+        if let Some(start) = start {
+            scale.add_mark(
+                curve.place(start, range) * 1000.,
+                gtk::PositionType::Bottom,
+                None,
+            );
+        }
         ignore_scroll(&scale);
         ignore_scroll(&exact);
         scale.set_hexpand(true);
