@@ -740,7 +740,9 @@
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "关于与反馈"
 "Version {version}. Free and open source." = "版本 {version}，免费且开源。"
-"The code and what is new. If you like it, leave a star." = "源代码和最新动态。如果喜欢，欢迎点个星标。"
+"The source code. If you like it, leave a star." = "源代码。如果喜欢，欢迎点个星标。"
+"What’s New" = "更新内容"
+"The changes in each version." = "每个版本的变化。"
 "Website" = "网站"
 "What the driver can do, with things to try." = "了解驱动程序的功能，并亲自试一试。"
 "Share Your Thoughts" = "分享你的想法"
