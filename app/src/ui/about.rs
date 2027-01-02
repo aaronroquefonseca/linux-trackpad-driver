@@ -26,7 +26,7 @@ pub fn open(ctx: &Ctx) {
     ));
     about.set_xalign(0.5);
     about.set_justify(gtk::Justification::Center);
-    let (list, [website, project, discuss, report]) = entries(
+    let (list, [website, project, news, discuss, report]) = entries(
         [
             (
                 tr!("Website"),
@@ -34,8 +34,9 @@ pub fn open(ctx: &Ctx) {
             ),
             (
                 "GitHub",
-                tr!("The code and what is new. If you like it, leave a star."),
+                tr!("The source code. If you like it, leave a star."),
             ),
+            (tr!("What’s New"), tr!("The changes in each version.")),
             (
                 tr!("Share Your Thoughts"),
                 tr!("Questions, ideas, or how it works for you."),
@@ -77,6 +78,7 @@ pub fn open(ctx: &Ctx) {
     for (row, link) in [
         (website, WEBSITE.into()),
         (project, PROJECT.into()),
+        (news, format!("{PROJECT}/blob/main/CHANGELOG.md")),
         (discuss, format!("{PROJECT}/discussions")),
         (report, format!("{PROJECT}/issues/new/choose")),
     ] {

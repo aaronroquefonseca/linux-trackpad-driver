@@ -10,12 +10,11 @@ Package: linux-trackpad-driver
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, udev, systemd
 Suggests: linux-trackpad-driver-app
-Description: Linux driver core-init for Apple Magic Trackpad 2 (USB/BT)
- Sends the USB feature-report init sequence (multitouch enable,
- host-click mode, capped polling rate) for Apple Magic Trackpad 2
- (Lightning 05ac:0265/004c:0265, USB-C 05ac:0324/004c:0324) over USB,
- handles Bluetooth single-node attach, hotplug reconnect via udev plus
- systemd, and suspend/resume re-init via a system-sleep hook.
+Description: Force click and haptic feedback for the Apple Magic Trackpad
+ Choose how hard to press, how a click feels and what it does, with
+ different actions for a click and a harder force click with one to five
+ fingers. It works with the Apple Magic Trackpad over USB and Bluetooth.
+ Support for other touchpads is experimental.
  .
  Ships the ltd binary, udev rules, systemd units (main service,
  reconnect template, resume service, system-sleep hook), and a default
