@@ -530,6 +530,8 @@
 "They record how you press, to make the driver better. Nothing is sent." = "Registram como você pressiona, para melhorar o driver. Nada é enviado."
 "Clicks, drags and selections on ordinary things. About three minutes." = "Cliques, arrastes e seleções em itens comuns. Cerca de três minutos."
 "Interaction Test" = "Teste de interação"
+# While the start button of a test waits for that.
+"Lift your fingers off the trackpad for a moment." = "Tire os dedos do trackpad por um momento."
 "The test needs a real trackpad." = "Para fazer o teste, você precisa de um trackpad físico."
 "The test needs the driver and a trackpad." = "Para fazer o teste, você precisa do driver e de um trackpad."
 "Turn this trackpad on first." = "Primeiro, ative este trackpad."
