@@ -744,11 +744,11 @@
 ## About and Feedback: links to the project on GitHub
 
 # Entry of the main menu, and the title of the window it opens.
-"About and Feedback" = "Información y comentarios"
+"About and Feedback" = "Acerca de Trackpad Studio"
 "App {app} · Driver {driver}" = "App {app} · Driver {driver}"
 "App {app} · Driver not connected" = "App {app} · Driver sin conexión"
 "Free and open source." = "Gratuito y de código abierto."
-"Feedback" = "Comentarios"
+"Feedback" = "Ayuda a mejorar la app"
 "Record how you press, to help improve the driver." = "Registra cómo presionas, para ayudar a mejorar el driver."
 "The source code. If you like it, leave a star." = "El código fuente. Si te gusta, deja una estrella."
 "What’s New" = "Novedades"
