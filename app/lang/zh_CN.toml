@@ -344,6 +344,7 @@
 "Force click pressure" = "用力点按力度"
 # A press that is quick enough is a force click without the click before it.
 "Straight to a force click" = "直接用力点按"
+"Experimental. A fast, hard press does the force click without the click before it. Some clicks come a little later." = "实验性功能。快速用力按下时，直接触发用力点按，不会先触发点按。部分点按会稍有延迟。"
 "Pressure straight to a force click" = "直接用力点按力度"
 "Tap time" = "轻点时限"
 "Pinch distance" = "捏合距离"

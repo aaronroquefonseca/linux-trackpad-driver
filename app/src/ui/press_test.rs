@@ -9,7 +9,7 @@ use super::widgets::column;
 use super::Ctx;
 use crate::driver::Live;
 use crate::record::{Press, Record};
-use crate::settings::Value;
+use crate::settings::{Value, STRAIGHT};
 use crate::trackpad::{Pressure, Trackpad};
 use adw::prelude::*;
 use serde_json::json;
@@ -19,8 +19,6 @@ use std::rc::Rc;
 
 const COLUMNS: usize = 4;
 const TILES: usize = 12;
-/// How much a press has to speed up to be a direct force click.
-const RISE: i64 = 15;
 /// Two presses this close are one double click, in microseconds.
 const DOUBLE: u64 = 800_000;
 /// After this many tries, people are told how to do it.
@@ -319,7 +317,7 @@ impl Test {
         let mut changed = test_settings(&self.ctx, &self.pad);
         changed.push((
             "force.direct_rise",
-            Value::Int(if part.is_direct { RISE } else { 0 }),
+            Value::Int(if part.is_direct { STRAIGHT } else { 0 }),
         ));
         let own = self
             .ctx

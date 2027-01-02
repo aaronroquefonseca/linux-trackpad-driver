@@ -344,6 +344,7 @@
 "Force click pressure" = "Pressão do clique forte"
 # A press that is quick enough is a force click without the click before it.
 "Straight to a force click" = "Clique forte direto"
+"Experimental. A fast, hard press does the force click without the click before it. Some clicks come a little later." = "Experimental. Uma pressão rápida e forte faz o clique forte sem o clique antes dele. Alguns cliques chegam um pouco mais tarde."
 "Pressure straight to a force click" = "Pressão do clique forte direto"
 "Tap time" = "Duração máxima do toque"
 "Pinch distance" = "Distância do gesto de pinça"

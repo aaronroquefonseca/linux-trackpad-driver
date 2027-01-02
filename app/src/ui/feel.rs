@@ -5,7 +5,7 @@ use super::Ctx;
 use crate::actions::action_name;
 use crate::draw::{line, stage, Color};
 use crate::press::{Event, Feel};
-use crate::settings::Value;
+use crate::settings::{Value, STRAIGHT};
 use crate::state::State;
 use crate::trackpad::Pressure;
 use adw::prelude::*;
@@ -186,6 +186,10 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
             &style(ctx, "haptics.force_quiet_click", "force-buzz", Event::Force),
         ],
     );
+    // Newer than the app's oldest driver.
+    if ctx.read(|s| s.pad().supports("force.direct_rise")) {
+        more.append(&straight(ctx));
+    }
     let title = tr!("Push deeper for a second action.");
     let force = panel(&[
         &part_title(
@@ -234,6 +238,28 @@ fn magic(ctx: &Ctx) -> gtk::Widget {
             &letting_go,
         ],
     )
+}
+
+/// Skips the click before a force click.
+fn straight(ctx: &Ctx) -> gtk::Widget {
+    let text = soft(tr!("Experimental. A fast, hard press does the force click without the click before it. Some clicks come a little later."));
+    // Or the panels would no longer fit side by side.
+    text.set_max_width_chars(28);
+    let title = heading(tr!("Straight to a force click"));
+    let words = column(2, &[title.upcast_ref(), text.upcast_ref()]);
+    words.set_hexpand(true);
+    let on = gtk::Switch::builder().valign(gtk::Align::Center).build();
+    label(&on, tr!("Straight to a force click"));
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    row.append(&words);
+    row.append(&on);
+    let c = ctx.clone();
+    on.connect_active_notify(move |on| {
+        let rise = if on.is_active() { STRAIGHT } else { 0 };
+        c.set("force.direct_rise", Value::Int(rise));
+    });
+    ctx.on_sync(move |s| on.set_active(s.settings.int(s.pad(), "force.direct_rise") > 0));
+    row.upcast()
 }
 
 /// A touchpad with its own pressure units.
