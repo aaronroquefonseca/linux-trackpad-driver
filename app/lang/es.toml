@@ -530,6 +530,8 @@
 "They record how you press, to make the driver better. Nothing is sent." = "Registran cómo presionas, para mejorar el controlador. No se envía nada."
 "Clicks, drags and selections on ordinary things. About three minutes." = "Clics, arrastres y selecciones en elementos normales. Unos tres minutos."
 "Interaction Test" = "Prueba de interacción"
+# While the start button of a test waits for that.
+"Lift your fingers off the trackpad for a moment." = "Levanta los dedos del trackpad un momento."
 "The test needs a real trackpad." = "Para hacer la prueba necesitas un trackpad real."
 "The test needs the driver and a trackpad." = "Para hacer la prueba necesitas el controlador y un trackpad."
 "Turn this trackpad on first." = "Primero activa este trackpad."
@@ -732,3 +734,17 @@
 "White" = "Blanco"
 # Title of a group of actions: for windows on the desktop. Not Microsoft Windows.
 "Windows" = "Ventanas"
+
+## About and Feedback: links to the project on GitHub
+
+# Entry of the main menu, and the title of the window it opens.
+"About and Feedback" = "Información y comentarios"
+"Version {version}. Free and open source." = "Versión {version}. Gratuito y de código abierto."
+"The code and what is new. If you like it, leave a star." = "El código y las novedades. Si te gusta, deja una estrella."
+"Website" = "Sitio web"
+"What the driver can do, with things to try." = "Lo que puede hacer el controlador, con cosas para probar."
+"Share Your Thoughts" = "Compartir tu opinión"
+"Questions, ideas, or how it works for you." = "Preguntas, ideas o qué tal te funciona."
+"Report a Problem" = "Informar de un problema"
+"Or ask for a feature that is missing." = "O pedir una función que falta."
+"Could not open {link}" = "No se ha podido abrir {link}"

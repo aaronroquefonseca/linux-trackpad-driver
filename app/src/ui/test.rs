@@ -1,7 +1,7 @@
 //! The interaction test: asks for clicks, force clicks and drags on ordinary
 //! things, and records what the trackpad reports meanwhile.
 
-use super::widgets::{column, panels, soft};
+use super::widgets::{column, entries, panels, soft};
 use super::Ctx;
 use crate::driver::Live;
 use crate::lang::tr;
@@ -69,6 +69,47 @@ pub trait Recorder {
 
 pub fn now() -> u64 {
     glib::monotonic_time() as u64
+}
+
+/// Lets `start` be clicked once the trackpad uses `wanted`. The driver changes
+/// its settings only while nothing touches the trackpad, and a finger can stay
+/// there for a whole round.
+pub fn wait_until_used(
+    ctx: &Ctx,
+    pad: &Trackpad,
+    wanted: Vec<(&'static str, Value)>,
+    start: &gtk::Button,
+    page: &gtk::Box,
+) {
+    let hint = soft(tr!("Lift your fingers off the trackpad for a moment."));
+    hint.set_halign(gtk::Align::Center);
+    hint.set_opacity(0.);
+    page.append(&hint);
+    start.set_sensitive(false);
+    let (ctx, node, start) = (ctx.clone(), pad.node.clone(), start.downgrade());
+    let mut checks = 0;
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        let Some(start) = start.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let in_use = ctx.link.in_use.borrow();
+        let is_used = in_use.get(&node).is_some_and(|used| {
+            wanted.iter().all(|(key, value)| {
+                // A driver may not have all of them.
+                let now = used.get(*key);
+                now.and_then(|now| ctx.read(|s| s.settings.catalog.value(key, now)))
+                    .is_none_or(|now| now == *value)
+            })
+        });
+        checks += 1;
+        // Most of the time it is used at once.
+        hint.set_opacity(if !is_used && checks > 7 { 1. } else { 0. });
+        start.set_sensitive(is_used);
+        match is_used {
+            true => glib::ControlFlow::Break,
+            false => glib::ControlFlow::Continue,
+        }
+    });
 }
 
 /// What the test changes: known clicks, force clicks that do nothing, and no
@@ -200,10 +241,22 @@ pub fn choose(ctx: &Ctx) {
     if ctx.window.visible_dialog().is_some() {
         return;
     }
-    let list = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
+    let tests = [
+        (
+            tr!("Interaction Test"),
+            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
+            open as fn(&Ctx),
+        ),
+        (
+            tr!("Press Test"),
+            tr!("Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes."),
+            super::press_test::open,
+        ),
+    ];
+    let (list, rows) = entries(
+        tests.map(|(title, text, _)| (title, text)),
+        "go-next-symbolic",
+    );
     let page = column(18, &[]);
     page.append(&soft(tr!(
         "They record how you press, to make the driver better. Nothing is sent."
@@ -218,25 +271,7 @@ pub fn choose(ctx: &Ctx) {
         .content_width(440)
         .child(&view)
         .build();
-    let tests = [
-        (
-            tr!("Interaction Test"),
-            tr!("Clicks, drags and selections on ordinary things. About three minutes."),
-            open as fn(&Ctx),
-        ),
-        (
-            tr!("Press Test"),
-            tr!("Many quick clicks and force clicks, with a new way to force click that needs tuning. About four minutes."),
-            super::press_test::open,
-        ),
-    ];
-    for (title, text, open) in tests {
-        let row = adw::ActionRow::builder()
-            .title(title)
-            .subtitle(text)
-            .activatable(true)
-            .build();
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    for (row, (_, _, open)) in rows.into_iter().zip(tests) {
         let (c, d) = (ctx.clone(), dialog.clone());
         row.connect_activated(move |_| {
             // Only one can be open.
@@ -244,7 +279,6 @@ pub fn choose(ctx: &Ctx) {
             d.connect_closed(move |_| open(&c));
             d.close();
         });
-        list.append(&row);
     }
     dialog.present(Some(&ctx.window));
 }
@@ -331,10 +365,12 @@ fn open(ctx: &Ctx) {
         in_file_settings(),
         not_in_file(),
     ]));
+    let content = column(24, &[list.upcast_ref(), start.upcast_ref()]);
+    wait_until_used(ctx, &pad, changed.clone(), &start, &content);
     let intro = adw::StatusPage::builder()
         .title(tr!("How Do You Use Your Trackpad?"))
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
-        .child(&column(24, &[list.upcast_ref(), start.upcast_ref()]))
+        .child(&content)
         .build();
     let share = how_to_share();
     test.end.set_icon_name(Some("object-select-symbolic"));
