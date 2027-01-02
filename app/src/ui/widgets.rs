@@ -79,16 +79,15 @@ pub fn folded(title: &str, child: &gtk::Box, is_open: bool) -> gtk::Widget {
     column(0, &[button.upcast_ref(), inside.upcast_ref()]).upcast()
 }
 
-/// A list of things to open, each a title and a text.
+/// A list of things to open, each a title, a text and an icon.
 pub fn entries<const N: usize>(
-    entries: [(&str, &str); N],
-    icon: &str,
+    entries: [(&str, &str, &str); N],
 ) -> (gtk::ListBox, [adw::ActionRow; N]) {
     let list = gtk::ListBox::builder()
         .selection_mode(gtk::SelectionMode::None)
         .css_classes(["boxed-list"])
         .build();
-    let rows = entries.map(|(title, text)| {
+    let rows = entries.map(|(title, text, icon)| {
         let row = adw::ActionRow::builder()
             .title(title)
             .subtitle(text)

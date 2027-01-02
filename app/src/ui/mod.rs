@@ -781,13 +781,8 @@ fn menu(ctx: &Ctx) -> gtk::MenuButton {
             languages.append_item(&item);
         }
         let menu = gtk::gio::Menu::new();
-        let more = gtk::gio::Menu::new();
-        more.append(Some(tr!("Tests…")), Some("win.tests"));
-        menu.append_section(None, &more);
-        menu.append_section(Some(tr!("Language")), &languages);
-        let about = gtk::gio::Menu::new();
-        about.append(Some(tr!("About and Feedback")), Some("win.about"));
-        menu.append_section(None, &about);
+        menu.append_submenu(Some(tr!("Language")), &languages);
+        menu.append(Some(tr!("About and Feedback")), Some("win.about"));
         b.set_menu_model(Some(&menu));
         b.set_tooltip_text(Some(tr!("Main Menu")));
     });
@@ -1014,7 +1009,6 @@ fn actions_and_keys(app: &adw::Application, ctx: &Ctx) {
     add("undo", &["<Ctrl>z"], Box::new(undo));
     let redo = |c: &Ctx| c.change(|s| s.settings.redo());
     add("redo", &["<Ctrl><Shift>z"], Box::new(redo));
-    add("tests", &[], Box::new(test::choose));
     add("about", &[], Box::new(about::open));
     for (i, page) in PAGES.into_iter().enumerate() {
         let show = move |c: &Ctx| c.stack.set_visible_child_name(page);

@@ -531,9 +531,7 @@
 
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
-# Entry of the main menu.
-"Tests…" = "測試…"
-# The window it opens, to choose one of them.
+# A window to choose one of them, and what opens it.
 "Tests" = "測試"
 "They record how you press, to make the driver better. Nothing is sent." = "記錄你的按壓方式，用來改進驅動程式。不會傳送任何資料。"
 "Clicks, drags and selections on ordinary things. About three minutes." = "在一般介面元素上點按、拖移和選取。大約三分鐘。"
@@ -747,7 +745,11 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "關於與意見回饋"
-"Version {version}. Free and open source." = "版本 {version}，免費且開放原始碼。"
+"App {app} · Driver {driver}" = "應用程式 {app} · 驅動程式 {driver}"
+"App {app} · Driver not connected" = "應用程式 {app} · 驅動程式未連線"
+"Free and open source." = "免費且開放原始碼。"
+"Feedback" = "意見回饋"
+"Record how you press, to help improve the driver." = "記錄你的按壓方式，協助改進驅動程式。"
 "The source code. If you like it, leave a star." = "原始碼。如果喜歡，歡迎加個星號。"
 "What’s New" = "更新內容"
 "The changes in each version." = "每個版本的變更。"

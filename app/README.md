@@ -56,7 +56,7 @@ without GTK.
 
 ## Interaction test
 
-**Tests…** in the main menu has the **Interaction Test**. It asks for clicks, force clicks and drags with
+**Tests** under **About and Feedback** in the main menu has the **Interaction Test**. It asks for clicks, force clicks and drags with
 one to three fingers, and records how hard each finger presses meanwhile. The
 recording is a JSON file that you save yourself. Nothing is sent, and it has no
 keys, finger positions, names or serial numbers. It needs a driver whose `watch`
@@ -69,7 +69,7 @@ its settings, which it only changes while no finger is on the trackpad.
 
 ## Press test
 
-**Tests…** in the main menu also has the **Press Test**. It records about 160 quick clicks, double clicks and
+**Tests** also has the **Press Test**. It records about 160 quick clicks, double clicks and
 force clicks, for tuning the experimental
 [direct force click](../docs/CONFIG.md). First everything is as always, then the
 direct force click is on, with some practice, and at last a click takes another
@@ -111,14 +111,14 @@ know it. So far that is only black. A color you pick yourself wins, and is kept 
 The app talks to the driver as described in [docs/CONTROL.md](../docs/CONTROL.md). It gets how
 hard you press, not where your fingers are.
 
-**About and Feedback** in the main menu shows the version, and opens the project, its
-website, discussions or a new issue in your browser.
+**About and Feedback** in the main menu shows the versions of the app and the driver. It opens
+the project, its website, discussions or a new issue in your browser, and the tests.
 
 ## Languages
 
 The app is in English, Spanish, Brazilian Portuguese, and Simplified and
 Traditional Chinese. It uses the first of your system's languages that it has, or
-English. To pick another one, open the menu at the top right. The choice is kept
+English. To pick another one, open **Language** in the menu at the top right. The choice is kept
 in `app.toml`.
 
 What the driver itself says, such as why it refuses a setting, is in English.

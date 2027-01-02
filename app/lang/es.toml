@@ -531,9 +531,7 @@
 
 ## The interaction test: asks for clicks and drags, and records how hard the fingers press
 
-# Entry of the main menu.
-"Tests…" = "Pruebas…"
-# The window it opens, to choose one of them.
+# A window to choose one of them, and what opens it.
 "Tests" = "Pruebas"
 "They record how you press, to make the driver better. Nothing is sent." = "Registran cómo presionas, para mejorar el controlador. No se envía nada."
 "Clicks, drags and selections on ordinary things. About three minutes." = "Clics, arrastres y selecciones en elementos normales. Unos tres minutos."
@@ -747,7 +745,11 @@
 
 # Entry of the main menu, and the title of the window it opens.
 "About and Feedback" = "Información y comentarios"
-"Version {version}. Free and open source." = "Versión {version}. Gratuito y de código abierto."
+"App {app} · Driver {driver}" = "App {app} · Controlador {driver}"
+"App {app} · Driver not connected" = "App {app} · Controlador sin conexión"
+"Free and open source." = "Gratuito y de código abierto."
+"Feedback" = "Comentarios"
+"Record how you press, to help improve the driver." = "Registra cómo presionas, para ayudar a mejorar el controlador."
 "The source code. If you like it, leave a star." = "El código fuente. Si te gusta, deja una estrella."
 "What’s New" = "Novedades"
 "The changes in each version." = "Los cambios de cada versión."
