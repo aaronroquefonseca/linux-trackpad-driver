@@ -71,6 +71,47 @@ pub fn now() -> u64 {
     glib::monotonic_time() as u64
 }
 
+/// Lets `start` be clicked once the trackpad uses `wanted`. The driver changes
+/// its settings only while nothing touches the trackpad, and a finger can stay
+/// there for a whole round.
+pub fn wait_until_used(
+    ctx: &Ctx,
+    pad: &Trackpad,
+    wanted: Vec<(&'static str, Value)>,
+    start: &gtk::Button,
+    page: &gtk::Box,
+) {
+    let hint = soft(tr!("Lift your fingers off the trackpad for a moment."));
+    hint.set_halign(gtk::Align::Center);
+    hint.set_opacity(0.);
+    page.append(&hint);
+    start.set_sensitive(false);
+    let (ctx, node, start) = (ctx.clone(), pad.node.clone(), start.downgrade());
+    let mut checks = 0;
+    glib::timeout_add_local(Duration::from_millis(100), move || {
+        let Some(start) = start.upgrade() else {
+            return glib::ControlFlow::Break;
+        };
+        let in_use = ctx.link.in_use.borrow();
+        let is_used = in_use.get(&node).is_some_and(|used| {
+            wanted.iter().all(|(key, value)| {
+                // A driver may not have all of them.
+                let now = used.get(*key);
+                now.and_then(|now| ctx.read(|s| s.settings.catalog.value(key, now)))
+                    .is_none_or(|now| now == *value)
+            })
+        });
+        checks += 1;
+        // Most of the time it is used at once.
+        hint.set_opacity(if !is_used && checks > 7 { 1. } else { 0. });
+        start.set_sensitive(is_used);
+        match is_used {
+            true => glib::ControlFlow::Break,
+            false => glib::ControlFlow::Continue,
+        }
+    });
+}
+
 /// What the test changes: known clicks, force clicks that do nothing, and no
 /// other actions.
 pub fn test_settings(ctx: &Ctx, pad: &Trackpad) -> Vec<(&'static str, Value)> {
@@ -324,10 +365,12 @@ fn open(ctx: &Ctx) {
         in_file_settings(),
         not_in_file(),
     ]));
+    let content = column(24, &[list.upcast_ref(), start.upcast_ref()]);
+    wait_until_used(ctx, &pad, changed.clone(), &start, &content);
     let intro = adw::StatusPage::builder()
         .title(tr!("How Do You Use Your Trackpad?"))
         .description(tr!("Do everything the way you normally would. There is no right or wrong way, and no hurry. It takes about three minutes."))
-        .child(&column(24, &[list.upcast_ref(), start.upcast_ref()]))
+        .child(&content)
         .build();
     let share = how_to_share();
     test.end.set_icon_name(Some("object-select-symbolic"));
